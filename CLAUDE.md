@@ -1,0 +1,285 @@
+# CLAUDE.md — Sistema experimental REST vs gRPC
+
+## 1. Qué es este repositorio
+
+Este repositorio contiene el sistema experimental de un proyecto de fin de carrera
+(PUCP, Ingeniería Informática) que compara empíricamente los protocolos REST y gRPC
+en la orquestación de microservicios bajo el patrón **scatter-gather**, usando Spring Boot.
+
+El sistema se implementa en **dos versiones funcionalmente equivalentes**: una que usa
+REST para la comunicación interna entre el orquestador y los workers, y otra que usa gRPC.
+Ambas versiones se someten después a los mismos escenarios de carga y se miden cuatro
+métricas: tiempo de respuesta, throughput, uso de CPU y uso de memoria.
+
+**Esto no es un producto. Es un instrumento de medición.** Las decisiones que en un
+sistema de producción serían buenas prácticas aquí pueden invalidar el experimento.
+
+---
+
+## 2. Regla de oro
+
+> **El protocolo de comunicación interna es la ÚNICA variable que puede diferir
+> entre la versión REST y la versión gRPC.**
+
+Toda decisión de implementación debe evaluarse contra esta regla. Si un cambio hace
+que las dos versiones difieran en algo que no sea el transporte y la serialización,
+el cambio está mal, por más que mejore el código.
+
+### Prohibiciones explícitas
+
+Nunca introducir, en ninguna de las dos versiones, sin autorización expresa:
+
+- **Reintentos automáticos** ante fallos de red o de servicio. Enmascaran la tasa de
+  error, que es un criterio de validez de las corridas.
+- **Cachés** de cualquier tipo (respuestas, objetos, resultados de cómputo). Rompen el
+  determinismo del costo por solicitud.
+- **Capa de persistencia** o cualquier operación de E/S a disco en la ruta de la solicitud.
+- **Circuit breakers, rate limiters, backpressure** o cualquier mecanismo de resiliencia.
+- **Logging dentro de la ruta caliente** (por solicitud). El logging de arranque está bien.
+- **Compresión** habilitada en una versión y no en la otra.
+- **Lógica de negocio dentro de los módulos de protocolo.** Toda la lógica vive en `domain`.
+- **Configuraciones asimétricas**: tamaños de pool, timeouts, límites de memoria,
+  flags de JVM o imágenes base distintas entre versiones.
+
+Si algo de lo anterior parece necesario para que el sistema funcione, **detente y
+pregunta antes de implementarlo**. Es señal de que hay una decisión de diseño pendiente.
+
+---
+
+## 3. Arquitectura del sistema
+
+Cuatro microservicios, todos sin estado y sin persistencia:
+
+| Servicio | Rol | Responsabilidad |
+|---|---|---|
+| `orchestrator-service` | Orquestador | Recibe la solicitud, emite tres peticiones concurrentes a los workers, espera las tres respuestas, verifica correspondencia y agrega el resultado. |
+| `catalog-service` | Worker | Retorna nombre, descripción y categoría del producto. |
+| `inventory-service` | Worker | Retorna cantidad disponible y almacén. |
+| `pricing-service` | Worker | Retorna precio base, descuento y precio final. |
+
+Flujo scatter-gather: el generador de carga (k6) envía un `ProductRequestDTO` al
+orquestador; el orquestador emite las tres peticiones **en paralelo**, no en secuencia;
+espera a las tres; verifica que el `productId` de cada respuesta coincida con el de la
+solicitud original; construye el `ProductSummaryDTO` copiando campos, sin recalcular nada;
+lo retorna.
+
+**La interfaz externa (k6 → orquestador) es HTTP/REST en ambas versiones.** Solo la
+comunicación interna (orquestador → workers) cambia de protocolo. Esto está fijado en el
+documento de diseño aprobado y no debe alterarse.
+
+Ningún worker tiene base de datos. Cada uno **genera su respuesta de forma determinista a
+partir del `productId` recibido**: el mismo `productId` siempre produce exactamente la
+misma respuesta, en cualquier ejecución y en cualquiera de las dos versiones.
+
+---
+
+## 4. Estructura de módulos
+
+Proyecto Maven multimódulo. Group id: `pe.edu.pucp.scattergather`.
+
+```
+tesis-rest-vs-grpc/
+├── pom.xml                  POM padre: gestión de versiones y agregación de módulos
+├── CLAUDE.md
+├── docs/                    Anexo D (diseño aprobado), decisiones pendientes, diagramas
+├── domain/                  Lógica compartida. NO depende de Spring Web ni de gRPC.
+├── rest/
+│   ├── orchestrator-rest/
+│   ├── catalog-rest/
+│   ├── inventory-rest/
+│   └── pricing-rest/
+├── grpc/
+│   ├── proto/
+│   ├── orchestrator-grpc/
+│   ├── catalog-grpc/
+│   ├── inventory-grpc/
+│   └── pricing-grpc/
+└── deploy/
+    ├── docker-compose.rest.yml
+    └── docker-compose.grpc.yml
+```
+
+### Contenido de `domain`
+
+Este módulo es el núcleo del argumento metodológico: contiene todo lo que debe ser
+idéntico entre versiones, compilado una sola vez.
+
+```
+domain/src/main/java/pe/edu/pucp/scattergather/domain/
+├── dto/            Los cinco DTOs (ver sección 5)
+├── client/         CatalogClient, InventoryClient, PricingClient — INTERFACES
+├── generator/      Generación determinista de respuestas por worker
+└── orchestration/  ScatterGatherOrchestrator, ProductSummaryAssembler
+```
+
+Las tres interfaces de `client` declaran una sola operación cada una: reciben un
+`ProductRequestDTO` y devuelven el DTO del worker correspondiente. **No declaran nada
+sobre cómo se hace la llamada.**
+
+`ScatterGatherOrchestrator` contiene el algoritmo completo de fan-out y fan-in, y depende
+únicamente de esas tres interfaces. No sabe si por debajo hay HTTP o gRPC. Esta clase
+**no se duplica ni se reimplementa** en los módulos de protocolo.
+
+Los módulos bajo `rest/` y `grpc/` son cascarones delgados:
+- `orchestrator-rest` provee implementaciones de las tres interfaces usando `RestClient`.
+- `orchestrator-grpc` provee implementaciones de las tres interfaces usando stubs gRPC.
+- Los seis módulos de worker exponen los generadores de `domain` por su protocolo.
+
+Cada versión se compila **solo contra sus propias dependencias de comunicación**. El
+módulo `rest/` no debe tener gRPC en su classpath ni viceversa: cargar clases del otro
+protocolo distorsionaría la medición de memoria.
+
+---
+
+## 5. Contrato de datos
+
+Los nombres de clases y campos provienen de la Tabla D.2 del documento de diseño aprobado
+y **deben reproducirse exactamente**. No renombrar, no agregar campos, no reordenar,
+no "mejorar" los tipos.
+
+**ProductRequestDTO** — enviado por k6 al orquestador y reenviado sin cambios a los tres workers.
+
+| Campo | Tipo |
+|---|---|
+| `productId` | `Long` |
+
+**CatalogInfoDTO**
+
+| Campo | Tipo |
+|---|---|
+| `productId` | `Long` |
+| `name` | `String` |
+| `description` | `String` |
+| `category` | `String` |
+
+**InventoryInfoDTO**
+
+| Campo | Tipo |
+|---|---|
+| `productId` | `Long` |
+| `availableQuantity` | `Integer` |
+| `warehouse` | `String` |
+
+**PricingInfoDTO**
+
+| Campo | Tipo |
+|---|---|
+| `productId` | `Long` |
+| `basePrice` | `Double` |
+| `discount` | `Double` (decimal: 0.10 = 10%) |
+| `finalPrice` | `Double` |
+
+`finalPrice = basePrice × (1 − discount)`, calculado por `pricing-service`.
+El orquestador **no lo recalcula**.
+
+**ProductSummaryDTO** — estructura plana, sin anidamiento. Copia directa de campos.
+
+| Campo | Tipo | Origen |
+|---|---|---|
+| `productId` | `Long` | Solicitud entrante |
+| `name` | `String` | CatalogInfoDTO |
+| `description` | `String` | CatalogInfoDTO |
+| `category` | `String` | CatalogInfoDTO |
+| `availableQuantity` | `Integer` | InventoryInfoDTO |
+| `warehouse` | `String` | InventoryInfoDTO |
+| `basePrice` | `Double` | PricingInfoDTO |
+| `discount` | `Double` | PricingInfoDTO |
+| `finalPrice` | `Double` | PricingInfoDTO |
+
+El `productId` aparece en los tres DTOs de worker para que el orquestador verifique la
+correspondencia entre cada respuesta y la solicitud que la originó. Esa verificación es
+obligatoria.
+
+**La planitud del DTO es una decisión de control experimental, no un descuido.** Anidar
+objetos o introducir campos `repeated` favorecería estructuralmente a Protobuf frente a
+JSON e introduciría una variable fuera de control. No proponer anidamiento ni listas.
+
+---
+
+## 6. Reglas de implementación
+
+### Concurrencia
+
+El fan-out se implementa con `CompletableFuture` sobre un executor de **hilos virtuales**
+(Java 21), usando **llamadas bloqueantes** en ambas versiones: `RestClient` en la versión
+REST y *blocking stub* en la versión gRPC.
+
+Razones, que no deben revertirse sin consultar:
+- Los hilos virtuales evitan el techo artificial de un pool fijo, que con tres llamadas
+  por solicitud se saturaría en los niveles altos de concurrencia y se convertiría él
+  mismo en el cuello de botella medido.
+- Usar el mismo modelo bloqueante en ambas versiones hace que la estructura del fan-out
+  sea trivialmente idéntica; solo cambia la línea que ejecuta la llamada.
+
+**No usar `WebClient` ni programación reactiva.** **No usar stubs asíncronos de gRPC.**
+**No usar pools de hilos de plataforma de tamaño fijo.**
+
+### Generación determinista
+
+Toda la generación de respuestas pasa por `domain/generator`. Debe ser una función pura
+del `productId`: sin aleatoriedad, sin reloj, sin estado entre invocaciones.
+
+Los generadores deben estar escritos de modo que **el tamaño de la respuesta sea
+modificable desde un único punto**. Más adelante el experimento requerirá al menos tres
+tamaños de payload, y ese cambio no debe tocar ninguna capa de protocolo. Dejar el punto
+de extensión preparado, pero **no implementar todavía ninguna estrategia de variación de
+tamaño**: esa decisión está pendiente de justificación metodológica.
+
+### Manejo de errores
+
+Sin reintentos. Si un worker falla o excede el timeout, la solicitud falla y el
+orquestador retorna un error. Los timeouts deben ser **idénticos en ambas versiones** y
+estar declarados explícitamente en configuración, nunca por defecto implícito.
+
+### Configuración y despliegue
+
+- Java 21, Spring Boot 4.1.x, Maven.
+- Soporte gRPC: el que provee Spring Boot 4.1 de forma nativa (no `net.devh`, no LogNet).
+- Todos los servicios corren en contenedores Docker con **la misma imagen base y los
+  mismos flags de JVM**.
+- `docker-compose` con límites explícitos de CPU y memoria por contenedor, **iguales
+  entre las dos versiones**.
+- Puertos (decisión de implementación, no está en el documento de diseño):
+  orchestrator 8080, catalog 8081, inventory 8082, pricing 8083.
+
+---
+
+## 7. Convenciones
+
+- **Código en inglés**: paquetes, clases, métodos, variables, nombres de archivo y de
+  directorio.
+- **Comentarios y documentación en español.**
+- **Mensajes de commit en español**, con el identificador de la tarea del cronograma
+  cuando el commit cierre una tarea. Ejemplo: `2.1.2 Implementa fan-out concurrente en el orquestador REST`.
+- Sin dependencias adicionales que no hayan sido acordadas. Si una tarea parece requerir
+  una librería nueva, preguntar primero.
+
+---
+
+## 8. Cómo trabajar en este repositorio
+
+El autor de la tesis no escribe el código, pero **debe entender cada decisión**. Por eso:
+
+1. Antes de implementar una tarea, explica brevemente qué vas a hacer y por qué.
+2. Al terminar, explica qué hiciste y señala cualquier decisión que hayas tomado por
+   tu cuenta.
+3. Si una instrucción choca con las reglas de este documento, **no la ejecutes en
+   silencio**: señala el conflicto.
+4. Si algo no está especificado aquí ni en `docs/`, no lo inventes: pregunta.
+
+### Decisiones reservadas — no tomarlas por cuenta propia
+
+- Mecanismo de variación del tamaño de payload.
+- Estructura de los DTOs y del `ProductSummaryDTO`.
+- Modelo de concurrencia del orquestador.
+- Protocolo de la interfaz externa.
+- Cualquier cambio que haga divergir las dos versiones.
+
+---
+
+## 9. Estado
+
+Versión REST en desarrollo (tarea 2.1 del cronograma). La versión gRPC se implementa
+después, una vez verificada funcionalmente la versión REST. Los directorios `grpc/`
+y `deploy/docker-compose.grpc.yml` se crean vacíos o no se crean todavía, según indique
+la tarea en curso.
