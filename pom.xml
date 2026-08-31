@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+        POM padre del sistema experimental REST vs gRPC.
+
+        Hereda de spring-boot-starter-parent para que la gestión de versiones de
+        dependencias y de plugins sea única para todo el proyecto. Esto es un requisito
+        metodológico y no solo una comodidad: las dos versiones del sistema deben
+        compilarse con exactamente el mismo compilador, los mismos flags y las mismas
+        versiones de librerías compartidas, de modo que el protocolo de comunicación
+        interna sea la única variable diferenciadora entre ellas.
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>pe.edu.pucp.scattergather</groupId>
+    <artifactId>tesis-rest-vs-grpc</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>tesis-rest-vs-grpc</name>
+    <description>
+        Sistema experimental para la comparación empírica de REST y gRPC en la
+        orquestación de microservicios bajo el patrón scatter-gather.
+    </description>
+
+    <properties>
+        <java.version>21</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+
+    <!--
+        Los módulos se declaran por ruta directa, sin POM agregador intermedio en
+        rest/, para que el árbol del repositorio coincida con el documentado en
+        CLAUDE.md. Cuando se implemente la versión gRPC se agregarán aquí sus módulos.
+    -->
+    <modules>
+        <module>domain</module>
+        <module>rest/orchestrator-rest</module>
+        <module>rest/catalog-rest</module>
+        <module>rest/inventory-rest</module>
+        <module>rest/pricing-rest</module>
+    </modules>
+
+    <!--
+        Versión única del módulo domain para todos los módulos de protocolo. Garantiza
+        que la versión REST y la versión gRPC se compilen contra el mismo artefacto de
+        lógica compartida.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>pe.edu.pucp.scattergather</groupId>
+                <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+</project>

@@ -1,0 +1,11 @@
+# Configuración de orchestrator-service, versión REST.
+#
+# Se mantiene mínima y simétrica con la de los otros tres servicios: cualquier ajuste
+# que se aplique aquí debe aplicarse también a los demás módulos y a su equivalente en
+# la versión gRPC, o el protocolo dejaría de ser la única variable diferenciadora.
+spring:
+  application:
+    name: orchestrator-service
+
+server:
+  port: 8080

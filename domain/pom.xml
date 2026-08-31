@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>domain</artifactId>
+    <packaging>jar</packaging>
+
+    <name>domain</name>
+    <description>
+        Núcleo compartido por las dos versiones del sistema: DTOs, interfaces de cliente,
+        generación determinista de respuestas y algoritmo de orquestación. Se compila una
+        sola vez y ambas versiones dependen del mismo artefacto.
+    </description>
+
+    <!--
+        Este módulo no declara ninguna dependencia, deliberadamente.
+
+        Es el núcleo del argumento metodológico: todo lo que debe ser idéntico entre la
+        versión REST y la versión gRPC vive aquí, y no puede arrastrar hacia ninguna de
+        las dos versiones clases de Spring Web ni de gRPC. Un classpath contaminado con
+        el otro protocolo distorsionaría la medición de memoria.
+
+        Los DTOs son records de Java y Jackson los deserializa sin anotaciones, por lo
+        que no se requiere dependencia de serialización. Las interfaces de cliente no
+        declaran nada sobre el transporte.
+
+        Antes de agregar cualquier dependencia a este módulo, consultar CLAUDE.md.
+    -->
+
+</project>
