@@ -1,0 +1,141 @@
+package pe.edu.pucp.scattergather.rest.orchestrator.config;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+import pe.edu.pucp.scattergather.domain.client.CatalogClient;
+import pe.edu.pucp.scattergather.domain.client.InventoryClient;
+import pe.edu.pucp.scattergather.domain.client.PricingClient;
+import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherOrchestrator;
+import pe.edu.pucp.scattergather.rest.orchestrator.client.RestCatalogClient;
+import pe.edu.pucp.scattergather.rest.orchestrator.client.RestInventoryClient;
+import pe.edu.pucp.scattergather.rest.orchestrator.client.RestPricingClient;
+
+/**
+ * Cableado de la versión REST del orquestador.
+ *
+ * <p>Aquí, y solo aquí, se decide que la comunicación con los workers sea HTTP. El
+ * módulo {@code domain} recibe las tres interfaces ya implementadas y un executor, y no
+ * observa ninguna diferencia respecto de la versión gRPC.
+ *
+ * <p>Todo lo que afecta a la medición se declara de forma explícita en este archivo o en
+ * {@code application.yml}: nada queda librado a un valor por defecto implícito del
+ * framework o de la JDK. Las decisiones tomadas están documentadas junto a cada método.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(OrchestratorProperties.class)
+public class OrchestratorConfiguration {
+
+    /**
+     * Executor de hilos virtuales, usado tanto para el fan-out del orquestador como para
+     * la entrega de las respuestas HTTP.
+     *
+     * <p>Es un único executor por diseño. Los hilos virtuales no tienen un tamaño máximo
+     * que agotar, de modo que compartirlo no introduce contención ni riesgo de inanición,
+     * y en cambio garantiza que <b>no exista ningún pool de tamaño fijo en la ruta de la
+     * solicitud</b>. Un pool fijo, con tres llamadas por solicitud, se saturaría en los
+     * niveles altos de concurrencia y pasaría a ser él mismo el cuello de botella medido,
+     * en lugar del protocolo.
+     */
+    @Bean
+    public ExecutorService scatterGatherExecutor() {
+        return Executors.newVirtualThreadPerTaskExecutor();
+    }
+
+    @Bean
+    public CatalogClient catalogClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
+        return new RestCatalogClient(
+                workerRestClient(properties.catalog().url(), properties.timeout(), scatterGatherExecutor));
+    }
+
+    @Bean
+    public InventoryClient inventoryClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
+        return new RestInventoryClient(
+                workerRestClient(properties.inventory().url(), properties.timeout(), scatterGatherExecutor));
+    }
+
+    @Bean
+    public PricingClient pricingClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
+        return new RestPricingClient(
+                workerRestClient(properties.pricing().url(), properties.timeout(), scatterGatherExecutor));
+    }
+
+    /**
+     * El orquestador es una clase de {@code domain} sin anotaciones de Spring, por lo que
+     * se declara como bean aquí. Es la forma de mantener el módulo compartido libre del
+     * framework sin renunciar a la inyección de dependencias.
+     */
+    @Bean
+    public ScatterGatherOrchestrator scatterGatherOrchestrator(
+            CatalogClient catalogClient,
+            InventoryClient inventoryClient,
+            PricingClient pricingClient,
+            ExecutorService scatterGatherExecutor) {
+
+        return new ScatterGatherOrchestrator(
+                catalogClient, inventoryClient, pricingClient, scatterGatherExecutor);
+    }
+
+    /**
+     * Construye el cliente HTTP de un worker.
+     *
+     * <p>Se construye a mano en lugar de partir de un {@code RestClient.Builder}
+     * autoconfigurado porque en Spring Boot 4 la autoconfiguración de {@code RestClient}
+     * vive en un módulo que {@code spring-boot-starter-web} ya no arrastra. Construirlo
+     * aquí resulta además preferible para el experimento: no se incorpora instrumentación
+     * de observabilidad ni ningún otro comportamiento implícito a la ruta medida.
+     *
+     * <p>Cuatro parámetros quedan fijados de forma explícita:
+     *
+     * <ul>
+     *   <li><b>Un cliente HTTP por worker.</b> Cada uno mantiene su propio conjunto de
+     *       conexiones, de modo que la carga hacia un worker no compite por conexiones con
+     *       la de otro. Refleja además la estructura que tendrá la versión gRPC, con un
+     *       canal por worker.</li>
+     *   <li><b>HTTP/1.1.</b> El cliente de la JDK intenta HTTP/2 por defecto y cae a
+     *       HTTP/1.1 si el servidor no lo soporta. Dejarlo implícito haría que la versión
+     *       REST midiera una negociación de protocolo variable; fijarlo mantiene la
+     *       comparación entre REST sobre HTTP/1.1 y gRPC sobre HTTP/2, que es la que
+     *       describe el Anexo D.</li>
+     *   <li><b>Timeout de conexión y de lectura.</b> Ambos toman el mismo valor declarado
+     *       en configuración. Sin reintentos en ningún nivel: agotado el timeout, la
+     *       llamada falla y con ella la solicitud completa.</li>
+     *   <li><b>Executor de hilos virtuales.</b> {@code JdkClientHttpRequestFactory} ejecuta
+     *       toda petición mediante {@code sendAsync}, y el cliente de la JDK entrega esas
+     *       continuaciones en un pool de hilos de plataforma si no se le indica otra cosa.
+     *       Ese pool sería un techo fijo escondido dentro de la ruta de la solicitud.</li>
+     * </ul>
+     *
+     * <p>La compresión se desactiva de forma explícita porque
+     * {@code JdkClientHttpRequestFactory} la trae <b>activada</b>: sin esta línea el
+     * orquestador anuncia {@code Accept-Encoding: gzip, deflate} en cada petición. Hoy no
+     * tendría efecto, porque Spring Boot no habilita la compresión en Tomcat, pero
+     * bastaría con que un worker la activara para que la versión REST comprimiera y la
+     * versión gRPC no, que es justamente la asimetría que el diseño experimental prohíbe.
+     */
+    private static RestClient workerRestClient(String baseUrl, Duration timeout, Executor executor) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(timeout)
+                .executor(executor)
+                .build();
+
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(timeout);
+        requestFactory.enableCompression(false);
+
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
+    }
+}

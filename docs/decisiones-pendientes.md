@@ -104,3 +104,65 @@ objetivo de esta etapa es que el sistema levante y responda, no que mida.
 Spring Boot 4 adopta JUnit 6. Las versiones de JUnit y Mockito vienen gestionadas por el
 BOM de `spring-boot-starter-test`, por lo que la compatibilidad la cura Spring. Confirmar
 al escribir las primeras pruebas.
+
+---
+
+## 7. Versión de HTTP en la versión REST
+
+**Estado:** decidido, pendiente de documentar
+**Momento:** redacción del capítulo R2 (CA2.1).
+
+La versión REST fija HTTP/1.1 de forma explícita en el cliente, en lugar de dejar que el
+`HttpClient` de la JDK negocie HTTP/2 con caída a 1.1. Dejarlo implícito habría hecho que
+la versión REST midiera una negociación variable entre corridas.
+
+La comparación resultante es REST sobre HTTP/1.1 frente a gRPC sobre HTTP/2, coherente con
+el marco conceptual del propio documento de tesis y con el corpus: Niswar et al. (2024)
+atribuyen la ventaja de gRPC al uso de HTTP/2 frente a HTTP/1 en REST, y Vairam et al.
+(2026) señalan la multiplexación de HTTP/2 frente al bloqueo de cabecera de línea de
+HTTP/1.1.
+
+**A declarar explícitamente en R2:** la variable "protocolo" agrupa versión de transporte,
+formato de serialización y framework. El estudio no aísla la serialización.
+
+---
+
+## 8. Codificación por fragmentos del cuerpo de la solicitud
+
+**Estado:** registrado, sin modificar
+**Momento:** limitaciones del capítulo R2.
+
+Spring transmite el cuerpo en *streaming*, por lo que la versión REST usa
+`Transfer-Encoding: chunked` en lugar de `Content-Length`. Frente a los DATA frames de
+gRPC, el troceado añade *framing* adicional, proporcionalmente relevante solo en cuerpos
+muy pequeños.
+
+No se modifica: forzar el buffering añadiría una capa a la ruta medida. Se documenta como
+característica de la implementación.
+
+---
+
+## 9. Verificar el tope de conexiones del cliente HTTP
+
+**Estado:** pendiente
+**Momento:** antes de las corridas de R6, idealmente durante la validación de R4.
+
+HTTP/1.1 no multiplexa, por lo que la concurrencia exige abrir varias conexiones
+simultáneas. Esa es una propiedad legítima del protocolo y debe reflejarse en los
+resultados. Pero si el `HttpClient` de la JDK impone un límite de conexiones por destino,
+ese límite sería un techo artificial equivalente al pool fijo de hilos ya descartado, y
+saturaría antes de que el protocolo mostrara su comportamiento real.
+
+Confirmar que no existe tal límite, o que está configurado por encima del nivel máximo de
+concurrencia del experimento.
+
+---
+
+## 10. Calentamiento previo a la medición
+
+**Estado:** pendiente
+**Momento:** definición de escenarios de carga (WP 5.2).
+
+El `DispatcherServlet` se inicializa de forma perezosa en la primera solicitud. Es un costo
+único, pero contamina las primeras observaciones de cada corrida. Definir una fase de
+calentamiento cuyas observaciones se excluyan del análisis, idéntica en ambas versiones.

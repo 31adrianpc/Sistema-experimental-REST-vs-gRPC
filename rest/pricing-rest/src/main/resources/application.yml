@@ -6,6 +6,11 @@
 spring:
   application:
     name: pricing-service
+  threads:
+    virtual:
+      # Tomcat atiende cada solicitud en un hilo virtual, sin el techo del pool de
+      # hilos de plataforma por defecto.
+      enabled: true
 
 server:
   port: 8083

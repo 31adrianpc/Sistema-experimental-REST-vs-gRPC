@@ -6,6 +6,27 @@
 spring:
   application:
     name: orchestrator-service
+  threads:
+    virtual:
+      # Tomcat atiende cada solicitud en un hilo virtual, sin el techo del pool de
+      # hilos de plataforma por defecto.
+      enabled: true
 
 server:
   port: 8080
+
+scattergather:
+  # Timeout de conexión y de lectura hacia los tres workers. Es un parámetro del
+  # experimento: debe tener exactamente este valor en la versión gRPC. Agotado el
+  # timeout la llamada falla, y con ella la solicitud completa. No hay reintentos.
+  timeout: 10s
+
+  # URL base de cada worker. Los valores de este archivo sirven para ejecutar el
+  # sistema fuera de contenedores; docker-compose los sobrescribe con los nombres de
+  # servicio de la red mediante SCATTERGATHER_CATALOG_URL y equivalentes.
+  catalog:
+    url: http://localhost:8081
+  inventory:
+    url: http://localhost:8082
+  pricing:
+    url: http://localhost:8083
