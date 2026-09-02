@@ -1,0 +1,27 @@
+# Contexto de construcción de las imágenes.
+#
+# Las imágenes se construyen desde el código fuente, en una etapa Maven dentro del propio
+# Dockerfile. Por eso target/ queda fuera: si el jar compilado en la máquina del autor
+# entrara al contexto, la imagen podría acabar conteniendo un binario distinto del que
+# produce el código versionado, y la reproducibilidad que el Anexo D atribuye a los
+# contenedores dejaría de sostenerse.
+target/
+**/target/
+
+.git/
+.gitignore
+
+# Documentación y diagramas: no intervienen en la construcción y pesan.
+docs/
+*.md
+
+# Configuración de entornos de desarrollo.
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# El propio despliegue no forma parte del contexto de compilación.
+deploy/

@@ -98,7 +98,11 @@ documento de tesis. Se definen en R4, en relación con los escenarios de carga d
 hardware disponible.
 
 Nota técnica: sin límite de memoria declarado, la JVM dimensiona el heap en función de la
-memoria total del host, lo que invalida cualquier lectura comparativa del consumo.
+memoria total del host, lo que invalida cualquier lectura comparativa del consumo. Ocurre
+lo mismo con la CPU: sin límite declarado, cada contenedor detecta todos los procesadores
+del host y dimensiona en consecuencia sus pools internos y los hilos del recolector de
+basura. Con cuatro servicios en la misma máquina, las cuatro JVM se dimensionan cada una
+como si dispusieran del equipo completo.
 
 **Para la tarea 2.1.4:** el `docker-compose` de la versión REST se construye sin límites de
 recursos ni flags de tuning, usando la misma imagen base para todos los servicios. El
@@ -218,3 +222,21 @@ solo cuando el volumen de datos justifica el costo fijo del protocolo.
 Es previsible, por tanto, que en el escenario de payload pequeño gRPC no muestre ventaja o
 resulte desfavorable. Sería un resultado consistente con la literatura y no un defecto de
 implementación.
+
+---
+
+## 13. Ubicación del generador de carga
+
+**Estado:** no decidido
+**Momento:** WP 4.1, junto con los límites de recursos.
+
+Debe decidirse si k6 se ejecuta en el host o como un contenedor más dentro de la red de
+Compose. La decisión afecta dos cosas: el camino de red que recorre la solicitud externa, y
+la contención de CPU con los servicios medidos.
+
+Ejecutar k6 en el host implica que compite por la misma CPU que los contenedores cuyo
+consumo se está midiendo. Todo el experimento corre en una sola máquina, condición que
+Vairam et al. (2026) declaran explícitamente como amenaza a la validez de su propio
+estudio, de modo que corresponde documentar cómo se mitiga.
+
+Cualquiera sea la elección, debe ser idéntica en ambas versiones y quedar declarada.
