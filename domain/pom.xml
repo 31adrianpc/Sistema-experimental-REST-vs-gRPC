@@ -29,9 +29,10 @@
         las dos versiones clases de Spring Web ni de gRPC. Un classpath contaminado con
         el otro protocolo distorsionaría la medición de memoria.
 
-        Los DTOs son records de Java y Jackson los deserializa sin anotaciones, por lo
-        que no se requiere dependencia de serialización. Las interfaces de cliente no
-        declaran nada sobre el transporte.
+        Los DTOs son records de Java y Jackson los deserializa por reflexión sobre los
+        componentes del record, sin anotaciones y sin requerir opciones de compilación,
+        por lo que no se necesita dependencia de serialización. Las interfaces de cliente
+        no declaran nada sobre el transporte.
 
         Antes de agregar cualquier dependencia a este módulo, consultar CLAUDE.md.
     -->

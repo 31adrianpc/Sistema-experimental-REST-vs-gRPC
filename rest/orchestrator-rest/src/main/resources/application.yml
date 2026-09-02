@@ -13,6 +13,11 @@ spring:
       enabled: true
 
 server:
+  # Compresion desactivada de forma explicita, no por defecto implicito, y en los cuatro
+  # servicios por igual. El cliente del orquestador tampoco la anuncia. Habilitarla en una
+  # sola de las dos versiones invalidaria la comparacion.
+  compression:
+    enabled: false
   port: 8080
 
 scattergather:

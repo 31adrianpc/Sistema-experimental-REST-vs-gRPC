@@ -8,11 +8,12 @@
         POM padre del sistema experimental REST vs gRPC.
 
         Hereda de spring-boot-starter-parent para que la gestión de versiones de
-        dependencias y de plugins sea única para todo el proyecto. Esto es un requisito
-        metodológico y no solo una comodidad: las dos versiones del sistema deben
-        compilarse con exactamente el mismo compilador, los mismos flags y las mismas
-        versiones de librerías compartidas, de modo que el protocolo de comunicación
-        interna sea la única variable diferenciadora entre ellas.
+        dependencias y de plugins sea única para todo el proyecto. Es un requisito
+        metodológico y no solo una comodidad: al quedar fijadas aquí las versiones de los
+        plugins y de las librerías compartidas, ningún módulo puede resolver una versión
+        distinta de la de los demás, y los seis se construyen bajo la misma configuración
+        de compilación. Así el protocolo de comunicación interna sigue siendo la única
+        variable diferenciadora entre las dos versiones del sistema.
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>

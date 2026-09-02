@@ -62,6 +62,16 @@ La elección condiciona los resultados y requiere justificación metodológica e
 de extensión dentro de `domain/generator`, de modo que este cambio no toque ninguna capa
 de protocolo. No implementar ninguna estrategia todavía.
 
+**Restricción detectada en 2.1.3.** `PricingInfoDTO` no contiene ningún campo de texto, y
+de los cuatro campos de texto del sistema solo `name` y `description` tienen longitud
+variable; `category` y `warehouse` son códigos de ancho fijo. Un mecanismo de crecimiento
+basado en relleno de texto, por tanto, solo puede inflar la respuesta de catalog.
+
+Dado que en *scatter-gather* el tiempo total lo determina la llamada más lenta, esto
+significa que la variación de tamaño actuaría sobre una sola de las tres ramas del
+fan-out. Debe decidirse explícitamente si eso es aceptable o si el mecanismo debe hacer
+crecer las tres respuestas de forma proporcional.
+
 ---
 
 ## 4. Conversión entre mensajes Protobuf y DTOs del dominio
@@ -166,3 +176,45 @@ concurrencia del experimento.
 El `DispatcherServlet` se inicializa de forma perezosa en la primera solicitud. Es un costo
 único, pero contamina las primeras observaciones de cada corrida. Definir una fase de
 calentamiento cuyas observaciones se excluyan del análisis, idéntica en ambas versiones.
+
+---
+
+## 11. Composición de los datos experimentales
+
+**Estado:** fijada de forma incidental, pendiente de justificación
+**Momento:** tarea 5.2.2, junto con la definición de los tamaños de payload.
+
+Durante la tarea 2.1.3 quedaron fijados los valores que determinan el tamaño y la forma de
+las respuestas: longitud de texto en 32 caracteres, códigos de ancho constante para
+`category` y `warehouse`, `availableQuantity` siempre de tres dígitos, `basePrice` entero y
+`discount` restringido a {0,00 · 0,25 · 0,50}.
+
+Cada valor está justificado individualmente, pero en conjunto constituyen un parámetro del
+experimento y no un detalle de implementación. Deben consolidarse y justificarse
+explícitamente en el documento, en lugar de heredarse por defecto de la implementación.
+
+**Caso que requiere mención en limitaciones.** La restricción de `discount` a fracciones
+binarias exactas evita que `finalPrice` arrastre residuo de coma flotante. Sin ella, JSON
+serializaría valores como `123.30000000000001` —texto de longitud variable— mientras
+Protobuf codifica todo `double` en ocho bytes fijos, de modo que la diferencia de tamaño
+entre formatos dependería de los valores elegidos como datos de prueba.
+
+La decisión es correcta como control experimental, pero elimina una fuente real de
+verbosidad de JSON que sí aparece en sistemas productivos. El estudio no captura ese
+componente de la diferencia entre formatos.
+
+---
+
+## 12. Expectativa de resultados con payloads pequeños
+
+**Estado:** anotación para la discusión de resultados
+**Momento:** capítulo de análisis (R6).
+
+Las respuestas actuales miden entre 64 y 133 bytes. A ese tamaño, Kamiński et al. (2023)
+reportan que gRPC transfiere más bytes que REST debido al overhead de cabeceras de control
+de HTTP/2, y Pava Díaz et al. (2025) indican que la ventaja de Protobuf se materializa
+solo cuando el volumen de datos justifica el costo fijo del protocolo.
+
+Es previsible, por tanto, que en el escenario de payload pequeño gRPC no muestre ventaja o
+resulte desfavorable. Sería un resultado consistente con la literatura y no un defecto de
+implementación.
