@@ -26,8 +26,13 @@
 
         Es el núcleo del argumento metodológico: todo lo que debe ser idéntico entre la
         versión REST y la versión gRPC vive aquí, y no puede arrastrar hacia ninguna de
-        las dos versiones clases de Spring Web ni de gRPC. Un classpath contaminado con
-        el otro protocolo distorsionaría la medición de memoria.
+        las dos versiones clases de Spring Web ni de gRPC. El motivo no es el costo de
+        cargar clases del otro protocolo, que sería pequeño porque la carga es perezosa:
+        la autoconfiguración de Spring Boot es condicional a lo que hay en el classpath.
+        Un jar de gRPC que llegara por aquí a la versión REST podría hacer que el
+        framework levantara un servidor gRPC que nadie pidió, con su propia biblioteca de
+        red y sus hilos, corriendo dentro del proceso medido: un subsistema entero
+        contaminando las cuatro métricas.
 
         Los DTOs son records de Java y Jackson los deserializa por reflexión sobre los
         componentes del record, sin anotaciones y sin requerir opciones de compilación,

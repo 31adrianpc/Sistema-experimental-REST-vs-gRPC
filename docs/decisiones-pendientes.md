@@ -190,7 +190,7 @@ en cuatro lugares distintos:
 
 | Tope | Dónde | Estado |
 |---|---|---|
-| Conexiones concurrentes del cliente de la JDK | Orquestador | Probablemente sin límite (ver entrada 14) |
+| Conexiones concurrentes del cliente de la JDK | Orquestador | Sin verificar |
 | Descriptores de archivo | Contenedor del orquestador | Sin verificar |
 | Puertos efímeros | Kernel del host | Sin verificar |
 | `max-connections` y `accept-count` de Tomcat | Los tres workers | **Por defecto implícito** |
@@ -476,6 +476,15 @@ inspeccionar memoria nativa dentro del contenedor (entrada 18), puede hacer falt
 con JDK completo. Cuál se use no afecta la comparación mientras sea la misma en ambas
 versiones, pero conviene decidirlo antes de la campaña y no a mitad de camino.
 
+**Herramientas ausentes, verificado sobre la imagen actual:** no incluye `jcmd`, `jstack`,
+`jmap` ni `jhsdb`; `jfr` está presente, pero solo lee grabaciones ya producidas y no puede
+iniciarlas sobre un proceso en marcha.
+
+**Consecuencia para la entrada 14:** si el registro de eventos de fijación se activa
+mediante flags de JVM, debe hacerse en una corrida de diagnóstico separada de las corridas
+de medición. Cualquier flag que quedara activo durante la medición tendría que estarlo de
+forma idéntica en ambas versiones.
+
 ---
 
 ## Correcciones documentales
@@ -503,8 +512,8 @@ La conclusión no cambia; la justificación aguanta mucho mejor una pregunta del
 *Pendiente asociado:* qué activa exactamente el soporte gRPC de Spring Boot 4 debe
 verificarse en WP 2.3, revisando las condiciones de su autoconfiguración.
 
-*Segunda ubicación:* el mismo argumento débil figura en el comentario de `domain/pom.xml`,
-que no forma parte de esta corrección y sigue sin enmendar.
+*Segunda ubicación:* el mismo argumento débil figuraba en el comentario de
+`domain/pom.xml`, donde también quedó enmendado.
 
 ### C2. Una afirmación universal en el Javadoc de `OrchestratorConfiguration`
 
@@ -521,13 +530,16 @@ solo contraejemplo.
 **A hacer:** acotarla a lo que efectivamente se revisó, sobre todo si la frase se reproduce en
 el documento de tesis.
 
-### C3. La versión de Java del entorno experimental
+### C3. Versión de Java del entorno experimental
 
-**Estado:** pendiente.
+**Estado:** resuelta.
 
-El host de desarrollo y el contenedor no ejecutan la misma JVM. Los números provienen de la
-JVM del contenedor, de modo que es esa la versión que debe figurar como entorno experimental
-en el documento, no la de la máquina de desarrollo.
+El host y el contenedor ejecutan la misma versión y build de OpenJDK (21.0.12+8), pero
+builds de distribuidores distintos: el host usa el paquete `openjdk-21-jre-headless` de
+Ubuntu y el contenedor usa Eclipse Temurin.
+
+Como las mediciones se obtienen de los contenedores, el entorno experimental que debe
+declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
 ---
 
