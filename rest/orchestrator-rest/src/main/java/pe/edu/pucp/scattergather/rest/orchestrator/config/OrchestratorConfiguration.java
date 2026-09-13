@@ -27,9 +27,13 @@ import pe.edu.pucp.scattergather.rest.orchestrator.client.RestPricingClient;
  * módulo {@code domain} recibe las tres interfaces ya implementadas y un executor, y no
  * observa ninguna diferencia respecto de la versión gRPC.
  *
- * <p>Todo lo que afecta a la medición se declara de forma explícita en este archivo o en
- * {@code application.yml}: nada queda librado a un valor por defecto implícito del
- * framework o de la JDK. Las decisiones tomadas están documentadas junto a cada método.
+ * <p>Los parámetros de comunicación que se revisaron —versión de HTTP, timeout de conexión,
+ * timeout de lectura, executor y compresión— se declaran de forma explícita en este archivo
+ * o en {@code application.yml}, en lugar de quedar librados a un valor por defecto. La
+ * revisión no es exhaustiva: siguen rigiendo los valores por defecto del caché de
+ * conexiones ociosas, del tiempo de vida de las conexiones persistentes y del
+ * comportamiento de reutilización. Las decisiones tomadas están documentadas junto a cada
+ * método.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(OrchestratorProperties.class)

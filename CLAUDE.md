@@ -126,8 +126,13 @@ Los módulos bajo `rest/` y `grpc/` son cascarones delgados:
 - Los seis módulos de worker exponen los generadores de `domain` por su protocolo.
 
 Cada versión se compila **solo contra sus propias dependencias de comunicación**. El
-módulo `rest/` no debe tener gRPC en su classpath ni viceversa: cargar clases del otro
-protocolo distorsionaría la medición de memoria.
+módulo `rest/` no debe tener gRPC en su classpath ni viceversa. El motivo no es el costo de
+cargar clases del otro protocolo, que sería pequeño porque la carga es perezosa: la
+autoconfiguración de Spring Boot es condicional a lo que hay en el classpath. Un jar de
+gRPC presente en la versión REST podría hacer que el framework levantara un servidor gRPC
+que nadie pidió, con su propia biblioteca de red y sus hilos, corriendo dentro del proceso
+medido. No es ruido en la medición de memoria: es un subsistema entero contaminando las
+cuatro métricas.
 
 ---
 

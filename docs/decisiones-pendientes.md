@@ -85,6 +85,20 @@ convierte directamente. Es una asimetría acotada pero real. Debe decidirse si s
 se documenta, o si se reestructura el flujo de datos para igualar el número de
 conversiones por frontera en ambas versiones.
 
+**Ampliación: la asimetría cae sobre la métrica en disputa.** Falta explicitar **dónde**
+cae. Una conversión objeto a objeto es trabajo de CPU puro, y ocurre en las dos fronteras:
+en el orquestador y en cada worker. El consumo de CPU es precisamente la métrica sobre la
+que el corpus presenta la contradicción entre Kumar et al. y Niswar et al., que es el pilar
+de la justificación del estudio.
+
+Es decir: la única asimetría estructural conocida del diseño consume recursos del tipo
+exacto que el estudio pretende caracterizar, y lo hace en contra de gRPC. Esto no invalida
+el trabajo —la magnitud puede ser despreciable frente al costo de serialización— pero
+impide tratar la conversión como un detalle de implementación.
+
+**A hacer:** declarar la relación explícitamente en limitaciones, antes de que la observe
+un tercero. Si se decide medir la magnitud del efecto, hacerlo en WP 2.3 y no después.
+
 ---
 
 ## 5. Límites de recursos, imagen base y flags de JVM
@@ -170,6 +184,25 @@ saturaría antes de que el protocolo mostrara su comportamiento real.
 Confirmar que no existe tal límite, o que está configurado por encima del nivel máximo de
 concurrencia del experimento.
 
+**Ampliación: son cuatro topes, no uno, y están en los dos extremos.** La entrada estaba
+escrita únicamente desde el cliente HTTP. Un techo artificial de conexiones puede aparecer
+en cuatro lugares distintos:
+
+| Tope | Dónde | Estado |
+|---|---|---|
+| Conexiones concurrentes del cliente de la JDK | Orquestador | Probablemente sin límite (ver entrada 14) |
+| Descriptores de archivo | Contenedor del orquestador | Sin verificar |
+| Puertos efímeros | Kernel del host | Sin verificar |
+| `max-connections` y `accept-count` de Tomcat | Los tres workers | **Por defecto implícito** |
+
+El cuarto merece atención especial: los `application.yml` de los workers no lo declaran, de
+modo que hoy operan con valores por defecto —históricamente 8 192 y 100— justo lo que el
+resto del sistema evita de forma deliberada. Aunque los niveles de concurrencia previstos
+queden holgadamente por debajo, conviene declararlos para que dejen de ser implícitos.
+
+Los descriptores de archivo son lo primero que conviene comprobar: cada conexión consume
+uno, y un límite bajo del contenedor saturaría antes que cualquier otro de los cuatro.
+
 ---
 
 ## 10. Calentamiento previo a la medición
@@ -240,3 +273,275 @@ Vairam et al. (2026) declaran explícitamente como amenaza a la validez de su pr
 estudio, de modo que corresponde documentar cómo se mitiga.
 
 Cualquiera sea la elección, debe ser idéntica en ambas versiones y quedar declarada.
+
+---
+
+## 14. Fijación de hilos virtuales en la ruta caliente
+
+**Estado:** pendiente de verificación
+**Momento:** antes de las corridas de R6, idealmente durante la validación de R4.
+
+Un hilo virtual que se bloquea dentro de un bloque `synchronized` no puede desmontarse de su
+portador. El portador queda inutilizado durante toda la espera, y el conjunto de portadores
+—dimensionado según los procesadores disponibles— vuelve a comportarse como un pool fijo
+pequeño: exactamente el techo que el diseño de concurrencia busca evitar, pero invisible.
+
+Este comportamiento está presente en Java 21 y fue corregido en versiones posteriores de la
+JDK. El entorno experimental usa Java 21.
+
+El riesgo es menor de lo que parecía inicialmente: el hilo virtual del fan-out no se bloquea
+dentro del código de red, sino esperando el `CompletableFuture` que devuelve `sendAsync`, que
+es un punto de bloqueo que la JVM gestiona correctamente. La superficie expuesta es pequeña,
+pero no nula.
+
+**Agravante para la comparación:** la versión gRPC usa otra biblioteca de red, de modo que
+podría fijar en distinta medida. No sería un techo simétrico sino una diferencia entre
+versiones atribuible a la biblioteca y no al protocolo.
+
+**Cómo verificar:** la JVM puede registrar eventos de fijación durante la ejecución. Basta
+una corrida de alta concurrencia con ese registro activo, en ambas versiones.
+
+---
+
+## 15. Semántica exacta del timeout de lectura
+
+**Estado:** pendiente de verificación
+**Momento:** redacción del capítulo R2.
+
+`JdkClientHttpRequestFactory` recibe un timeout de lectura, pero no está confirmado si lo
+aplica como plazo total desde el envío de la petición o como inactividad entre lecturas
+sucesivas. La diferencia importa para describir el mecanismo correctamente en el documento y
+para argumentar su equivalencia con el de la versión gRPC.
+
+**Cómo verificar:** revisar el código fuente de la clase en la versión de Spring en uso.
+
+---
+
+## 16. No equivalencia entre el timeout REST y el deadline gRPC
+
+**Estado:** no resuelto
+**Momento:** WP 2.3, junto con la entrada 4.
+
+`CLAUDE.md` exige timeouts idénticos en ambas versiones. Fijar el mismo número **no cumple
+ese requisito**, porque los mecanismos no son equivalentes.
+
+La versión REST usa dos plazos independientes —conexión y lectura— que operan solo en el
+cliente. gRPC usa un *deadline*: un plazo único, total, que además se propaga al servidor, de
+modo que el worker puede enterarse de que el plazo venció y abandonar el trabajo.
+
+La consecuencia es asimétrica bajo condiciones de fallo. En la versión REST, un worker que
+excede el timeout sigue procesando y consumiendo CPU para producir una respuesta que nadie
+leerá. En la versión gRPC ese trabajo podría cancelarse. Las dos versiones consumirían
+recursos de forma distinta por la semántica del mecanismo de plazos, no por el rendimiento
+del protocolo.
+
+Mientras el timeout no se dispare —está en 10 s precisamente para eso— no afecta a las
+corridas válidas. Debe decidirse si se acepta y se documenta, o si se iguala el
+comportamiento renunciando a la propagación del deadline.
+
+**Nota adicional:** el timeout de conexión solo se paga al abrir conexiones nuevas, es decir,
+durante la rampa inicial de cada escenario. Es una razón más a favor de la fase de
+calentamiento de la entrada 10.
+
+---
+
+## 17. Deriva temporal del artefacto `domain`
+
+**Estado:** no decidido — requiere una regla operativa
+**Momento:** antes del inicio de la campaña de medición (R6).
+
+La afirmación de equivalencia no es «existe un módulo compartido» sino «ambas versiones
+ejecutaron el mismo artefacto compilado». Como las corridas REST y las corridas gRPC ocurren
+en fechas distintas, cualquier modificación de `domain` entre unas y otras rompe esa
+afirmación.
+
+El riesgo es concreto y está en el cronograma: el mecanismo de variación de payload de la
+entrada 3 vive en `domain/generator` y se decide en la tarea 5.2.2.
+
+**Regla a adoptar:** fijar la versión de `domain` antes de la campaña, y aceptar que
+cualquier cambio posterior invalida las corridas de **ambas** versiones, no de una.
+
+**Evidencia a publicar:** suma de verificación del jar de `domain` usado en cada campaña,
+en el anexo. Convierte la afirmación en un hecho comprobable por un tercero. En la misma
+línea, el grafo de dependencias entre módulos y la lista de dependencias efectivas de cada
+versión —ambos generables con Maven— demuestran que las flechas apuntan hacia `domain` y que
+el otro protocolo no está en el classpath.
+
+---
+
+## 18. Qué se mide como «uso de memoria»
+
+**Estado:** no decidido
+**Momento:** R3, definición de métricas. **No es corregible después de las corridas.**
+
+El consumo de una JVM tiene dos componentes: el heap, y la memoria nativa fuera del heap
+—buffers de red, metadatos de clases, pilas de hilos de plataforma.
+
+Las dos versiones no reparten esos componentes de la misma forma. Las bibliotecas de red
+basadas en Netty, que es lo que previsiblemente sostiene la versión gRPC, usan intensivamente
+buffers directos, que viven fuera del heap. Si la métrica fuera el heap, una versión colocaría
+fuera de la medición una parte de su consumo y **parecería usar menos memoria sin usar menos
+memoria**.
+
+La métrica debe ser el consumo total del contenedor, o bien heap y memoria nativa por
+separado y declaradas como tales.
+
+**Efecto secundario del modelo de concurrencia:** con hilos de plataforma las pilas viven
+fuera del heap; con hilos virtuales viven dentro. El modelo de concurrencia cambia dónde
+aparece la memoria de los hilos, no solo cuánta es. Como ambas versiones usan hilos
+virtuales, la comparación es válida en cualquier caso, pero la interpretación del número
+depende de la métrica elegida.
+
+**Riesgo operativo asociado:** un límite de memoria calibrado con la versión REST puede
+resultar insuficiente para la versión gRPC y matar contenedores en plena campaña.
+
+---
+
+## 19. Hilos de plataforma internos de la biblioteca de red
+
+**Estado:** a registrar como limitación
+**Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2.
+
+La versión REST crea un cliente HTTP por worker, y cada cliente mantiene su propio hilo de
+plataforma interno: tres hilos que no aparecen en el código y sí en las métricas de recursos.
+
+La versión gRPC tendrá su equivalente en los hilos de Netty, y el número no será
+necesariamente tres. Es una asimetría acotada, del mismo tipo que la ya registrada en la
+entrada 2, y conviene declararla junto con ella en lugar de por separado.
+
+**Justificación de un cliente por worker, a documentar:** cada cliente tiene su propio pool
+de conexiones, de modo que la carga hacia un worker no compite por conexiones con la de otro;
+y la estructura resultante —tres clientes frente a tres canales gRPC— hace que ambas
+versiones tengan la misma forma.
+
+---
+
+## 20. Recolección de los contadores de estrangulamiento de CPU
+
+**Estado:** no decidido
+**Momento:** WP 4.1, junto con los límites de recursos.
+
+El límite de CPU de un contenedor no es un tope de velocidad sino una cuota por ventana de
+tiempo: agotada la cuota, el contenedor queda congelado hasta el siguiente periodo. El
+estrangulamiento no se manifiesta como lentitud uniforme sino como **picos de latencia en la
+cola de la distribución**, que es indistinguible a simple vista de un comportamiento de
+protocolo.
+
+Los cgroups exponen contadores de cuántas veces y cuánto tiempo estrangularon.
+
+**A decidir:** recogerlos junto con las cuatro métricas principales. Son la evidencia que
+permite atribuir o descartar un percentil alto anómalo, y sin ellos esa duda no se puede
+zanjar a posteriori.
+
+---
+
+## 21. Orden de las corridas y deriva de frecuencia
+
+**Estado:** no decidido
+**Momento:** WP 5.2, definición de escenarios de carga.
+
+Un procesador de escritorio ajusta su frecuencia según carga y temperatura. En una campaña
+larga, las corridas tardías pueden ejecutarse a menor frecuencia que las tempranas.
+
+Si por comodidad se ejecutaran primero todas las corridas REST y después todas las gRPC, esa
+deriva quedaría **alineada con la variable en estudio** y sería indistinguible de un efecto
+del protocolo.
+
+**Mitigación:** aleatorizar o alternar el orden de las corridas entre versiones, de modo que
+cualquier deriva sistemática se reparta entre ambas en lugar de acumularse en una. Es una
+decisión de diseño experimental, no de configuración.
+
+**Alcance de los límites de recursos, a declarar en limitaciones:** los cgroups reparten
+tiempo de CPU, pero no la caché del procesador, ni el ancho de banda de memoria, ni la pila
+de red del kernel, que es única y compartida por los cuatro contenedores y por el generador
+de carga. Es la misma amenaza que Vairam et al. (2026) declaran sobre su propio estudio.
+
+---
+
+## 22. Etiqueta exacta de la imagen base, y JRE frente a JDK
+
+**Estado:** parcialmente decidido
+**Momento:** WP 4.1.
+
+Tres criterios, en orden de importancia: la misma imagen en ambas versiones, fijada con la
+etiqueta de versión de parche exacta y no con una etiqueta móvil, y declarada en el documento.
+
+El segundo criterio es la misma amenaza de deriva temporal de la entrada 17 aplicada al
+entorno de ejecución: una etiqueta móvil puede resolverse a una imagen distinta entre la
+campaña REST y la campaña gRPC, cambiando la JVM sin que nada lo indique.
+
+**Punto abierto:** la imagen actual es de solo JRE, que no incluye las herramientas de
+diagnóstico de la JDK. Si se va a comprobar la fijación de hilos virtuales (entrada 14) o
+inspeccionar memoria nativa dentro del contenedor (entrada 18), puede hacer falta una imagen
+con JDK completo. Cuál se use no afecta la comparación mientras sea la misma en ambas
+versiones, pero conviene decidirlo antes de la campaña y no a mitad de camino.
+
+---
+
+## Correcciones documentales
+
+No son decisiones pendientes: son afirmaciones que hoy están escritas y que no se sostienen.
+
+### C1. La justificación del classpath limpio en `CLAUDE.md`
+
+**Estado:** aplicada en la sección 4 de `CLAUDE.md`.
+
+**Texto anterior:** el módulo REST no debe tener gRPC en su classpath porque «cargar clases
+del otro protocolo distorsionaría la medición de memoria».
+
+**Problema:** el argumento es débil. Las clases se cargan de forma perezosa, de modo que un
+jar presente pero nunca usado consume muy poco.
+
+**Argumento correcto:** la autoconfiguración de Spring Boot es condicional a lo que hay en el
+classpath. Un jar de gRPC presente en la versión REST podría hacer que el framework levantara
+un servidor gRPC que nadie pidió, con su propia biblioteca de red y sus hilos, corriendo
+dentro del proceso medido. No es ruido en la memoria: es un subsistema entero contaminando
+las cuatro métricas.
+
+La conclusión no cambia; la justificación aguanta mucho mejor una pregunta del jurado.
+
+*Pendiente asociado:* qué activa exactamente el soporte gRPC de Spring Boot 4 debe
+verificarse en WP 2.3, revisando las condiciones de su autoconfiguración.
+
+*Segunda ubicación:* el mismo argumento débil figura en el comentario de `domain/pom.xml`,
+que no forma parte de esta corrección y sigue sin enmendar.
+
+### C2. Una afirmación universal en el Javadoc de `OrchestratorConfiguration`
+
+**Estado:** aplicada en el Javadoc de la clase.
+
+**Texto anterior:** «nada queda librado a un valor por defecto implícito del framework o de
+la JDK».
+
+**Problema:** no es exacto. Siguen siendo valores por defecto el caché de conexiones ociosas,
+el tiempo de vida de las conexiones persistentes y el comportamiento de reutilización.
+Ninguno es grave, pero la frase es una afirmación universal que un lector puede refutar con un
+solo contraejemplo.
+
+**A hacer:** acotarla a lo que efectivamente se revisó, sobre todo si la frase se reproduce en
+el documento de tesis.
+
+### C3. La versión de Java del entorno experimental
+
+**Estado:** pendiente.
+
+El host de desarrollo y el contenedor no ejecutan la misma JVM. Los números provienen de la
+JVM del contenedor, de modo que es esa la versión que debe figurar como entorno experimental
+en el documento, no la de la máquina de desarrollo.
+
+---
+
+## Resumen por momento del cronograma
+
+| Momento | Entradas |
+|---|---|
+| Inmediato (reunión con el asesor) | 1 |
+| WP 2.2 — tarea 2.2.1 | 6 |
+| WP 2.3 (7–13 sep) | 4 (ampliada), 16, C1 |
+| Redacción R2 (14–20 sep) | 2 + 19, 7, 8, 15, C2 |
+| R3, definición de métricas | **18** |
+| WP 4.1 (21 sep – 11 oct) | 5, 13, 20, 22, C3 |
+| Validación de R4 | 9 (ampliada), 14 |
+| WP 5.2 (26 oct – 1 nov) | 3, 10, 11, 21 |
+| Antes de la campaña R6 | 17 |
+| Análisis R6 | 12, 20 |
