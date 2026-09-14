@@ -53,6 +53,27 @@
     </modules>
 
     <!--
+        El módulo e2e no forma parte del reactor por defecto. Se activa con -Pe2e.
+
+        Dos razones. Primera: los Dockerfiles copian al contexto de construcción solo
+        pom.xml, domain y rest, de modo que un módulo más en la lista por defecto haría
+        fallar la construcción de las imágenes con «child module does not exist».
+        Segunda, y más importante: e2e contiene pruebas que golpean el sistema ya
+        desplegado, no código del sistema. Separarlas del reactor por defecto es la forma
+        estructural de la regla de proceso documentada en docs/proceso-de-verificacion.md:
+        las imágenes se construyen sin pruebas, y la suite se ejecuta después contra los
+        contenedores en marcha.
+    -->
+    <profiles>
+        <profile>
+            <id>e2e</id>
+            <modules>
+                <module>e2e</module>
+            </modules>
+        </profile>
+    </profiles>
+
+    <!--
         Versión única del módulo domain para todos los módulos de protocolo. Garantiza
         que la versión REST y la versión gRPC se compilen contra el mismo artefacto de
         lógica compartida.

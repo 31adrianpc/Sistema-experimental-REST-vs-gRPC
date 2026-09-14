@@ -1,0 +1,123 @@
+# Proceso de construcción y verificación
+
+Regla de proceso del sistema experimental. Vale por igual para las dos versiones.
+
+---
+
+## La regla
+
+> **Las imágenes se construyen con las pruebas omitidas. La suite completa se ejecuta
+> después, contra el sistema ya desplegado. Una construcción solo se considera apta cuando
+> esa suite pasó.**
+
+Que una imagen se construya no dice nada sobre si el sistema funciona. Lo único que autoriza
+a usar una construcción —para una corrida de carga, para una demostración o para dar por
+cerrado un paquete de trabajo— es que la suite completa haya pasado contra los contenedores
+en marcha.
+
+---
+
+## Los tres pasos
+
+### 1. Construir las imágenes, sin pruebas
+
+```
+docker compose -f deploy/docker-compose.rest.yml build
+```
+
+La etapa Maven de cada `Dockerfile` ejecuta `mvn package -DskipTests`. Es deliberado: las
+pruebas de extremo a extremo necesitan el sistema desplegado, que durante la construcción de
+la imagen todavía no existe. Intentar ejecutarlas ahí sería imposible, y ejecutar solo las
+unitarias dentro de cada imagen las repetiría cuatro veces sin añadir información.
+
+### 2. Desplegar
+
+```
+docker compose -f deploy/docker-compose.rest.yml up -d
+```
+
+### 3. Ejecutar la suite completa
+
+```
+mvn -B -Pe2e verify
+```
+
+Abarca las pruebas unitarias del módulo `domain` y las de extremo a extremo contra el
+despliegue. **Este es el paso que decide si la construcción es apta.**
+
+---
+
+## Por qué el módulo `e2e` va en un perfil
+
+`e2e` no forma parte del reactor por defecto; se activa con `-Pe2e`. Dos motivos:
+
+- Los `Dockerfile` copian al contexto de construcción solo `pom.xml`, `domain` y `rest`. Un
+  módulo más en la lista por defecto haría fallar la construcción de las imágenes.
+- Es la forma estructural de esta misma regla. Un `mvn clean install` corriente compila y
+  prueba el sistema sin tocar Docker; la verificación contra el despliegue es un paso
+  aparte, que se pide de forma explícita.
+
+Las pruebas de `e2e` se llaman `*IT` y las ejecuta failsafe en la fase `verify`. Surefire no
+las recoge, de modo que un `mvn test` nunca intenta golpear un sistema que puede no estar
+levantado.
+
+---
+
+## Qué pasa si el sistema no está desplegado
+
+Las pruebas **no lo levantan**. Fallan indicando cómo arrancarlo.
+
+Es deliberado: el sistema que se verifica debe ser exactamente el que después se somete a
+carga, levantado con el mismo archivo de Compose. Una librería que gestionara el ciclo de
+vida de los contenedores por su cuenta —Testcontainers o equivalente— levantaría un
+despliegue propio, con su configuración y sus tiempos, y la verificación dejaría de
+referirse al sistema medido. Por eso no se usa ninguna.
+
+---
+
+## Verificación de la versión gRPC
+
+La suite de `e2e` es neutral respecto al protocolo. La interfaz externa del sistema es
+HTTP/REST en las dos versiones, conforme a la sección D.3.4 del Anexo D, de modo que las
+mismas pruebas verifican la versión gRPC apuntándolas a su despliegue:
+
+```
+mvn -B -Pe2e verify -De2e.compose=../deploy/docker-compose.grpc.yml
+```
+
+Los nombres de servicio son los del Anexo D y coinciden en ambos archivos de Compose, de modo
+que los casos que detienen o congelan un worker funcionan sin cambios.
+
+**El conjunto de respuestas de referencia no se regenera nunca desde la versión gRPC.** Se
+generó desde la versión REST, que se construye y verifica primero según el orden de trabajo
+de R2, y la versión gRPC tiene que reproducirlo campo por campo. Reproducirlo es la evidencia
+de equivalencia funcional exigida antes de comparar rendimiento: si las dos versiones
+difirieran en los datos, comparar sus tiempos no significaría nada.
+
+La regeneración, que solo debe ocurrir si cambia deliberadamente la lógica de generación,
+requiere pedirla de forma explícita:
+
+```
+mvn -B -Pe2e verify -De2e.regenerate=true
+```
+
+---
+
+## Efectos colaterales de la suite
+
+Dos casos degradan el despliegue a propósito: detienen un worker y congelan otro con
+`docker pause`. Ambos lo restauran al terminar, incluso si la prueba falla a mitad.
+
+Si una ejecución se interrumpe de forma abrupta, puede quedar algún contenedor detenido o
+congelado. Se restaura con:
+
+```
+docker compose -f deploy/docker-compose.rest.yml unpause catalog-service inventory-service pricing-service
+```
+
+```
+docker compose -f deploy/docker-compose.rest.yml start catalog-service inventory-service pricing-service
+```
+
+Por este motivo la suite **no debe ejecutarse contra un despliegue que esté sirviendo una
+corrida de carga**.

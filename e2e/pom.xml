@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>e2e</artifactId>
+    <packaging>jar</packaging>
+
+    <name>e2e</name>
+    <description>
+        Pruebas de extremo a extremo contra el sistema desplegado, y conjunto de respuestas
+        de referencia. Neutral respecto al protocolo: la interfaz externa es HTTP/REST en
+        las dos versiones del sistema, de modo que estas mismas pruebas verifican la versión
+        gRPC sin modificarse.
+    </description>
+
+    <!--
+        El módulo no tiene src/main: es solo pruebas. Todas las dependencias son de prueba.
+
+        No se usa Testcontainers ni ninguna librería que levante contenedores: las pruebas
+        asumen el sistema ya desplegado y fallan con un mensaje claro si no lo está. El
+        cliente HTTP es el de la JDK, que no añade dependencia alguna.
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                Las pruebas se nombran *IT y las ejecuta failsafe en la fase verify.
+                Surefire no las recoge, así que un `mvn test` no intenta golpear un sistema
+                que puede no estar levantado.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

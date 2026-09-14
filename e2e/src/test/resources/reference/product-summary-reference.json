@@ -1,0 +1,105 @@
+{
+  "generatedFrom" : "rest",
+  "note" : "Conjunto de respuestas de referencia del sistema experimental. Generado desde la version REST y valido para las dos versiones: la version gRPC debe reproducirlo campo por campo. La justificacion de los diez identificadores esta en ReferenceSet.IDENTIFICADORES.",
+  "responses" : [ {
+    "productId" : 1,
+    "name" : "Producto 1 relleno determinista ",
+    "description" : "Descripcion del producto 1 relle",
+    "category" : "Categoria-01",
+    "availableQuantity" : 101,
+    "warehouse" : "Almacen-1",
+    "basePrice" : 11.0,
+    "discount" : 0.25,
+    "finalPrice" : 8.25
+  }, {
+    "productId" : 8,
+    "name" : "Producto 8 relleno determinista ",
+    "description" : "Descripcion del producto 8 relle",
+    "category" : "Categoria-08",
+    "availableQuantity" : 108,
+    "warehouse" : "Almacen-8",
+    "basePrice" : 18.0,
+    "discount" : 0.5,
+    "finalPrice" : 9.0
+  }, {
+    "productId" : 42,
+    "name" : "Producto 42 relleno determinista",
+    "description" : "Descripcion del producto 42 rell",
+    "category" : "Categoria-02",
+    "availableQuantity" : 142,
+    "warehouse" : "Almacen-2",
+    "basePrice" : 52.0,
+    "discount" : 0.0,
+    "finalPrice" : 52.0
+  }, {
+    "productId" : 999,
+    "name" : "Producto 999 relleno determinist",
+    "description" : "Descripcion del producto 999 rel",
+    "category" : "Categoria-19",
+    "availableQuantity" : 199,
+    "warehouse" : "Almacen-9",
+    "basePrice" : 19.0,
+    "discount" : 0.0,
+    "finalPrice" : 19.0
+  }, {
+    "productId" : 1001,
+    "name" : "Producto 1001 relleno determinis",
+    "description" : "Descripcion del producto 1001 re",
+    "category" : "Categoria-01",
+    "availableQuantity" : 201,
+    "warehouse" : "Almacen-1",
+    "basePrice" : 21.0,
+    "discount" : 0.5,
+    "finalPrice" : 10.5
+  }, {
+    "productId" : 65536,
+    "name" : "Producto 65536 relleno determini",
+    "description" : "Descripcion del producto 65536 r",
+    "category" : "Categoria-16",
+    "availableQuantity" : 836,
+    "warehouse" : "Almacen-6",
+    "basePrice" : 206.0,
+    "discount" : 0.25,
+    "finalPrice" : 154.5
+  }, {
+    "productId" : 1000000,
+    "name" : "Producto 1000000 relleno determi",
+    "description" : "Descripcion del producto 1000000",
+    "category" : "Categoria-00",
+    "availableQuantity" : 200,
+    "warehouse" : "Almacen-0",
+    "basePrice" : 110.0,
+    "discount" : 0.25,
+    "finalPrice" : 82.5
+  }, {
+    "productId" : 123456789,
+    "name" : "Producto 123456789 relleno deter",
+    "description" : "Descripcion del producto 1234567",
+    "category" : "Categoria-09",
+    "availableQuantity" : 289,
+    "warehouse" : "Almacen-9",
+    "basePrice" : 829.0,
+    "discount" : 0.0,
+    "finalPrice" : 829.0
+  }, {
+    "productId" : 123456789012,
+    "name" : "Producto 123456789012 relleno de",
+    "description" : "Descripcion del producto 1234567",
+    "category" : "Categoria-12",
+    "availableQuantity" : 112,
+    "warehouse" : "Almacen-2",
+    "basePrice" : 292.0,
+    "discount" : 0.0,
+    "finalPrice" : 292.0
+  }, {
+    "productId" : 9223372036854775807,
+    "name" : "Producto 9223372036854775807 rel",
+    "description" : "Descripcion del producto 9223372",
+    "category" : "Categoria-07",
+    "availableQuantity" : 107,
+    "warehouse" : "Almacen-7",
+    "basePrice" : 17.0,
+    "discount" : 0.25,
+    "finalPrice" : 12.75
+  } ]
+}
