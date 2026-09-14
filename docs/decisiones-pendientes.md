@@ -7,8 +7,8 @@ entrada indica en qué momento corresponde atenderla.
 
 ## 1. Comunicar al asesor la actualización de la sección D.6.2
 
-**Estado:** pendiente
-**Momento:** próxima reunión semanal.
+**Estado:** parcialmente cerrada
+**Momento:** lo que sigue abierto, en WP 2.3.
 
 La sección D.6.2 del Anexo D fue reescrita: la implementación usa el soporte oficial de
 gRPC incorporado a Spring Boot y no la librería de terceros originalmente documentada. El
@@ -19,8 +19,11 @@ modificación. La justificación es más sólida que la original: con ambos prot
 soportados por autoconfiguración de primera parte del mismo framework, la equivalencia
 estructural afirmada en D.6.1 deja de depender de una librería externa.
 
+**Comunicación realizada.** Se informó al asesor en la reunión semanal de la semana del 7
+al 13 de septiembre de 2026. Esta parte de la entrada queda cerrada.
+
 **Verificación pendiente:** confirmar los nombres exactos de los artefactos al añadir la
-dependencia en WP 2.3, y ajustar la redacción si difieren.
+dependencia en WP 2.3, y ajustar la redacción si difieren. Es lo único que sigue abierto.
 
 ---
 
@@ -126,12 +129,30 @@ objetivo de esta etapa es que el sistema levante y responda, no que mida.
 
 ## 6. Compatibilidad Mockito / JUnit
 
-**Estado:** riesgo bajo, por confirmar
+**Estado:** confirmada en la tarea 2.2.1.
 **Momento:** tarea 2.2.1.
 
 Spring Boot 4 adopta JUnit 6. Las versiones de JUnit y Mockito vienen gestionadas por el
-BOM de `spring-boot-starter-test`, por lo que la compatibilidad la cura Spring. Confirmar
-al escribir las primeras pruebas.
+BOM, por lo que la compatibilidad la cura Spring. Confirmar al escribir las primeras
+pruebas.
+
+**Resultado.** Conviven sin conflicto: JUnit Jupiter 6.0.3 y Mockito 5.23.0, junto con
+`mockito-junit-jupiter` 5.23.0. Las versiones provienen de `junit-bom` y `mockito-bom`, que
+importa `spring-boot-dependencies` a través del POM padre, y no de
+`spring-boot-starter-test`: `domain` no lo usa, porque traería Spring a su classpath de
+pruebas.
+
+El riesgo concreto era que `mockito-junit-jupiter` arrastrase un `junit-jupiter-api` de la
+generación 5.x y quedaran dos generaciones de JUnit en el mismo classpath. Se verificó que
+no ocurre: se resuelve una única versión de `junit-jupiter-api`, la 6.0.3, y todo el árbol
+de JUnit queda alineado en esa versión. Funcionan `MockitoExtension`, `@Mock`, los *strict
+stubs* y la combinación de `@Nested` con `@ParameterizedTest`.
+
+**Residuo, sin efecto sobre la medición.** Mockito se autoadjunta como agente para habilitar
+el *inline mock maker* y advierte que eso dejará de funcionar en versiones futuras de la
+JDK, que exigirán declarar el agente de forma explícita. Con Java 21 funciona. Si el entorno
+cambiara de versión de JDK, habría que declarar el agente en la configuración de Surefire.
+No alcanza a las corridas: Surefire solo ejecuta las pruebas, nunca los servicios medidos.
 
 ---
 
@@ -545,15 +566,19 @@ declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
 ## Resumen por momento del cronograma
 
+Anotación entre paréntesis: **(abierta)** falta decidir o verificar; **(a documentar)** la
+decisión está tomada y solo queda redactarla; **(parcialmente cerrada)** una parte resuelta
+y otra abierta; **(resuelta)** nada pendiente. **(ampliada)** indica además que el texto de
+la entrada creció en la revisión de la versión REST.
+
 | Momento | Entradas |
 |---|---|
-| Inmediato (reunión con el asesor) | 1 |
-| WP 2.2 — tarea 2.2.1 | 6 |
-| WP 2.3 (7–13 sep) | 4 (ampliada), 16, C1 |
-| Redacción R2 (14–20 sep) | 2 + 19, 7, 8, 15, C2 |
-| R3, definición de métricas | **18** |
-| WP 4.1 (21 sep – 11 oct) | 5, 13, 20, 22, C3 |
-| Validación de R4 | 9 (ampliada), 14 |
-| WP 5.2 (26 oct – 1 nov) | 3, 10, 11, 21 |
-| Antes de la campaña R6 | 17 |
-| Análisis R6 | 12, 20 |
+| WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 4 (abierta, ampliada), 16 (abierta), C1 (resuelta) |
+| Redacción R2 (14–20 sep) | 2 (abierta) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), C2 (resuelta) |
+| R3, definición de métricas | **18** (abierta) |
+| WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), C3 (resuelta) |
+| Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar), 21 (abierta) |
+| Antes de la campaña R6 | 17 (abierta) |
+| Análisis R6 | 12 (a documentar), 20 (abierta) |

@@ -21,8 +21,31 @@
         sola vez y ambas versiones dependen del mismo artefacto.
     </description>
 
+    <dependencies>
+        <!--
+            Únicas dependencias del módulo, y solo en scope test. Se declaran sueltas en
+            lugar de usar spring-boot-starter-test, que habría traído Spring al classpath
+            de pruebas de domain. Las versiones las gestiona el BOM del padre.
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
     <!--
-        Este módulo no declara ninguna dependencia, deliberadamente.
+        Este módulo no declara ninguna dependencia de compilación, deliberadamente.
 
         Es el núcleo del argumento metodológico: todo lo que debe ser idéntico entre la
         versión REST y la versión gRPC vive aquí, y no puede arrastrar hacia ninguna de
@@ -38,6 +61,9 @@
         componentes del record, sin anotaciones y sin requerir opciones de compilación,
         por lo que no se necesita dependencia de serialización. Las interfaces de cliente
         no declaran nada sobre el transporte.
+
+        Las dependencias de prueba declaradas arriba no alcanzan al artefacto publicado ni
+        al classpath de ejecución de ninguna de las dos versiones del sistema.
 
         Antes de agregar cualquier dependencia a este módulo, consultar CLAUDE.md.
     -->
