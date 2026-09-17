@@ -1,0 +1,164 @@
+# Inventario de pruebas
+
+Un método por fila. Cubre las pruebas existentes tras WP 2.2: **32 métodos** que producen
+**53 ejecuciones**.
+
+Agrupado por clase y ordenado de menor a mayor alcance: generadores, orquestador y extremo
+a extremo.
+
+---
+
+## Las tres cláusulas del IOV de R2
+
+| Clave | Cláusula |
+|---|---|
+| **A** | Ejecución correcta del flujo scatter-gather |
+| **B** | Equivalencia de respuestas entre versiones |
+| **C** | Tasa de error del 0 % |
+
+**Nota de trazabilidad.** El IOV no está transcrito en este repositorio: estas tres
+cláusulas provienen del documento de tesis. Antes de citar este inventario en la memoria,
+conviene contrastar la redacción exacta.
+
+Criterio de asignación, aplicado de forma deliberadamente restrictiva:
+
+- Contribuye a **A** si verifica un paso del flujo —reparto, espera, comprobación de
+  correspondencia, armado— o la respuesta correcta de uno de sus participantes.
+- Contribuye a **B** si fija datos que las dos versiones tienen que reproducir igual.
+- Contribuye a **C** si observa el desenlace de solicitudes reales, o si impide que un fallo
+  se presente como un éxito y quede fuera del recuento.
+- **Ninguna** cuando la prueba protege algo real que no es ninguna de las tres. Doce métodos
+  caen aquí, casi todos guardando los parámetros de composición de los datos
+  experimentales de la entrada 11 del registro de decisiones pendientes. No se fuerza su
+  asignación: son pruebas útiles que sostienen otra cosa.
+
+---
+
+## Generadores
+
+### `CatalogInfoGeneratorTest` — unitaria
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `esDeterminista` | 8 | Pedir tres veces los datos del mismo producto devuelve exactamente lo mismo | La generación dejó de ser reproducible. Sin eso, no cabe esperar que dos versiones distintas coincidan, ni comparar dos corridas separadas en el tiempo | **B** |
+| `devuelveElProductIdSolicitado` | 1 | La respuesta viene rotulada con el producto que se pidió | El orquestador se quedó sin nada real que comparar al comprobar que cada respuesta corresponde a su solicitud | **A** |
+| `laLongitudNoDependeDelProductId` | 1 | Los textos miden lo mismo sea cual sea el producto | El tamaño de la respuesta pasó a depender del identificador, de parámetro fijo a variable suelta | Ninguna |
+| `respetaLaLongitudDeclarada` | 1 | Los textos miden los 32 caracteres declarados | Cambió el tamaño de respuesta declarado. Es una alarma puesta a propósito: obliga a que el cambio sea deliberado y visible | Ninguna |
+| `generaSoloAscii` | 1 | Los textos no llevan caracteres acentuados ni de control | El número de caracteres dejó de coincidir con el número de bytes que viajan por la red, que es lo que se mide | Ninguna |
+| `recorreTodasLasCategorias` | 1 | Las veinte categorías llegan a usarse | El reparto de categorías se atascó y dejó de variar con el producto | Ninguna |
+
+### `InventoryInfoGeneratorTest` — unitaria
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `esDeterminista` | 8 | Pedir tres veces el inventario del mismo producto devuelve exactamente lo mismo | Igual que en catálogo: se perdió la reproducibilidad | **B** |
+| `devuelveElProductIdSolicitado` | 1 | La respuesta viene rotulada con el producto que se pidió | Igual que en catálogo | **A** |
+| `laCantidadSiempreTieneTresDigitos` | 1 | La cantidad disponible está siempre entre 100 y 999 | Un campo numérico cambió de ancho según el producto, haciendo variar el tamaño de la respuesta | Ninguna |
+| `laLongitudNoDependeDelProductId` | 1 | El nombre de almacén mide lo mismo sea cual sea el producto | Igual que la longitud de textos en catálogo | Ninguna |
+| `generaSoloAscii` | 1 | El nombre de almacén no lleva caracteres acentuados ni de control | Igual que en catálogo | Ninguna |
+
+### `PricingInfoGeneratorTest` — unitaria
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `esDeterminista` | 8 | Pedir tres veces el precio del mismo producto devuelve exactamente lo mismo | Igual que en los otros dos generadores | **B** |
+| `aplicaLaFormulaDelAnexoD` | 1 | El precio final es el precio base menos el descuento, con igualdad exacta | El único cálculo del sistema dejó de seguir la fórmula que fija el documento de diseño aprobado | **A** |
+| `elPrecioFinalEsExacto` | 1 | El precio final no arrastra decimales sobrantes del cálculo | Se reintrodujo una ventaja estructural para el formato binario que nace solo de los datos de prueba: en texto, un precio con decimales sobrantes ocupa mucho más y de longitud variable | Ninguna |
+| `usaLosTresDescuentosDefinidos` | 1 | Solo aparecen los tres descuentos previstos, y los tres se usan | Cambió el conjunto de descuentos, con el que se eligió el conjunto de respuestas de referencia | Ninguna |
+| `elPrecioBaseEstaEnRango` | 1 | El precio base se mantiene entre 10 y 999 | El rango de precios se salió de lo declarado | Ninguna |
+| `devuelveElProductIdSolicitado` | 1 | La respuesta viene rotulada con el producto que se pidió | Igual que en los otros dos generadores | **A** |
+
+---
+
+## Orquestador
+
+### `ScatterGatherOrchestratorTest` — unitaria, con los tres workers simulados
+
+Grupo **Camino feliz**:
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `copiaLosNueveCampos` | 1 | El resumen final reúne los nueve datos, cada uno traído de donde corresponde | El armado del resultado dejó de respetar la tabla de origen de campos del documento de diseño | **A** |
+| `invocaCadaClienteExactamenteUnaVez` | 1 | Cada uno de los tres servicios se consulta una sola vez, y no se les hace ninguna otra petición | **Apareció un reintento.** Es la aserción más importante del archivo: un reintento silencioso disimularía los fallos y la tasa de error dejaría de significar nada | **A**, **C** |
+| `noRecalculaFinalPrice` | 1 | El precio final llega al resumen tal como lo dio el servicio de precios, incluso si es incoherente con sus propios datos | El orquestador se puso a calcular. Ese cálculo pertenece al servicio de precios y a nadie más, y añadiría trabajo dentro del tramo medido | **A** |
+
+Grupo **Casos de fallo**:
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `unClienteLanzaExcepcion` | 1 | Si un servicio falla, la solicitud entera falla, y el motivo original no se pierde | Se empezó a devolver un resultado parcial cuando algo falló. Un fallo disfrazado de éxito quedaría fuera del recuento de errores | **A**, **C** |
+| `unClienteDevuelveNull` | 1 | Si un servicio no responde nada, la solicitud falla en lugar de rellenar el hueco | Apareció un valor por defecto tapando una respuesta ausente | **A**, **C** |
+| `unClienteRespondeConOtroProductId` | 1 | Si una respuesta corresponde a otro producto, la solicitud falla | Se perdió la comprobación de correspondencia, que el documento de diseño declara obligatoria. El sistema podría mezclar datos de productos distintos sin avisar | **A**, **C** |
+| `solicitudSinProductId` | 1 | Una solicitud sin identificador falla antes de molestar a ningún servicio | La comprobación de correspondencia quedó vacía de contenido: comparar un hueco con otro hueco da por buena cualquier respuesta | **A** |
+
+---
+
+## Extremo a extremo
+
+Todas contra el sistema desplegado en contenedores. Neutrales respecto al protocolo: las
+mismas verifican la versión gRPC en WP 2.4.
+
+### `ProductSummaryEndpointIT` — extremo a extremo
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `devuelveElResumenCompleto` | 1 | Una petición al sistema real devuelve respuesta correcta con los nueve datos presentes | El flujo completo dejó de funcionar sobre contenedores, aunque las piezas funcionen por separado | **A**, **C** |
+| `elPrecioFinalLlegaCalculadoDesdePricing` | 1 | El precio final sobrevive intacto al ir y venir por la red entre dos servicios | Algún campo se pierde o se altera al convertirse a texto y de vuelta, en una de las dos fronteras | **A** |
+
+### `ReferenceResponsesIT` — extremo a extremo
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `elSistemaReproduceElConjuntoDeReferencia` | 1, con diez comparaciones dentro | Las respuestas del sistema para diez productos coinciden dato por dato con el archivo de referencia | Las dos versiones dejaron de responder lo mismo. **Es la única prueba que sostiene directamente la equivalencia entre versiones** | **B**, **C** |
+
+### `FanOutParallelismIT` — extremo a extremo
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `elFanOutEsParalelo` | 1 | Con los tres servicios congelados, la solicitud cuesta una sola espera y no tres seguidas | **Las tres consultas dejaron de hacerse a la vez.** Es la única prueba de todo el inventario que lo demuestra: las del orquestador usan servicios simulados y no dicen nada sobre concurrencia real | **A** |
+| `latenciaDeReferenciaDelCaminoFeliz` | 1 | Mide y publica cuánto tarda cada pieza, y avisa si el sistema se vuelve groseramente lento | Nada del IOV. Produce el material que explica por qué la prueba anterior necesita congelar los servicios, y deja constancia del coste propio del orquestador para interpretar las mediciones de R6 | Ninguna |
+
+### `DegradedSystemIT` — extremo a extremo
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `workerDetenido` | 1 | Con un servicio apagado, el sistema responde con error y no con datos a medias | El sistema degradado dejó de fallar limpiamente. Fija además que ese error es el resultado esperado y no cuenta en la tasa de error | **A**, **C** |
+| `workerCongelado` | 1 | Con un servicio colgado, el sistema espera el plazo declarado, corta y responde con error | O el plazo dejó de respetarse, o el sistema se queda colgado indefinidamente en lugar de cortar | **A**, **C** |
+
+### `ReferenceResponsesGeneratorIT` — extremo a extremo
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `regenerar` | 1, omitida salvo petición expresa | Nada: no es una verificación, produce el archivo de referencia a partir del sistema desplegado | Nada del IOV. Es la herramienta que fabrica el artefacto sobre el que se apoya la cláusula B, y está desactivada a propósito para que la prueba que valida ese archivo no acabe comparándolo contra sí mismo | Ninguna |
+
+---
+
+## Resumen por cláusula del IOV
+
+| Cláusula | Métodos | Unitarios | Extremo a extremo |
+|---|---|---|---|
+| **A** — Ejecución correcta del flujo scatter-gather | **16** | 11 | 5 |
+| **B** — Equivalencia de respuestas entre versiones | **4** | 3 | 1 |
+| **C** — Tasa de error del 0 % | **8** | 4 | 4 |
+| Ninguna de las tres | **12** | 10 | 2 |
+
+Las cláusulas no son excluyentes: ocho métodos sostienen A y C a la vez. Veinte de los
+treinta y dos métodos contribuyen a alguna cláusula.
+
+### Tres observaciones sobre este reparto
+
+**La cláusula B se sostiene sobre un solo método.** `elSistemaReproduceElConjuntoDeReferencia`
+es la única prueba que compara respuestas contra la referencia común. Los tres métodos de
+determinismo son condición previa —sin generación reproducible la equivalencia no es ni
+esperable— pero no la comprueban. Es una concentración que conviene tener presente.
+
+**Y hoy solo se sostiene a medias.** Con una única versión implementada, esa prueba confirma
+que la versión REST reproduce su propia referencia, lo que es una defensa contra regresiones.
+La equivalencia *entre versiones* no queda verificada hasta ejecutarla contra el despliegue
+gRPC en WP 2.4. Hasta entonces, la cláusula B está preparada, no demostrada.
+
+**El paralelismo depende de una sola prueba, y es frágil por dos motivos distintos.**
+`elFanOutEsParalelo` es la única evidencia de que las tres consultas se solapan. Lleva escrito
+el valor del plazo de espera, lo que la entrada 26 del registro recoge como pendiente, y
+necesita mandar sobre los contenedores, de modo que no puede ejecutarse contra un despliegue
+que esté sirviendo una corrida de carga.
