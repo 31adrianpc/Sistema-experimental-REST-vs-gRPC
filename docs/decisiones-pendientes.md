@@ -277,6 +277,31 @@ Es previsible, por tanto, que en el escenario de payload pequeño gRPC no muestr
 resulte desfavorable. Sería un resultado consistente con la literatura y no un defecto de
 implementación.
 
+**Ampliación con las mediciones de WP 2.2.** La verificación funcional dejó medianas de 50
+repeticiones sobre el sistema desplegado, en milisegundos:
+
+| Medida | Mediana |
+|---|---|
+| `catalog-service` | 1,333 |
+| `inventory-service` | 0,670 |
+| `pricing-service` | 0,724 |
+| Suma de las tres en secuencia | 2,726 |
+| Orquestador, una solicitud completa | 3,720 |
+| Sobrecoste propio del orquestador | 2,387 |
+
+El dato que importa para la discusión: **el sobrecoste fijo del orquestador es del mismo
+orden que la latencia de las tres llamadas internas juntas.** Recepción en Tomcat, dos
+conversiones de Jackson y la propia pila de cliente HTTP cuestan tanto como todo el
+scatter-gather que envuelven.
+
+Con payloads de este tamaño, por tanto, no solo cabe esperar que gRPC no muestre ventaja:
+buena parte del tiempo de respuesta medido desde k6 no será atribuible al protocolo en
+ninguna de las dos versiones. Ver la entrada 23, que trata de cómo aislarlo.
+
+**Salvedad sobre estas cifras.** Se tomaron desde el host, atravesando los puertos
+publicados, no desde dentro de la red de Compose. Sirven para establecer el orden de
+magnitud del fenómeno, no como valor definitivo del sobrecoste.
+
 ---
 
 ## 13. Ubicación del generador de carga
@@ -508,6 +533,111 @@ forma idéntica en ambas versiones.
 
 ---
 
+## 23. Punto de medición interno del fan-out
+
+**Estado:** no decidido
+**Momento:** R3, definición de métricas.
+
+Lo que k6 cronometra es la solicitud completa: entrada por la interfaz REST, deserialización,
+fan-out a los tres workers, agregación y serialización del resumen. De esa secuencia, **solo
+el fan-out cambia entre las dos versiones del sistema**. Todo lo demás es idéntico por
+diseño, porque la interfaz externa es HTTP/REST en ambas y la lógica vive en `domain`.
+
+La consecuencia es que la diferencia atribuible al protocolo llega al número final diluida en
+un sobrecoste común a las dos versiones. Cuanto mayor sea ese sobrecoste respecto del tiempo
+de las llamadas internas, menor será la diferencia observable entre REST y gRPC, y más
+fácilmente quedará confundida con el ruido de medición.
+
+**A decidir:** definir un punto de medición dentro del orquestador que temporice el fan-out
+por separado del resto de la solicitud, e idéntico en ambas versiones. Medir solo desde k6
+deja la variable en estudio mezclada con un costo constante que no depende de ella.
+
+**Restricción de implementación:** el mecanismo no puede introducir logging por solicitud en
+la ruta caliente, que CLAUDE.md prohíbe, ni diferir entre versiones.
+
+**Magnitud todavía no establecida.** Las mediciones de WP 2.2, recogidas en la entrada 12,
+sitúan el sobrecoste del orquestador en el mismo orden que las tres llamadas internas juntas,
+pero se tomaron desde el host y atraviesan el salto host-contenedor, que no forma parte del
+camino interno. Sirven para afirmar que el fenómeno es relevante, no para cuantificarlo. La
+cuantificación depende precisamente del punto de medición que esta entrada deja por definir.
+
+---
+
+## 24. Rango de identificadores utilizable por k6
+
+**Estado:** no decidido
+**Momento:** WP 5.2, definición de escenarios de carga.
+
+k6 se programa en JavaScript, y en JavaScript los enteros por encima de 2^53 no se
+representan de forma exacta. Un `productId` que supere ese umbral puede alterarse al
+construir el cuerpo de la solicitud, antes incluso de salir del generador de carga.
+
+El efecto sería particularmente engañoso. El orquestador verifica que el `productId` de cada
+respuesta coincida con el de la solicitud, verificación obligatoria según la sección D.5.3 del
+Anexo D. Un identificador alterado en tránsito dispararía esa verificación y produciría un
+502 por cada solicitud afectada. Esos errores parecerían defectos del sistema medido cuando
+en realidad serían defectos del generador de carga, y contaminarían la tasa de error, que es
+criterio de validez de las corridas.
+
+**A decidir:** o bien acotar los identificadores de los escenarios por debajo de 2^53, o bien
+tratarlos como texto en el generador. Cualquiera de las dos opciones debe ser idéntica en
+ambas versiones y quedar declarada.
+
+**Alcance limitado al generador de carga.** El conjunto de respuestas de referencia de WP 2.2
+sí incluye `Long.MAX_VALUE`, porque lo consume JUnit y no k6. Esa elección no cambia: cubre la
+rama de truncamiento de `PayloadSizePolicy` y no interviene en las corridas de carga.
+
+---
+
+## 25. Las dos tasas de error no son la misma
+
+**Estado:** no decidido — requiere fijar nomenclatura
+**Momento:** R3, definición de métricas. Se aplica al redactar R2 y R6.
+
+El documento va a contener dos cantidades llamadas «tasa de error» que se calculan sobre
+poblaciones distintas y con umbrales distintos:
+
+| | Pruebas funcionales (R2) | Corridas de carga (R6) |
+|---|---|---|
+| Qué cuenta el denominador | Solicitudes con un resultado esperado declarado | Todas las solicitudes del escenario |
+| Qué cuenta el numerador | Resultados distintos del declarado | Respuestas no satisfactorias |
+| Los 502 provocados a propósito | No son errores: son el resultado esperado | No aplica; no se provocan fallos |
+| Umbral de validez | 0 % | < 1 % |
+
+La diferencia no es de matiz. En WP 2.2, dos de los siete casos de extremo a extremo esperan
+un 502 y lo obtienen: cuentan como aciertos. Bajo la definición de R6, un 502 sería siempre un
+error. Las dos definiciones son correctas en su contexto y darían resultados incompatibles si
+se aplicaran cruzadas.
+
+**A decidir:** nombrarlas de forma distinguible en el documento, de modo que no puedan
+confundirse ni compararse entre sí. Un lector que vea «tasa de error 0 %» en R2 y «tasa de
+error 0,4 %» en R6 no debe concluir que el sistema empeoró.
+
+---
+
+## 26. La prueba de paralelismo lleva escrito el valor del timeout
+
+**Estado:** pendiente menor
+**Momento:** al resolver las entradas 15 o 16, y en todo caso antes de las corridas de R6.
+
+La prueba que demuestra el fan-out paralelo congela los tres workers y comprueba que la
+solicitud completa cuesta una vez el timeout y no tres. Sus cotas están calculadas sobre el
+valor de 10 s, escrito como constante en el código de la prueba, mientras que el valor real
+lo declara `scattergather.timeout` en la configuración del orquestador.
+
+Si ese timeout cambiara —las entradas 15 y 16 pueden obligar a revisarlo— la prueba seguiría
+pasando o fallando por motivos ajenos a lo que pretende demostrar, sin que nada avise. Un
+timeout menor la haría fallar por la cota inferior aunque el fan-out siguiera siendo paralelo;
+uno mayor la haría fallar por la superior.
+
+**A hacer:** que la prueba lea el timeout de la configuración del despliegue en lugar de
+llevarlo escrito, y derive sus cotas de ese valor.
+
+Es menor porque el fallo sería ruidoso y no silencioso: la prueba se pondría en rojo y
+obligaría a mirar. Se registra para que, cuando eso ocurra, la causa esté ya documentada.
+
+---
+
 ## Correcciones documentales
 
 No son decisiones pendientes: son afirmaciones que hoy están escritas y que no se sostienen.
@@ -568,17 +698,18 @@ declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
 Anotación entre paréntesis: **(abierta)** falta decidir o verificar; **(a documentar)** la
 decisión está tomada y solo queda redactarla; **(parcialmente cerrada)** una parte resuelta
-y otra abierta; **(resuelta)** nada pendiente. **(ampliada)** indica además que el texto de
-la entrada creció en la revisión de la versión REST.
+y otra abierta; **(resuelta)** nada pendiente. Se añaden al estado, cuando corresponde,
+**(ampliada)**, que indica que el texto de la entrada creció en una revisión posterior a su
+redacción original, y **(menor)**, para lo que no bloquea ningún paso del cronograma.
 
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
 | WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 4 (abierta, ampliada), 16 (abierta), C1 (resuelta) |
-| Redacción R2 (14–20 sep) | 2 (abierta) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), C2 (resuelta) |
-| R3, definición de métricas | **18** (abierta) |
+| Redacción R2 (14–20 sep) | 2 (abierta) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), 26 (abierta, menor), C2 (resuelta) |
+| R3, definición de métricas | **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar), 21 (abierta) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar), 21 (abierta), 24 (abierta) |
 | Antes de la campaña R6 | 17 (abierta) |
-| Análisis R6 | 12 (a documentar), 20 (abierta) |
+| Análisis R6 | 12 (a documentar, ampliada), 20 (abierta) |
