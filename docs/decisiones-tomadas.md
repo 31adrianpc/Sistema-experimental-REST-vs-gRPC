@@ -20,8 +20,40 @@ lugar de copiar su razonamiento.
 Las decisiones marcadas **⚠** no fueron reportadas al cerrar su tarea; se detectaron al
 recorrer el código para redactar este registro.
 
-Las referencias de línea apuntan al estado actual del código, no al del cierre de cada
-paquete: se actualizan cuando una edición posterior las desplaza.
+### Identificadores
+
+Cada fila lleva un identificador estable en la primera columna: `D-001`, `D-002` y así
+sucesivamente. Las remisiones entre filas de este documento usan ese identificador, nunca la
+posición de la fila ni el texto de la decisión: la posición cambia en cuanto se inserta una
+fila, y el texto puede reescribirse.
+
+**Regla: los identificadores nunca se renumeran.** Una fila nueva recibe el siguiente número
+libre, aunque se inserte en medio de una sección. Una fila eliminada deja su número sin
+reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
+consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
+
+**Último identificador asignado: `D-150`.** Se actualiza al añadir cada fila, y es
+el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
+tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
+identificador.
+
+### Cómo se referencia la ubicación
+
+La columna «Dónde» identifica cada decisión por un **nombre que existe en el código**, no
+por su número de línea. Las referencias por línea se desplazan con cada edición del archivo,
+y WP 2.3 va a tocar muchos; las simbólicas solo se rompen si se renombra aquello a lo que
+apuntan, y en ese caso el fallo es evidente en lugar de silencioso. Para localizar una, basta
+con buscar el nombre en el archivo.
+
+| Tipo de archivo | Forma de la referencia | Ejemplo |
+|---|---|---|
+| Java | `Clase#miembro`; el archivo es `Clase.java`. Una clase anidada se escribe `Clase.Anidada` | `ScatterGatherOrchestrator#awaitAll` |
+| Java, varias decisiones en un mismo miembro | Se añade la expresión que las distingue | `OrchestratorConfiguration#workerRestClient`, `.version(HttpClient.Version.HTTP_1_1)` |
+| YAML de configuración | La clave | `scattergather.timeout` |
+| Archivo de Compose | La ruta de claves | `services.orchestrator-service.environment` |
+| POM | El `artifactId` de la dependencia o del plugin; si no es ninguna de las dos cosas, el elemento o la propiedad | `junit-jupiter`, `<modules>`, `java.version` |
+| Dockerfile | La instrucción y su etapa | `FROM` de la etapa de ejecución |
+| `.dockerignore` | El patrón | `**/target/` |
 
 ---
 
@@ -29,170 +61,170 @@ paquete: se actualizan cuando una edición posterior las desplaza.
 
 ## 1. Estructura del proyecto
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Proyecto Maven multimódulo con cinco módulos | `pom.xml:48-52` | Prompt 2.1.1 + CLAUDE.md §4 | *pendiente* |
-| Group id `pe.edu.pucp.scattergather` | `pom.xml:25` | CLAUDE.md §4 | *pendiente* |
-| Spring Boot **4.1.1** (última 4.1.x estable) | `pom.xml:21` | Prompt 2.1.1 fija 4.1.x; la versión exacta es Iniciativa | *pendiente* |
-| Java 21 | `pom.xml:37` | CLAUDE.md §6 | *pendiente* |
-| Heredar de `spring-boot-starter-parent` en lugar de importar el BOM | `pom.xml:18-23` | Iniciativa | *pendiente* |
-| ⚠ `<relativePath/>` vacío en el padre, para resolver desde el repositorio y no desde el disco | `pom.xml:22` | Iniciativa | *pendiente* |
-| ⚠ Versión del proyecto `1.0.0-SNAPSHOT` | `pom.xml:27` | Iniciativa | *pendiente* |
-| `dependencyManagement` para el artefacto `domain`, versión única | `pom.xml:81-89` | Iniciativa | *pendiente* |
-| Sin POM agregador intermedio en `rest/`; los módulos se listan por ruta | `pom.xml:48-52` | Iniciativa | *pendiente* |
-| `domain` sin ninguna dependencia declarada | `domain/pom.xml`: ninguna dependencia de compilación; las de prueba se añadieron en WP 2.2 (§9) | CLAUDE.md §4 | *pendiente* |
-| `package-info.java` en cada paquete, en lugar de `.gitkeep` | los seis paquetes de `domain` | Iniciativa | *pendiente* |
-| Paquetes de los módulos REST: `pe.edu.pucp.scattergather.rest.<servicio>` | los cuatro módulos | Iniciativa | *pendiente* |
-| Subpaquetes `config/`, `client/`, `web/` | `orchestrator-rest`; `web/` en los tres workers | Iniciativa | *pendiente* |
-| `spring-boot-starter-web` como única dependencia externa de los cuatro módulos | `rest/*/pom.xml:27-34` | Iniciativa | *pendiente* |
-| Sin `spring-boot-starter-test` en esta etapa | ausente en los cinco POM | Iniciativa | *pendiente* |
-| `.gitignore` para Maven, Java e IDE | `.gitignore` | Prompt 2.1.1 | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-001 | Proyecto Maven multimódulo con cinco módulos | `pom.xml`, `<modules>` | Prompt 2.1.1 + CLAUDE.md §4 | *pendiente* |
+| D-002 | Group id `pe.edu.pucp.scattergather` | `pom.xml`, `<groupId>` | CLAUDE.md §4 | *pendiente* |
+| D-003 | Spring Boot **4.1.1** (última 4.1.x estable) | `pom.xml`, `<parent>` `spring-boot-starter-parent`, `<version>` | Prompt 2.1.1 fija 4.1.x; la versión exacta es Iniciativa | *pendiente* |
+| D-004 | Java 21 | `pom.xml`, propiedad `java.version` | CLAUDE.md §6 | *pendiente* |
+| D-005 | Heredar de `spring-boot-starter-parent` en lugar de importar el BOM | `pom.xml`, `<parent>` `spring-boot-starter-parent` | Iniciativa | *pendiente* |
+| D-006 | ⚠ `<relativePath/>` vacío en el padre, para resolver desde el repositorio y no desde el disco | `pom.xml`, `<parent>`, `<relativePath/>` | Iniciativa | *pendiente* |
+| D-007 | ⚠ Versión del proyecto `1.0.0-SNAPSHOT` | `pom.xml`, `<version>` del proyecto | Iniciativa | *pendiente* |
+| D-008 | `dependencyManagement` para el artefacto `domain`, versión única | `pom.xml`, `<dependencyManagement>`, dependencia `domain` | Iniciativa | *pendiente* |
+| D-009 | Sin POM agregador intermedio en `rest/`; los módulos se listan por ruta | `pom.xml`, `<modules>` | Iniciativa | *pendiente* |
+| D-010 | `domain` sin ninguna dependencia declarada | `domain/pom.xml`: ninguna dependencia de compilación; las de prueba se añadieron en WP 2.2 (D-105, D-106) | CLAUDE.md §4 | *pendiente* |
+| D-011 | `package-info.java` en cada paquete, en lugar de `.gitkeep` | los seis paquetes de `domain` | Iniciativa | *pendiente* |
+| D-012 | Paquetes de los módulos REST: `pe.edu.pucp.scattergather.rest.<servicio>` | los cuatro módulos | Iniciativa | *pendiente* |
+| D-013 | Subpaquetes `config/`, `client/`, `web/` | `orchestrator-rest`; `web/` en los tres workers | Iniciativa | *pendiente* |
+| D-014 | `spring-boot-starter-web` como única dependencia externa de los cuatro módulos | `rest/*/pom.xml`, dependencia `spring-boot-starter-web` | Iniciativa | *pendiente* |
+| D-015 | Sin `spring-boot-starter-test` en esta etapa | ausente en los cinco POM | Iniciativa | *pendiente* |
+| D-016 | `.gitignore` para Maven, Java e IDE | `.gitignore` | Prompt 2.1.1 | *pendiente* |
 
 ## 2. Contrato de datos
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Los cinco DTO como records de Java | `domain/dto/*.java` | Prompt 2.1.1 | *pendiente* |
-| Nombres de clase y de campo exactos de la Tabla D.2 | `domain/dto/*.java` | Anexo D §D.5.2 | *pendiente* |
-| `ProductSummaryDTO` plano, nueve componentes, orden de la Tabla D.3 | `ProductSummaryDTO.java:19-29` | Anexo D §D.5.2 | *pendiente* |
-| `productId` del resumen se toma de la solicitud, no de una respuesta | `ProductSummaryAssembler.java:42` | Anexo D, Tabla D.3 | *pendiente* |
-| Interfaces de cliente con una sola operación y sin nada del transporte | `domain/client/*.java` | CLAUDE.md §4 + Prompt 2.1.1 | *pendiente* |
-| Nombres `fetchCatalogInfo` / `fetchInventoryInfo` / `fetchPricingInfo` | `domain/client/*.java:17` | Iniciativa | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-017 | Los cinco DTO como records de Java | `domain/dto/*.java` | Prompt 2.1.1 | *pendiente* |
+| D-018 | Nombres de clase y de campo exactos de la Tabla D.2 | `domain/dto/*.java` | Anexo D §D.5.2 | *pendiente* |
+| D-019 | `ProductSummaryDTO` plano, nueve componentes, orden de la Tabla D.3 | `ProductSummaryDTO`, componentes del record | Anexo D §D.5.2 | *pendiente* |
+| D-020 | `productId` del resumen se toma de la solicitud, no de una respuesta | `ProductSummaryAssembler#assemble`, `request.productId()` | Anexo D, Tabla D.3 | *pendiente* |
+| D-021 | Interfaces de cliente con una sola operación y sin nada del transporte | `domain/client/*.java` | CLAUDE.md §4 + Prompt 2.1.1 | *pendiente* |
+| D-022 | Nombres `fetchCatalogInfo` / `fetchInventoryInfo` / `fetchPricingInfo` | `CatalogClient#fetchCatalogInfo`, `InventoryClient#fetchInventoryInfo`, `PricingClient#fetchPricingInfo` | Iniciativa | *pendiente* |
 
 ## 3. Orquestación
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| `ScatterGatherOrchestrator` en `domain`, sin Spring ni HTTP | `ScatterGatherOrchestrator.java:39` | CLAUDE.md §4 + Prompt 2.1.2 | *pendiente* |
-| Tres clientes y un `Executor` por constructor | `ScatterGatherOrchestrator.java:46-58` | Prompt 2.1.2 | *pendiente* |
-| Fan-out con `CompletableFuture.supplyAsync` sobre el executor recibido | `ScatterGatherOrchestrator.java:79-84` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
-| Llamadas bloqueantes, no reactivas ni stubs asíncronos | `RestCatalogClient.java:32-38` y equivalentes | CLAUDE.md §6 | *pendiente* |
-| Fan-in con `allOf(...).join()`, que espera a las tres aunque una falle | `ScatterGatherOrchestrator.java:115` | Iniciativa | *pendiente* |
-| Nombre del método público: `aggregate` | `ScatterGatherOrchestrator.java:74` | Iniciativa | *pendiente* |
-| Verificación de correspondencia del `productId` en las tres respuestas | `ScatterGatherOrchestrator.java:98-100, 151-157` | Anexo D §D.5.3 + CLAUDE.md §5 | *pendiente* |
-| Rechazo de solicitud sin `productId` | `ScatterGatherOrchestrator.java:131-136` | Iniciativa | *pendiente* |
-| Rechazo de respuesta nula de un worker, sin valor por defecto | `ScatterGatherOrchestrator.java:141-146` | Iniciativa | *pendiente* |
-| Tipo de excepción único `OrchestrationException` para todos los modos de fallo | `OrchestrationException.java` | Iniciativa | *pendiente* |
-| Traducción de la excepción de la capa de protocolo, conservando la causa | `ScatterGatherOrchestrator.java:116-121` | Iniciativa | *pendiente* |
-| Sin reintentos, sin respuestas parciales, sin valores por defecto | todo `aggregate` | CLAUDE.md §2 + Prompt 2.1.2 | *pendiente* |
-| `ProductSummaryAssembler` como clase de utilidad con método estático | `ProductSummaryAssembler.java:21-23` | Iniciativa | *pendiente* |
-| `finalPrice` se copia, no se recalcula | `ProductSummaryAssembler.java:50` | Anexo D §D.5.2 + CLAUDE.md §5 | *pendiente* |
-| ⚠ `Objects.requireNonNull` sobre los cuatro argumentos del constructor | `ScatterGatherOrchestrator.java:54-57` | Iniciativa | *pendiente* |
-| ⚠ `serialVersionUID` explícito en la excepción | `OrchestrationException.java:18` | Iniciativa | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-023 | `ScatterGatherOrchestrator` en `domain`, sin Spring ni HTTP | `ScatterGatherOrchestrator` | CLAUDE.md §4 + Prompt 2.1.2 | *pendiente* |
+| D-024 | Tres clientes y un `Executor` por constructor | `ScatterGatherOrchestrator`, constructor | Prompt 2.1.2 | *pendiente* |
+| D-025 | Fan-out con `CompletableFuture.supplyAsync` sobre el executor recibido | `ScatterGatherOrchestrator#aggregate`, `CompletableFuture.supplyAsync` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
+| D-026 | Llamadas bloqueantes, no reactivas ni stubs asíncronos | `RestCatalogClient#fetchCatalogInfo` y equivalentes | CLAUDE.md §6 | *pendiente* |
+| D-027 | Fan-in con `allOf(...).join()`, que espera a las tres aunque una falle | `ScatterGatherOrchestrator#awaitAll` | Iniciativa | *pendiente* |
+| D-028 | Nombre del método público: `aggregate` | `ScatterGatherOrchestrator#aggregate` | Iniciativa | *pendiente* |
+| D-029 | Verificación de correspondencia del `productId` en las tres respuestas | `ScatterGatherOrchestrator#verifyCorrespondence` | Anexo D §D.5.3 + CLAUDE.md §5 | *pendiente* |
+| D-030 | Rechazo de solicitud sin `productId` | `ScatterGatherOrchestrator#requestedProductId` | Iniciativa | *pendiente* |
+| D-031 | Rechazo de respuesta nula de un worker, sin valor por defecto | `ScatterGatherOrchestrator#requireResponse` | Iniciativa | *pendiente* |
+| D-032 | Tipo de excepción único `OrchestrationException` para todos los modos de fallo | `OrchestrationException` | Iniciativa | *pendiente* |
+| D-033 | Traducción de la excepción de la capa de protocolo, conservando la causa | `ScatterGatherOrchestrator#awaitAll`, bloques `catch` | Iniciativa | *pendiente* |
+| D-034 | Sin reintentos, sin respuestas parciales, sin valores por defecto | `ScatterGatherOrchestrator#aggregate`, completo | CLAUDE.md §2 + Prompt 2.1.2 | *pendiente* |
+| D-035 | `ProductSummaryAssembler` como clase de utilidad con método estático | `ProductSummaryAssembler`, constructor privado | Iniciativa | *pendiente* |
+| D-036 | `finalPrice` se copia, no se recalcula | `ProductSummaryAssembler#assemble`, `pricing.finalPrice()` | Anexo D §D.5.2 + CLAUDE.md §5 | *pendiente* |
+| D-037 | ⚠ `Objects.requireNonNull` sobre los cuatro argumentos del constructor | `ScatterGatherOrchestrator`, constructor | Iniciativa | *pendiente* |
+| D-038 | ⚠ `serialVersionUID` explícito en la excepción | `OrchestrationException#serialVersionUID` | Iniciativa | *pendiente* |
 
 ## 4. Generación determinista
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Toda la generación en `domain/generator`, función pura del `productId` | `domain/generator/*.java` | CLAUDE.md §6 + Prompt 2.1.3 | *pendiente* |
-| Punto único de extensión del tamaño: `PayloadSizePolicy` | `PayloadSizePolicy.java:31` | `decisiones-pendientes.md` entrada 3 + Prompt 2.1.3 | *pendiente* |
-| Sin implementar ninguna estrategia de variación de tamaño | `PayloadSizePolicy.java` | `decisiones-pendientes.md` entrada 3 + Prompt 2.1.3 | *pendiente* |
-| `TEXT_LENGTH = 32` | `PayloadSizePolicy.java:41` | Iniciativa | *pendiente* |
-| Longitud constante e independiente de la magnitud del `productId` (trunca) | `PayloadSizePolicy.java:58-66` | Iniciativa | *pendiente* |
-| Datos generados solo en ASCII, sin acentos | `PayloadSizePolicy.java:44` y generadores | Iniciativa | *pendiente* |
-| `category` y `warehouse` como códigos de ancho fijo, no nombres libres | `PayloadSizePolicy.java:82-96` | Iniciativa | *pendiente* |
-| ⚠ 20 categorías y 10 almacenes | `CatalogInfoGenerator.java:21`, `InventoryInfoGenerator.java:17` | Iniciativa | *pendiente* |
-| ⚠ Ancho del código derivado de `count - 1`: `Categoria-NN` (12) y `Almacen-N` (9) | `PayloadSizePolicy.java:83` | Iniciativa | *pendiente* |
-| `availableQuantity` en `[100, 999]`, siempre tres dígitos | `InventoryInfoGenerator.java:27-28` | Iniciativa | *pendiente* |
-| `basePrice` entero en `[10.0, 999.0]` | `PricingInfoGenerator.java:19-20` | Iniciativa | *pendiente* |
-| Descuentos `{0.00, 0.25, 0.50}`, fracciones binarias exactas | `PricingInfoGenerator.java:34` | Iniciativa | *pendiente* |
-| `finalPrice = basePrice × (1 − discount)` calculado en pricing | `PricingInfoGenerator.java:43` | Anexo D §D.5.2 + Prompt 2.1.3 | *pendiente* |
-| Generadores como clases de utilidad estáticas, sin beans | `domain/generator/*.java` | Iniciativa | *pendiente* |
-| `Math.floorMod` para que un `productId` negativo siga siendo determinista | los tres generadores | Iniciativa | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-039 | Toda la generación en `domain/generator`, función pura del `productId` | `domain/generator/*.java` | CLAUDE.md §6 + Prompt 2.1.3 | *pendiente* |
+| D-040 | Punto único de extensión del tamaño: `PayloadSizePolicy` | `PayloadSizePolicy` | `decisiones-pendientes.md` entrada 3 + Prompt 2.1.3 | *pendiente* |
+| D-041 | Sin implementar ninguna estrategia de variación de tamaño | `PayloadSizePolicy` | `decisiones-pendientes.md` entrada 3 + Prompt 2.1.3 | *pendiente* |
+| D-042 | `TEXT_LENGTH = 32` | `PayloadSizePolicy#TEXT_LENGTH` | Iniciativa | *pendiente* |
+| D-043 | Longitud constante e independiente de la magnitud del `productId` (trunca) | `PayloadSizePolicy#text` | Iniciativa | *pendiente* |
+| D-044 | Datos generados solo en ASCII, sin acentos | `PayloadSizePolicy#FILLER` y generadores | Iniciativa | *pendiente* |
+| D-045 | `category` y `warehouse` como códigos de ancho fijo, no nombres libres | `PayloadSizePolicy#codes` | Iniciativa | *pendiente* |
+| D-046 | ⚠ 20 categorías y 10 almacenes | `CatalogInfoGenerator#CATEGORIES`, `InventoryInfoGenerator#WAREHOUSES` | Iniciativa | *pendiente* |
+| D-047 | ⚠ Ancho del código derivado de `count - 1`: `Categoria-NN` (12) y `Almacen-N` (9) | `PayloadSizePolicy#codes`, variable `width` | Iniciativa | *pendiente* |
+| D-048 | `availableQuantity` en `[100, 999]`, siempre tres dígitos | `InventoryInfoGenerator#MIN_QUANTITY`, `InventoryInfoGenerator#QUANTITY_RANGE` | Iniciativa | *pendiente* |
+| D-049 | `basePrice` entero en `[10.0, 999.0]` | `PricingInfoGenerator#MIN_BASE_PRICE`, `PricingInfoGenerator#BASE_PRICE_RANGE` | Iniciativa | *pendiente* |
+| D-050 | Descuentos `{0.00, 0.25, 0.50}`, fracciones binarias exactas | `PricingInfoGenerator#DISCOUNTS` | Iniciativa | *pendiente* |
+| D-051 | `finalPrice = basePrice × (1 − discount)` calculado en pricing | `PricingInfoGenerator#generate`, cálculo de `finalPrice` | Anexo D §D.5.2 + Prompt 2.1.3 | *pendiente* |
+| D-052 | Generadores como clases de utilidad estáticas, sin beans | `domain/generator/*.java` | Iniciativa | *pendiente* |
+| D-053 | `Math.floorMod` para que un `productId` negativo siga siendo determinista | los tres generadores | Iniciativa | *pendiente* |
 
 ## 5. Capa REST del orquestador
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Interfaz externa HTTP/REST | `ProductSummaryController.java:22-23` | Anexo D §D.3.4 + CLAUDE.md §3 | *pendiente* |
-| Ruta externa `POST /api/products/summary` | `ProductSummaryController.java:23, 49` | Prompt 2.1.2 | *pendiente* |
-| Rutas de worker `/api/<servicio>/info` | `RestCatalogClient.java:22` y equivalentes | Iniciativa | *pendiente* |
-| 502 sin cuerpo ante cualquier fallo de orquestación | `ProductSummaryController.java:55-57` | Prompt 2.1.2 | *pendiente* |
-| `try`/`catch` en el controlador en vez de `@ExceptionHandler` | `ProductSummaryController.java:53-57` | Iniciativa | *pendiente* |
-| Executor de hilos virtuales para el fan-out | `OrchestratorConfiguration.java:54-56` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
-| Un solo executor compartido entre fan-out y cliente HTTP | `OrchestratorConfiguration.java:133` | Iniciativa | *pendiente* |
-| `RestClient` construido a mano, sin autoconfiguración | `OrchestratorConfiguration.java:129-144` | Iniciativa | *pendiente* |
-| Un `HttpClient` independiente por worker | `OrchestratorConfiguration.java:130-134` | Iniciativa | *pendiente* |
-| HTTP/1.1 fijado explícitamente en el cliente | `OrchestratorConfiguration.java:131` | Iniciativa | *pendiente* |
-| Timeout de 10 s, de conexión y de lectura, declarado en configuración | `application.yml:27`; aplicado en `OrchestratorConfiguration.java:132, 137` | Prompt 2.1.2 fija el valor; llevarlo al yml es Iniciativa | *pendiente* |
-| Compresión del cliente desactivada explícitamente | `OrchestratorConfiguration.java:138` | CLAUDE.md §2 (detectado que venía activada) | *pendiente* |
-| El orquestador se declara como bean desde la configuración | `OrchestratorConfiguration.java:82-89` | Iniciativa | *pendiente* |
-| ⚠ `@Configuration(proxyBeanMethods = false)` | `OrchestratorConfiguration.java:38` | Iniciativa | *pendiente* |
-| ⚠ Cabecera `Accept: application/json` en las llamadas a workers | `RestCatalogClient.java:35` y equivalentes | Iniciativa | *pendiente* |
-| ⚠ `consumes` y `produces` explícitos en todos los mapeos | `ProductSummaryController.java:50-51`, `CatalogController.java:30-31` | Iniciativa | *pendiente* |
-| ⚠ El cuerpo sale con `Transfer-Encoding: chunked` (comportamiento heredado, no modificado) | `OrchestratorConfiguration.java:136` | Iniciativa (decisión de no intervenir) | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-054 | Interfaz externa HTTP/REST | `ProductSummaryController`, `@RestController` | Anexo D §D.3.4 + CLAUDE.md §3 | *pendiente* |
+| D-055 | Ruta externa `POST /api/products/summary` | `ProductSummaryController`: `@RequestMapping` de la clase y `@PostMapping` de `#summarize` | Prompt 2.1.2 | *pendiente* |
+| D-056 | Rutas de worker `/api/<servicio>/info` | `RestCatalogClient#PATH` y equivalentes | Iniciativa | *pendiente* |
+| D-057 | 502 sin cuerpo ante cualquier fallo de orquestación | `ProductSummaryController#summarize`, bloque `catch` | Prompt 2.1.2 | *pendiente* |
+| D-058 | `try`/`catch` en el controlador en vez de `@ExceptionHandler` | `ProductSummaryController#summarize`, `try`/`catch` | Iniciativa | *pendiente* |
+| D-059 | Executor de hilos virtuales para el fan-out | `OrchestratorConfiguration#scatterGatherExecutor` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
+| D-060 | Un solo executor compartido entre fan-out y cliente HTTP | `OrchestratorConfiguration#workerRestClient`, `.executor(executor)` | Iniciativa | *pendiente* |
+| D-061 | `RestClient` construido a mano, sin autoconfiguración | `OrchestratorConfiguration#workerRestClient` | Iniciativa | *pendiente* |
+| D-062 | Un `HttpClient` independiente por worker | `OrchestratorConfiguration#workerRestClient`, `HttpClient.newBuilder()` | Iniciativa | *pendiente* |
+| D-063 | HTTP/1.1 fijado explícitamente en el cliente | `OrchestratorConfiguration#workerRestClient`, `.version(HttpClient.Version.HTTP_1_1)` | Iniciativa | *pendiente* |
+| D-064 | Timeout de 10 s, de conexión y de lectura, declarado en configuración | `scattergather.timeout`; aplicado en `OrchestratorConfiguration#workerRestClient`, `.connectTimeout` y `setReadTimeout` | Prompt 2.1.2 fija el valor; llevarlo al yml es Iniciativa | *pendiente* |
+| D-065 | Compresión del cliente desactivada explícitamente | `OrchestratorConfiguration#workerRestClient`, `enableCompression(false)` | CLAUDE.md §2 (detectado que venía activada) | *pendiente* |
+| D-066 | El orquestador se declara como bean desde la configuración | `OrchestratorConfiguration#scatterGatherOrchestrator` | Iniciativa | *pendiente* |
+| D-067 | ⚠ `@Configuration(proxyBeanMethods = false)` | `OrchestratorConfiguration`, `@Configuration(proxyBeanMethods = false)` | Iniciativa | *pendiente* |
+| D-068 | ⚠ Cabecera `Accept: application/json` en las llamadas a workers | `RestCatalogClient#fetchCatalogInfo`, `.accept(...)`, y equivalentes | Iniciativa | *pendiente* |
+| D-069 | ⚠ `consumes` y `produces` explícitos en todos los mapeos | `ProductSummaryController#summarize` y `<X>Controller#info`, atributos `consumes` y `produces` | Iniciativa | *pendiente* |
+| D-070 | ⚠ El cuerpo sale con `Transfer-Encoding: chunked` (comportamiento heredado, no modificado) | `OrchestratorConfiguration#workerRestClient`, `new JdkClientHttpRequestFactory` | Iniciativa (decisión de no intervenir) | *pendiente* |
 
 ## 6. Workers REST
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Controladores como cascarón delgado que delega en el generador | `<X>Controller.java:32-34` | CLAUDE.md §4 + Prompt 2.1.3 | *pendiente* |
-| Los tres controladores con forma idéntica | los tres `web/<X>Controller.java` | Prompt 2.1.3 | *pendiente* |
-| Devolver el DTO directamente, sin `ResponseEntity` | `<X>Controller.java:32` | Iniciativa | *pendiente* |
-| Sin validación de `productId` nulo en los workers | ausente en los tres controladores | Iniciativa | *pendiente* |
-| Sin logging en la ruta de la solicitud | los cuatro servicios | CLAUDE.md §2 + Prompt 2.1.3 | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-071 | Controladores como cascarón delgado que delega en el generador | `<X>Controller#info` | CLAUDE.md §4 + Prompt 2.1.3 | *pendiente* |
+| D-072 | Los tres controladores con forma idéntica | los tres `web/<X>Controller.java` | Prompt 2.1.3 | *pendiente* |
+| D-073 | Devolver el DTO directamente, sin `ResponseEntity` | `<X>Controller#info`, tipo de retorno | Iniciativa | *pendiente* |
+| D-074 | Sin validación de `productId` nulo en los workers | ausente en los tres controladores | Iniciativa | *pendiente* |
+| D-075 | Sin logging en la ruta de la solicitud | los cuatro servicios | CLAUDE.md §2 + Prompt 2.1.3 | *pendiente* |
 
 ## 7. Configuración de los servicios
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Puertos 8080 / 8081 / 8082 / 8083 | `rest/*/application.yml` | CLAUDE.md §6 | *pendiente* |
-| `spring.threads.virtual.enabled: true` en los cuatro | `rest/*/application.yml:9-13` | Prompt 2.1.2 | *pendiente* |
-| `server.compression.enabled: false` en los tres workers | `rest/{catalog,inventory,pricing}-rest/.../application.yml:19-20` | Prompt 2.1.3 | *pendiente* |
-| Extender esa misma línea al orquestador | `orchestrator-rest/.../application.yml:19-20` | Iniciativa | *pendiente* |
-| URL de worker en configuración, no en código | `orchestrator-rest/.../application.yml:32-37` | Prompt 2.1.2 | *pendiente* |
-| Forma anidada `scattergather.<servicio>.url`, por la variable de entorno resultante | `OrchestratorProperties.java:26-36` | Iniciativa | *pendiente* |
-| ⚠ `spring.application.name` por servicio | `rest/*/application.yml:7-8` | Iniciativa | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-076 | Puertos 8080 / 8081 / 8082 / 8083 | `server.port` (cuatro servicios) | CLAUDE.md §6 | *pendiente* |
+| D-077 | `spring.threads.virtual.enabled: true` en los cuatro | `spring.threads.virtual.enabled` (cuatro servicios) | Prompt 2.1.2 | *pendiente* |
+| D-078 | `server.compression.enabled: false` en los tres workers | `server.compression.enabled` (tres workers) | Prompt 2.1.3 | *pendiente* |
+| D-079 | Extender esa misma línea al orquestador | `server.compression.enabled` (orquestador) | Iniciativa | *pendiente* |
+| D-080 | URL de worker en configuración, no en código | `scattergather.catalog.url`, `scattergather.inventory.url`, `scattergather.pricing.url` (orquestador) | Prompt 2.1.2 | *pendiente* |
+| D-081 | Forma anidada `scattergather.<servicio>.url`, por la variable de entorno resultante | `OrchestratorProperties`, record anidado `OrchestratorProperties.Worker` | Iniciativa | *pendiente* |
+| D-082 | ⚠ `spring.application.name` por servicio | `spring.application.name` (cuatro servicios) | Iniciativa | *pendiente* |
 
 ## 8. Despliegue
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Sin límites de CPU ni de memoria, sin flags de JVM | `docker-compose.rest.yml`, `Dockerfile:41` | `decisiones-pendientes.md` entrada 5 + Prompt 2.1.4 | *pendiente* |
-| Sin healthchecks de actuator y sin dependencias nuevas | `docker-compose.rest.yml` | Prompt 2.1.4 | *pendiente* |
-| Nombres de servicio del Anexo D | `docker-compose.rest.yml:25, 32, 39, 46` | Anexo D, Tabla D.1 + Prompt 2.1.4 | *pendiente* |
-| URL de worker inyectadas por variable de entorno, resueltas por nombre de servicio | `docker-compose.rest.yml:56-58` | Prompt 2.1.4 | *pendiente* |
-| Un Dockerfile por servicio, misma imagen base y misma estructura | `rest/*/Dockerfile` | Prompt 2.1.4 + CLAUDE.md §6 | *pendiente* |
-| Imagen de ejecución `eclipse-temurin:21.0.12_8-jre` | `Dockerfile:32` | Iniciativa | *pendiente* |
-| Base glibc en lugar de Alpine/musl | `Dockerfile:32` | Iniciativa | *pendiente* |
-| Etiquetas fijadas a versión exacta, no flotantes | `Dockerfile:13, 32` | Iniciativa | *pendiente* |
-| Construcción multietapa desde el código fuente | `Dockerfile:13-29` | Consecuencia del Prompt 2.1.4 punto 5 | *pendiente* |
-| Imagen de construcción `maven:3.9.16-eclipse-temurin-21` | `Dockerfile:13` | Iniciativa | *pendiente* |
-| `mvn -pl <módulo> -am` para construir solo el módulo y `domain` | `Dockerfile:26` | Iniciativa | *pendiente* |
-| Caché de BuildKit para el repositorio Maven, con `sharing=locked` | `Dockerfile:25` | Iniciativa | *pendiente* |
-| ⚠ `-DskipTests` en la etapa de construcción de la imagen | `Dockerfile:26` | Iniciativa | *pendiente* |
-| Dockerfiles junto a cada módulo, con contexto en la raíz | `rest/*/Dockerfile`, `docker-compose.rest.yml:27-28` | Iniciativa | *pendiente* |
-| Nombre de proyecto explícito `scattergather-rest` | `docker-compose.rest.yml:19` | Iniciativa | *pendiente* |
-| Publicar también los tres puertos de worker, no solo el 8080 | `docker-compose.rest.yml:29-30, 36-37, 43-44` | Iniciativa | *pendiente* |
-| `depends_on` para ordenar el arranque, sin espera de disponibilidad | `docker-compose.rest.yml:59-63` | Iniciativa | *pendiente* |
-| Sin política de `restart` | ausente en `docker-compose.rest.yml` | Iniciativa | *pendiente* |
-| Sin usuario no-root ni otros endurecimientos | `Dockerfile` | Iniciativa | *pendiente* |
-| `EXPOSE` como documentación del puerto | `Dockerfile:37` | Iniciativa | *pendiente* |
-| `.dockerignore` excluye `target/` y `.git/` | `.dockerignore:8-12` | Prompt 2.1.4 | *pendiente* |
-| ⚠ Excluye además `docs/`, `*.md`, `deploy/` y ficheros de IDE | `.dockerignore:15-27` | Iniciativa | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-083 | Sin límites de CPU ni de memoria, sin flags de JVM | `docker-compose.rest.yml`, sin `deploy.resources`; `Dockerfile`, `ENTRYPOINT` | `decisiones-pendientes.md` entrada 5 + Prompt 2.1.4 | *pendiente* |
+| D-084 | Sin healthchecks de actuator y sin dependencias nuevas | `docker-compose.rest.yml` | Prompt 2.1.4 | *pendiente* |
+| D-085 | Nombres de servicio del Anexo D | `docker-compose.rest.yml`, claves bajo `services` | Anexo D, Tabla D.1 + Prompt 2.1.4 | *pendiente* |
+| D-086 | URL de worker inyectadas por variable de entorno, resueltas por nombre de servicio | `docker-compose.rest.yml`, `services.orchestrator-service.environment` | Prompt 2.1.4 | *pendiente* |
+| D-087 | Un Dockerfile por servicio, misma imagen base y misma estructura | `rest/*/Dockerfile` | Prompt 2.1.4 + CLAUDE.md §6 | *pendiente* |
+| D-088 | Imagen de ejecución `eclipse-temurin:21.0.12_8-jre` | `Dockerfile`, `FROM` de la etapa de ejecución | Iniciativa | *pendiente* |
+| D-089 | Base glibc en lugar de Alpine/musl | `Dockerfile`, `FROM` de la etapa de ejecución | Iniciativa | *pendiente* |
+| D-090 | Etiquetas fijadas a versión exacta, no flotantes | `Dockerfile`, las dos instrucciones `FROM` | Iniciativa | *pendiente* |
+| D-091 | Construcción multietapa desde el código fuente | `Dockerfile`, etapa `build` | Consecuencia del Prompt 2.1.4 punto 5 | *pendiente* |
+| D-092 | Imagen de construcción `maven:3.9.16-eclipse-temurin-21` | `Dockerfile`, `FROM … AS build` | Iniciativa | *pendiente* |
+| D-093 | `mvn -pl <módulo> -am` para construir solo el módulo y `domain` | `Dockerfile`, `RUN` de la etapa `build`, `-pl … -am` | Iniciativa | *pendiente* |
+| D-094 | Caché de BuildKit para el repositorio Maven, con `sharing=locked` | `Dockerfile`, `RUN --mount=type=cache` | Iniciativa | *pendiente* |
+| D-095 | ⚠ `-DskipTests` en la etapa de construcción de la imagen | `Dockerfile`, `RUN` de la etapa `build`, `-DskipTests` | Iniciativa | *pendiente* |
+| D-096 | Dockerfiles junto a cada módulo, con contexto en la raíz | `rest/*/Dockerfile`; `docker-compose.rest.yml`, `build.context` y `build.dockerfile` | Iniciativa | *pendiente* |
+| D-097 | Nombre de proyecto explícito `scattergather-rest` | `docker-compose.rest.yml`, `name` | Iniciativa | *pendiente* |
+| D-098 | Publicar también los tres puertos de worker, no solo el 8080 | `docker-compose.rest.yml`, `ports` de los tres workers | Iniciativa | *pendiente* |
+| D-099 | `depends_on` para ordenar el arranque, sin espera de disponibilidad | `docker-compose.rest.yml`, `services.orchestrator-service.depends_on` | Iniciativa | *pendiente* |
+| D-100 | Sin política de `restart` | ausente en `docker-compose.rest.yml` | Iniciativa | *pendiente* |
+| D-101 | Sin usuario no-root ni otros endurecimientos | `Dockerfile` | Iniciativa | *pendiente* |
+| D-102 | `EXPOSE` como documentación del puerto | `Dockerfile`, `EXPOSE` | Iniciativa | *pendiente* |
+| D-103 | `.dockerignore` excluye `target/` y `.git/` | `.dockerignore`, patrones `target/`, `**/target/`, `.git/` | Prompt 2.1.4 | *pendiente* |
+| D-104 | ⚠ Excluye además `docs/`, `*.md`, `deploy/` y ficheros de IDE | `.dockerignore`, patrones `docs/`, `*.md`, `deploy/` y de IDE | Iniciativa | *pendiente* |
 
 ---
 
 ## Relación con las decisiones pendientes, tras WP 2.1
 
-Estado de las trece entradas de `decisiones-pendientes.md` tras cerrar WP 2.1, y qué filas
+Estado de las trece entradas de `decisiones-pendientes.md` tras cerrar WP 2.1, y qué decisiones
 de este documento toca cada una.
 
-| Entrada | Estado tras WP 2.1 | Filas relacionadas |
+| Entrada | Estado tras WP 2.1 | Decisiones relacionadas |
 |---|---|---|
 | 1. Actualización de D.6.2 | Sin cambios. No depende de la implementación. | — |
 | 2. Asimetría Tomcat / Netty | Sin cambios. La versión gRPC no existe todavía. | — |
-| 3. Variación del tamaño de payload | Punto de extensión preparado, ninguna estrategia implementada. La restricción detectada en 2.1.3 quedó incorporada a la entrada. | §4, todas |
+| 3. Variación del tamaño de payload | Punto de extensión preparado, ninguna estrategia implementada. La restricción detectada en 2.1.3 quedó incorporada a la entrada. | D-039 a D-053: la §4 completa al cierre de WP 2.1 |
 | 4. Conversión Protobuf ↔ DTO | Sin cambios. Corresponde a WP 2.3. | — |
-| 5. Límites de recursos, imagen base y flags de JVM | Parcialmente acotada: la imagen base queda fijada en WP 2.1; los límites y los flags siguen abiertos para WP 4.1. | §8, filas 1, 6, 7, 8 |
-| 6. Compatibilidad Mockito / JUnit | Sin cambios. No se añadió `spring-boot-starter-test`. | §1, fila 15 |
-| 7. Versión de HTTP en la versión REST | Decidida en 2.1.2 e incorporada a la entrada; pendiente de redactar en R2. | §5, fila «HTTP/1.1 fijado explícitamente» |
-| 8. Codificación por fragmentos del cuerpo | Registrada en 2.1.2, sin modificar el código. | §5, fila marcada ⚠ sobre `Transfer-Encoding: chunked` |
-| 9. Tope de conexiones del cliente HTTP | Abierta. Depende de cómo dimensione el `HttpClient` sus conexiones por destino, con un cliente independiente por worker. | §5, filas «Un `HttpClient` independiente por worker» y «HTTP/1.1 fijado explícitamente» |
+| 5. Límites de recursos, imagen base y flags de JVM | Parcialmente acotada: la imagen base queda fijada en WP 2.1; los límites y los flags siguen abiertos para WP 4.1. | D-083, D-088, D-089, D-090 |
+| 6. Compatibilidad Mockito / JUnit | Sin cambios. No se añadió `spring-boot-starter-test`. | D-015 |
+| 7. Versión de HTTP en la versión REST | Decidida en 2.1.2 e incorporada a la entrada; pendiente de redactar en R2. | D-063 |
+| 8. Codificación por fragmentos del cuerpo | Registrada en 2.1.2, sin modificar el código. | D-070 |
+| 9. Tope de conexiones del cliente HTTP | Abierta. Depende de cómo dimensione el `HttpClient` sus conexiones por destino, con un cliente independiente por worker. | D-062, D-063 |
 | 10. Calentamiento previo a la medición | Abierta. Observado en 2.1.2; no hay ninguna decisión de implementación asociada. | — |
-| 11. Composición de los datos experimentales | Los valores quedaron fijados en 2.1.3 y la entrada los recoge para justificarlos en conjunto. | §4, filas de `TEXT_LENGTH`, códigos, cantidad, precio base y descuentos |
-| 12. Expectativa con payloads pequeños | Anotación de análisis derivada de los tamaños medidos en 2.1.3. | §4, todas (determinan el tamaño) |
-| 13. Ubicación del generador de carga | Abierta. El Compose actual no incluye k6. | §8, filas de puertos publicados |
+| 11. Composición de los datos experimentales | Los valores quedaron fijados en 2.1.3 y la entrada los recoge para justificarlos en conjunto. | D-042, D-045, D-046, D-047, D-048, D-049, D-050 |
+| 12. Expectativa con payloads pequeños | Anotación de análisis derivada de los tamaños medidos en 2.1.3. | D-039 a D-053: la §4 completa al cierre de WP 2.1, porque determina el tamaño |
+| 13. Ubicación del generador de carga | Abierta. El Compose actual no incluye k6. | D-098 |
 
 ---
 
@@ -204,67 +236,76 @@ Rutas abreviadas: las pruebas de `domain` están en
 
 ## 9. Pruebas unitarias del módulo `domain` (tarea 2.2.1)
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| JUnit y Mockito declarados sueltos en scope test, sin `spring-boot-starter-test`, para no traer Spring a `domain` | `domain/pom.xml:24-45` | Prompt 2.2.1 | Ver entrada 6 |
-| Versiones de JUnit (6.0.3) y Mockito (5.23.0) gestionadas por el BOM del padre, sin declarar versión | `domain/pom.xml:24-45` | Prompt 2.2.1 | Ver entrada 6 |
-| ⚠ `@ExtendWith(MockitoExtension.class)` en lugar de crear los mocks directamente con `Mockito.mock()` | `ScatterGatherOrchestratorTest.java:41` | Iniciativa | *pendiente* |
-| Executor de mismo hilo (`Runnable::run`) en las pruebas del orquestador | `ScatterGatherOrchestratorTest.java:58` | Iniciativa | *pendiente* |
-| `times(1)` escrito de forma explícita, como aserción de que no hay reintentos | `ScatterGatherOrchestratorTest.java:95-97` | Prompt 2.2.1 + CLAUDE.md §2 | *pendiente* |
-| `verifyNoMoreInteractions` además de `times(1)`: tampoco puede haber llamadas a otros métodos | `ScatterGatherOrchestratorTest.java:98` | Iniciativa | *pendiente* |
-| Aserción de no-reintentos centralizada en un método documentado, compartido por las cuatro pruebas que invocan a los clientes | `ScatterGatherOrchestratorTest.java:94-99` | Iniciativa | *pendiente* |
-| Cuarto caso de fallo, no pedido: solicitud sin `productId`, que falla sin emitir ninguna llamada | `ScatterGatherOrchestratorTest.java:203-209` | Iniciativa | *pendiente* |
-| Pruebas del orquestador agrupadas con `@Nested` en camino feliz y casos de fallo | `ScatterGatherOrchestratorTest.java:101, 154` | Iniciativa | *pendiente* |
-| Prueba deliberadamente frágil que fija la longitud de texto en 32 caracteres | `CatalogInfoGeneratorTest.java:62` | Iniciativa | Ver entrada 11 |
-| Prueba de exactitud de `finalPrice`: valor binario exacto con escala ≤ 2 | `PricingInfoGeneratorTest.java:54-67` | Iniciativa | Ver entrada 11 |
-| Identificadores y criterio de ASCII compartidos por las tres clases de prueba de generadores | `GeneratorTestSupport.java:22-25, 36` | Iniciativa | *pendiente* |
-| Identificadores extremos (`Long.MIN_VALUE`, `Long.MAX_VALUE`) y negativos en las pruebas de generadores | `GeneratorTestSupport.java:22-25` | Iniciativa | *pendiente* |
-| ASCII imprimible (0x20–0x7E), más estricto que «≤ 0x7F»: excluye también los caracteres de control | `GeneratorTestSupport.java:36` | Iniciativa | *pendiente* |
-| Sin AssertJ: solo aserciones de JUnit | todas las pruebas de `domain` | Iniciativa, derivada del Prompt 2.2.1 («JUnit y Mockito») | *pendiente* |
-| Aviso de autoadjunción del agente de Mockito dejado sin corregir | sin cambio en `domain/pom.xml` | Iniciativa (decisión de no intervenir) | Ver entrada 6 |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-105 | JUnit y Mockito declarados sueltos en scope test, sin `spring-boot-starter-test`, para no traer Spring a `domain` | `domain/pom.xml`, dependencias `junit-jupiter`, `mockito-core`, `mockito-junit-jupiter` | Prompt 2.2.1 | Ver entrada 6 |
+| D-106 | Versiones de JUnit (6.0.3) y Mockito (5.23.0) gestionadas por el BOM del padre, sin declarar versión | `domain/pom.xml`, dependencias `junit-jupiter`, `mockito-core`, `mockito-junit-jupiter` | Prompt 2.2.1 | Ver entrada 6 |
+| D-107 | ⚠ `@ExtendWith(MockitoExtension.class)` en lugar de crear los mocks directamente con `Mockito.mock()` | `ScatterGatherOrchestratorTest`, `@ExtendWith(MockitoExtension.class)` | Iniciativa | *pendiente* |
+| D-108 | Executor de mismo hilo (`Runnable::run`) en las pruebas del orquestador | `ScatterGatherOrchestratorTest#MISMO_HILO` | Iniciativa | *pendiente* |
+| D-109 | `times(1)` escrito de forma explícita, como aserción de que no hay reintentos | `ScatterGatherOrchestratorTest#verificarUnaSolaInvocacionPorCliente`, `times(1)` | Prompt 2.2.1 + CLAUDE.md §2 | *pendiente* |
+| D-110 | `verifyNoMoreInteractions` además de `times(1)`: tampoco puede haber llamadas a otros métodos | `ScatterGatherOrchestratorTest#verificarUnaSolaInvocacionPorCliente`, `verifyNoMoreInteractions` | Iniciativa | *pendiente* |
+| D-111 | Aserción de no-reintentos centralizada en un método documentado, compartido por las cuatro pruebas que invocan a los clientes | `ScatterGatherOrchestratorTest#verificarUnaSolaInvocacionPorCliente` | Iniciativa | *pendiente* |
+| D-112 | Cuarto caso de fallo, no pedido: solicitud sin `productId`, que falla sin emitir ninguna llamada | `ScatterGatherOrchestratorTest.CasosDeFallo#solicitudSinProductId` | Iniciativa | *pendiente* |
+| D-113 | Pruebas del orquestador agrupadas con `@Nested` en camino feliz y casos de fallo | `ScatterGatherOrchestratorTest.CaminoFeliz` y `ScatterGatherOrchestratorTest.CasosDeFallo` | Iniciativa | *pendiente* |
+| D-114 | Prueba deliberadamente frágil que fija la longitud de texto en 32 caracteres | `CatalogInfoGeneratorTest#respetaLaLongitudDeclarada` | Iniciativa | Ver entrada 11 |
+| D-115 | Prueba de exactitud de `finalPrice`: valor binario exacto con escala ≤ 2 | `PricingInfoGeneratorTest#elPrecioFinalEsExacto` | Iniciativa | Ver entrada 11 |
+| D-116 | Identificadores y criterio de ASCII compartidos por las tres clases de prueba de generadores | `GeneratorTestSupport#IDENTIFICADORES` y `GeneratorTestSupport#assertAsciiImprimible` | Iniciativa | *pendiente* |
+| D-117 | Identificadores extremos (`Long.MIN_VALUE`, `Long.MAX_VALUE`) y negativos en las pruebas de generadores | `GeneratorTestSupport#IDENTIFICADORES` | Iniciativa | *pendiente* |
+| D-118 | ASCII imprimible (0x20–0x7E), más estricto que «≤ 0x7F»: excluye también los caracteres de control | `GeneratorTestSupport#assertAsciiImprimible` | Iniciativa | *pendiente* |
+| D-119 | Sin AssertJ: solo aserciones de JUnit | todas las pruebas de `domain` | Iniciativa, derivada del Prompt 2.2.1 («JUnit y Mockito») | *pendiente* |
+| D-120 | Aviso de autoadjunción del agente de Mockito dejado sin corregir | sin cambio en `domain/pom.xml` | Iniciativa (decisión de no intervenir) | Ver entrada 6 |
 
 ## 10. Pruebas de extremo a extremo y conjunto de referencia (tarea 2.2.2)
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
-| Módulo nuevo `e2e`, fuera del árbol de módulos de `CLAUDE.md` | `e2e/` | Iniciativa; el Prompt 2.2.2 exige una ubicación neutral respecto al protocolo | *pendiente* |
-| `e2e` activado por el perfil `-Pe2e`, fuera del reactor por defecto | `pom.xml:67-74` | Iniciativa | *pendiente* |
-| Pruebas nombradas `*IT` y ejecutadas por failsafe en la fase `verify`, fuera del alcance de surefire | `e2e/pom.xml:59` | Iniciativa | *pendiente* |
-| Sin Testcontainers: las pruebas asumen el sistema desplegado y fallan con instrucciones para levantarlo | `DeployedSystem.java:65` | Prompt 2.2.2 | *pendiente* |
-| Control de los contenedores mediante `ProcessBuilder` sobre `docker compose` | `DockerCompose.java:61` | Iniciativa; el Prompt 2.2.2 exige detener y congelar contenedores | *pendiente* |
-| Cliente HTTP de la JDK, sin dependencia adicional | `DeployedSystem.java:45-48` | Iniciativa | *pendiente* |
-| Jackson en scope test para deserializar las respuestas | `e2e/pom.xml:45` | Iniciativa | *pendiente* |
-| `e2e` depende de `domain` en scope test, para deserializar al record `ProductSummaryDTO` | `e2e/pom.xml:35` | Iniciativa | *pendiente* |
-| URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC | `DeployedSystem.java:34`, `DockerCompose.java:23` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
-| ⚠ Timeout del cliente de pruebas de 40 s, por encima de los 10 s del orquestador | `DeployedSystem.java:43` | Iniciativa | *pendiente* |
-| ⚠ Cliente de pruebas fijado en HTTP/1.1 | `DeployedSystem.java:46` | Iniciativa | *pendiente* |
-| ⚠ Espera de disponibilidad por sondeo cada 500 ms tras restaurar un servicio | `DeployedSystem.java:97-109` | Iniciativa | *pendiente* |
-| Restauración del despliegue en `@AfterEach`, también cuando la prueba falla a mitad | `DegradedSystemIT.java:35`, `FanOutParallelismIT.java:69` | Iniciativa | *pendiente* |
-| ⚠ `catalog-service` como worker degradado en los casos 3 y 4 | `DegradedSystemIT.java:25` | Iniciativa | *pendiente* |
-| ⚠ Cotas del caso de timeout: entre 8 y 25 s | `DegradedSystemIT.java:67, 70` | Iniciativa | *pendiente* |
-| Paralelismo demostrado congelando los tres workers —una espera frente a tres— en lugar de medir sobre el camino feliz | `FanOutParallelismIT.java:78` | Iniciativa; sustituye al método del Prompt 2.2.2, que no distinguía paralelo de secuencial | *pendiente* |
-| ⚠ Umbrales de la prueba de paralelismo: cota superior 18 s, inferior 8 s | `FanOutParallelismIT.java:56-57` | Iniciativa | *pendiente* |
-| Valor del timeout escrito como constante en la prueba de paralelismo | `FanOutParallelismIT.java:54` | Iniciativa | Ver entrada 26 |
-| Medición del camino feliz conservada en la suite —mediana de 50 repeticiones—, sin aserción de paralelismo y con una cota de humo de 100 ms | `FanOutParallelismIT.java:137` | Iniciativa | Ver entrada 12 |
-| ⚠ Calentamiento de 20 solicitudes antes de medir | `FanOutParallelismIT.java:61` | Iniciativa | *pendiente* |
-| Diez identificadores del conjunto de referencia: de 1 a 19 dígitos, los tres descuentos y la rama de truncamiento | `ReferenceSet.java:42-53` | Prompt 2.2.2 fija diez y el rango de magnitudes; la cobertura de descuentos y del truncamiento es Iniciativa | *pendiente* |
-| `Long.MAX_VALUE` conservado en el conjunto pese a no ser exacto en JavaScript | `ReferenceSet.java:52` | Iniciativa | Ver entrada 24 |
-| Archivo de referencia en `e2e/src/test/resources/reference/` | `ReferenceSet.java:12` | Prompt 2.2.2 exige ubicación neutral; la ruta concreta es Iniciativa | *pendiente* |
-| ⚠ Archivo de referencia sin marca de tiempo, para que regenerarlo sobre un sistema sin cambios no produzca diferencias | `ReferenceResponsesGeneratorIT.java:31` | Iniciativa | *pendiente* |
-| Regeneración desactivada salvo `-De2e.regenerate=true`, y nunca desde la versión gRPC | `ReferenceResponsesGeneratorIT.java:46` | Iniciativa | *pendiente* |
-| Comparación del conjunto de referencia campo por campo, no textual del JSON | `ReferenceResponsesIT.java:57` | Iniciativa | *pendiente* |
-| Tasa de error calculada sobre las solicitudes con expectativa declarada, no sobre todas las emitidas | `RequestLedger.java:27` | Iniciativa | Ver entrada 25 |
-| ⚠ Registro de solicitudes volcado al terminar la JVM, en modo anexado | `RequestLedger.java:33, 67` | Iniciativa | *pendiente* |
-| Reporte de pruebas funcionales generado desde una ejecución real | `docs/reporte-pruebas-funcionales-rest.md` | Prompt 2.2.2 | *pendiente* |
-| Regla de proceso: imágenes sin pruebas y suite completa después, contra el despliegue | `docs/proceso-de-verificacion.md` | Prompt 2.2.2 | *pendiente* |
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-121 | Módulo nuevo `e2e`, fuera del árbol de módulos de `CLAUDE.md` | `e2e/` | Iniciativa; el Prompt 2.2.2 exige una ubicación neutral respecto al protocolo | *pendiente* |
+| D-122 | `e2e` activado por el perfil `-Pe2e`, fuera del reactor por defecto | `pom.xml`, perfil `e2e` | Iniciativa | *pendiente* |
+| D-123 | Pruebas nombradas `*IT` y ejecutadas por failsafe en la fase `verify`, fuera del alcance de surefire | `e2e/pom.xml`, plugin `maven-failsafe-plugin` | Iniciativa | *pendiente* |
+| D-124 | Sin Testcontainers: las pruebas asumen el sistema desplegado y fallan con instrucciones para levantarlo | `DeployedSystem#exigirSistemaLevantado` | Prompt 2.2.2 | *pendiente* |
+| D-125 | Control de los contenedores mediante `ProcessBuilder` sobre `docker compose` | `DockerCompose#ejecutar` | Iniciativa; el Prompt 2.2.2 exige detener y congelar contenedores | *pendiente* |
+| D-126 | Cliente HTTP de la JDK, sin dependencia adicional | `DeployedSystem#CLIENTE` | Iniciativa | *pendiente* |
+| D-127 | Jackson en scope test para deserializar las respuestas | `e2e/pom.xml`, dependencia `jackson-databind` | Iniciativa | *pendiente* |
+| D-128 | `e2e` depende de `domain` en scope test, para deserializar al record `ProductSummaryDTO` | `e2e/pom.xml`, dependencia `domain` | Iniciativa | *pendiente* |
+| D-129 | URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC | `DeployedSystem#BASE_URL`, `DockerCompose#ARCHIVO` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
+| D-130 | ⚠ Timeout del cliente de pruebas de 40 s, por encima de los 10 s del orquestador | `DeployedSystem#TIMEOUT_CLIENTE` | Iniciativa | *pendiente* |
+| D-131 | ⚠ Cliente de pruebas fijado en HTTP/1.1 | `DeployedSystem#CLIENTE`, `.version(HttpClient.Version.HTTP_1_1)` | Iniciativa | *pendiente* |
+| D-132 | ⚠ Espera de disponibilidad por sondeo cada 500 ms tras restaurar un servicio | `DeployedSystem#esperarDisponible` | Iniciativa | *pendiente* |
+| D-133 | Restauración del despliegue en `@AfterEach`, también cuando la prueba falla a mitad | `DegradedSystemIT#restaurarElDespliegue`, `FanOutParallelismIT#restaurarElDespliegue` | Iniciativa | *pendiente* |
+| D-134 | ⚠ `catalog-service` como worker degradado en los casos 3 y 4 | `DegradedSystemIT#WORKER` | Iniciativa | *pendiente* |
+| D-135 | ⚠ Cotas del caso de timeout: entre 8 y 25 s | `DegradedSystemIT#workerCongelado` | Iniciativa | *pendiente* |
+| D-136 | Paralelismo demostrado congelando los tres workers —una espera frente a tres— en lugar de medir sobre el camino feliz | `FanOutParallelismIT#elFanOutEsParalelo` | Iniciativa; sustituye al método del Prompt 2.2.2, que no distinguía paralelo de secuencial | *pendiente* |
+| D-137 | ⚠ Umbrales de la prueba de paralelismo: cota superior 18 s, inferior 8 s | `FanOutParallelismIT#COTA_SUPERIOR_MS`, `FanOutParallelismIT#COTA_INFERIOR_MS` | Iniciativa | *pendiente* |
+| D-138 | Valor del timeout escrito como constante en la prueba de paralelismo | `FanOutParallelismIT#TIMEOUT_POR_LLAMADA_MS` | Iniciativa | Ver entrada 26 |
+| D-139 | Medición del camino feliz conservada en la suite —mediana de 50 repeticiones—, sin aserción de paralelismo y con una cota de humo de 100 ms | `FanOutParallelismIT#latenciaDeReferenciaDelCaminoFeliz` | Iniciativa | Ver entrada 12 |
+| D-140 | ⚠ Calentamiento de 20 solicitudes antes de medir | `FanOutParallelismIT#CALENTAMIENTO` | Iniciativa | *pendiente* |
+| D-141 | Diez identificadores del conjunto de referencia: de 1 a 19 dígitos, los tres descuentos y la rama de truncamiento | `ReferenceSet#IDENTIFICADORES` | Prompt 2.2.2 fija diez y el rango de magnitudes; la cobertura de descuentos y del truncamiento es Iniciativa | *pendiente* |
+| D-142 | `Long.MAX_VALUE` conservado en el conjunto pese a no ser exacto en JavaScript | `ReferenceSet#IDENTIFICADORES`, último elemento | Iniciativa | Ver entrada 24 |
+| D-143 | Archivo de referencia en `e2e/src/test/resources/reference/` | `ReferenceSet#RECURSO` | Prompt 2.2.2 exige ubicación neutral; la ruta concreta es Iniciativa | *pendiente* |
+| D-144 | ⚠ Archivo de referencia sin marca de tiempo, para que regenerarlo sobre un sistema sin cambios no produzca diferencias | `ReferenceResponsesGeneratorIT`, Javadoc de la clase | Iniciativa | *pendiente* |
+| D-145 | Regeneración desactivada salvo `-De2e.regenerate=true`, y nunca desde la versión gRPC | `ReferenceResponsesGeneratorIT#regenerar`, `@EnabledIfSystemProperty` | Iniciativa | *pendiente* |
+| D-146 | Comparación del conjunto de referencia campo por campo, no textual del JSON | `ReferenceResponsesIT#elSistemaReproduceElConjuntoDeReferencia` | Iniciativa | *pendiente* |
+| D-147 | Tasa de error calculada sobre las solicitudes con expectativa declarada, no sobre todas las emitidas | `RequestLedger#VERIFICADAS` | Iniciativa | Ver entrada 25 |
+| D-148 | ⚠ Registro de solicitudes volcado al terminar la JVM, en modo anexado | `RequestLedger`, inicializador estático, y `RequestLedger#volcar` | Iniciativa | *pendiente* |
+| D-149 | Reporte de pruebas funcionales generado desde una ejecución real | `docs/reporte-pruebas-funcionales-rest.md` | Prompt 2.2.2 | *pendiente* |
+| D-150 | Regla de proceso: imágenes sin pruebas y suite completa después, contra el despliegue | `docs/proceso-de-verificacion.md` | Prompt 2.2.2 | *pendiente* |
 
 ---
 
 # WP 2.3 — Versión gRPC
 
+**Criterio de entrada.** Este registro recoge decisiones **implementadas**, con su ubicación
+en el código. Una decisión tomada pero todavía sin implementar no entra aquí: permanece en
+`decisiones-pendientes.md` hasta que exista el código que la materializa.
+
+Es el caso de las entradas 2, 4, 16 y 27 de ese registro, decididas antes de empezar este
+paquete y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
+implemente, con su ubicación en el código y, en la columna «Justificación», la remisión a su
+entrada.
+
 ## 11. Implementación de la versión gRPC
 
-Sin decisiones registradas todavía.
+Sin decisiones implementadas todavía.
 
-| Decisión | Dónde | Origen | Justificación |
-|---|---|---|---|
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|

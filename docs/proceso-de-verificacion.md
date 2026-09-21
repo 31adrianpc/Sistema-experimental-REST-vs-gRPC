@@ -105,8 +105,10 @@ mvn -B -Pe2e verify -De2e.regenerate=true
 
 ## Efectos colaterales de la suite
 
-Dos casos degradan el despliegue a propósito: detienen un worker y congelan otro con
-`docker pause`. Ambos lo restauran al terminar, incluso si la prueba falla a mitad.
+Tres pruebas degradan el despliegue a propósito. Los casos 3 y 4 degradan el mismo worker,
+`catalog-service`: el primero lo detiene y el segundo lo congela con `docker pause`. La
+prueba de paralelismo congela los tres workers a la vez. Las tres restauran el despliegue al
+terminar, incluso si fallan a mitad.
 
 Si una ejecución se interrumpe de forma abrupta, puede quedar algún contenedor detenido o
 congelado. Se restaura con:

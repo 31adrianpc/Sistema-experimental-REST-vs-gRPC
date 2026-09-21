@@ -6,6 +6,10 @@ el código, sin explicar los mecanismos que emplea.
 Estado del paquete: cerrado. Los cuatro servicios levantan con Docker Compose y el
 orquestador responde. La versión gRPC no existe todavía.
 
+Las referencias al código son simbólicas y no por número de línea: `Clase#miembro` para
+Java, la clave para la configuración y el `artifactId` para los POM. Así no se desplazan con
+cada edición. El criterio completo está en `decisiones-tomadas.md`.
+
 ---
 
 ## 1. Inventario de archivos
@@ -47,18 +51,18 @@ módulos REST.
 
 | Archivo | Qué contiene |
 |---|---|
-| `PayloadSizePolicy.java` | Punto único donde se deciden las longitudes. `TEXT_LENGTH = 32` (l. 41), `FILLER` (l. 44), `text(label, productId)` que devuelve siempre 32 caracteres (l. 58-66) y `codes(prefix, count)` que construye códigos de ancho constante (l. 82-96). |
-| `CatalogInfoGenerator.java` | `generate(long)` (l. 27). Construye `name` y `description` con `text()`, y toma `category` de `CATEGORIES`, 20 códigos creados con `codes("Categoria-", 20)` (l. 21). |
-| `InventoryInfoGenerator.java` | `generate(long)` (l. 34). `availableQuantity` = `100 + floorMod(productId, 900)` (l. 27-28, 37); `warehouse` sale de `WAREHOUSES`, 10 códigos (l. 17). |
-| `PricingInfoGenerator.java` | `generate(long)` (l. 40). `basePrice` = `10.0 + floorMod(productId, 990)`; `discount` de `DISCOUNTS = {0.00, 0.25, 0.50}` (l. 34); `finalPrice = basePrice * (1 - discount)` (l. 43). Único generador con cálculo. |
+| `PayloadSizePolicy.java` | Punto único donde se deciden las longitudes. `TEXT_LENGTH = 32`, `FILLER`, `text(label, productId)` que devuelve siempre 32 caracteres y `codes(prefix, count)` que construye códigos de ancho constante. |
+| `CatalogInfoGenerator.java` | `generate(long)`. Construye `name` y `description` con `text()`, y toma `category` de `CATEGORIES`, 20 códigos creados con `codes("Categoria-", 20)`. |
+| `InventoryInfoGenerator.java` | `generate(long)`. `availableQuantity` = `100 + floorMod(productId, 900)`; `warehouse` sale de `WAREHOUSES`, 10 códigos. |
+| `PricingInfoGenerator.java` | `generate(long)`. `basePrice` = `10.0 + floorMod(productId, 990)`; `discount` de `DISCOUNTS = {0.00, 0.25, 0.50}`; `finalPrice = basePrice * (1 - discount)`. Único generador con cálculo. |
 | `package-info.java` | Remite a la entrada 3 de `decisiones-pendientes.md`. |
 
 **`orchestration/`** — algoritmo scatter-gather.
 
 | Archivo | Qué contiene |
 |---|---|
-| `ScatterGatherOrchestrator.java` | Recibe por constructor los tres clientes y un `Executor` (l. 46-58). `aggregate(ProductRequestDTO)` (l. 74-103) es el flujo completo. Privados: `awaitAll` (l. 113), `requestedProductId` (l. 131), `requireResponse` (l. 141), `verifyCorrespondence` (l. 151). |
-| `ProductSummaryAssembler.java` | `assemble(request, catalog, inventory, pricing)` (l. 35-51). Copia nueve campos a `ProductSummaryDTO`. Sin cálculo. |
+| `ScatterGatherOrchestrator.java` | Recibe por constructor los tres clientes y un `Executor`. `aggregate(ProductRequestDTO)` es el flujo completo. Privados: `awaitAll`, `requestedProductId`, `requireResponse`, `verifyCorrespondence`. |
+| `ProductSummaryAssembler.java` | `assemble(request, catalog, inventory, pricing)`. Copia nueve campos a `ProductSummaryDTO`. Sin cálculo. |
 | `OrchestrationException.java` | `RuntimeException` con constructores de mensaje y de mensaje más causa. Tipo único de fallo de la orquestación. |
 | `package-info.java` | Describe el contenido del paquete. |
 
@@ -67,12 +71,12 @@ módulos REST.
 | Archivo | Qué contiene |
 |---|---|
 | `OrchestratorRestApplication.java` | Clase `@SpringBootApplication` con `main`. |
-| `config/OrchestratorProperties.java` | Record `@ConfigurationProperties(prefix = "scattergather")` (l. 25) con `catalog`, `inventory`, `pricing` (record anidado `Worker(String url)`, l. 35) y `timeout` (`Duration`). |
-| `config/OrchestratorConfiguration.java` | `@Configuration(proxyBeanMethods = false)` (l. 34). Declara `scatterGatherExecutor` (l. 50), los tres beans de cliente (l. 55, 61, 67) y `scatterGatherOrchestrator` (l. 78). El método privado `workerRestClient` (l. 125-140) construye cada `RestClient`. |
-| `client/RestCatalogClient.java` | Implementa `CatalogClient`. `PATH = "/api/catalog/info"` (l. 22). POST con cuerpo JSON y respuesta a `CatalogInfoDTO` (l. 32-38). |
+| `config/OrchestratorProperties.java` | Record `@ConfigurationProperties(prefix = "scattergather")` con `catalog`, `inventory`, `pricing` (record anidado `Worker(String url)`) y `timeout` (`Duration`). |
+| `config/OrchestratorConfiguration.java` | `@Configuration(proxyBeanMethods = false)`. Declara `scatterGatherExecutor`, los tres beans de cliente y `scatterGatherOrchestrator`. El método privado `workerRestClient` construye cada `RestClient`. |
+| `client/RestCatalogClient.java` | Implementa `CatalogClient`. `PATH = "/api/catalog/info"`. POST con cuerpo JSON y respuesta a `CatalogInfoDTO`. |
 | `client/RestInventoryClient.java` | Igual, con `PATH = "/api/inventory/info"`. |
 | `client/RestPricingClient.java` | Igual, con `PATH = "/api/pricing/info"`. |
-| `web/ProductSummaryController.java` | `@RestController` en `/api/products` (l. 22-23). `summarize` responde a `POST /summary` (l. 49-58): delega en `aggregate` y traduce `OrchestrationException` a 502 sin cuerpo. |
+| `web/ProductSummaryController.java` | `@RestController` en `/api/products`. `summarize` responde a `POST /summary`: delega en `aggregate` y traduce `OrchestrationException` a 502 sin cuerpo. |
 | `application.yml` | Puerto 8080, nombre de aplicación, hilos virtuales, compresión desactivada, `scattergather.timeout` y las tres URL base. |
 | `Dockerfile` | Construcción multietapa. |
 | `pom.xml` | Depende de `spring-boot-starter-web` y de `domain`; declara `spring-boot-maven-plugin`. |
@@ -85,7 +89,7 @@ puerto, DTO y generador.
 | Archivo | Qué contiene |
 |---|---|
 | `<X>RestApplication.java` | Clase `@SpringBootApplication` con `main`. |
-| `web/<X>Controller.java` | `@RestController` en `/api/<servicio>` (l. 25-26). Método `info` en `POST /info` (l. 29-34): recibe `ProductRequestDTO`, invoca `<X>InfoGenerator.generate(request.productId())` y devuelve el DTO. |
+| `web/<X>Controller.java` | `@RestController` en `/api/<servicio>`. Método `info` en `POST /info`: recibe `ProductRequestDTO`, invoca `<X>InfoGenerator.generate(request.productId())` y devuelve el DTO. |
 | `application.yml` | Nombre de aplicación, hilos virtuales, compresión desactivada y puerto (8081, 8082, 8083). |
 | `Dockerfile` | Construcción multietapa. |
 | `pom.xml` | `spring-boot-starter-web`, `domain` y `spring-boot-maven-plugin`. |
@@ -94,7 +98,7 @@ puerto, DTO y generador.
 
 | Archivo | Qué contiene |
 |---|---|
-| `docker-compose.rest.yml` | Proyecto `scattergather-rest` (l. 19). Cuatro servicios con los nombres del Anexo D. Cada uno construye desde el contexto `..` con su propio Dockerfile y publica su puerto. `orchestrator-service` añade tres variables de entorno (l. 56-58) y `depends_on` de los tres workers (l. 59-63). Sin límites de recursos, sin healthchecks y sin política de reinicio. |
+| `docker-compose.rest.yml` | Proyecto `scattergather-rest`, clave `name`. Cuatro servicios con los nombres del Anexo D. Cada uno construye desde el contexto `..` con su propio Dockerfile y publica su puerto. `orchestrator-service` añade tres variables de entorno en `environment` y `depends_on` de los tres workers. Sin límites de recursos, sin healthchecks y sin política de reinicio. |
 
 ---
 
@@ -107,57 +111,54 @@ Punto de partida: `POST http://localhost:8080/api/products/summary` con cuerpo
 hilo virtual (`spring.threads.virtual.enabled: true`).
 
 **2. Enrutado y deserialización.** Spring MVC resuelve
-`ProductSummaryController.summarize` (`ProductSummaryController:52`). Jackson deserializa
-el cuerpo a `ProductRequestDTO`.
+`ProductSummaryController#summarize`. Jackson deserializa el cuerpo a `ProductRequestDTO`.
 
 **3. Delegación.** `summarize` invoca `orchestrator.aggregate(request)` dentro de un
-`try` (`ProductSummaryController:54`).
+`try`.
 
-**4. Validación de entrada.** `aggregate` llama a `requestedProductId(request)`
-(`ScatterGatherOrchestrator:75`, definido en l. 131). Si `request` o `request.productId()`
-son nulos, lanza `OrchestrationException` y no se emite ninguna llamada.
+**4. Validación de entrada.** `ScatterGatherOrchestrator#aggregate` llama a
+`ScatterGatherOrchestrator#requestedProductId`. Si `request` o `request.productId()` son
+nulos, lanza `OrchestrationException` y no se emite ninguna llamada.
 
 **5. Fan-out.** Se crean tres `CompletableFuture` con `supplyAsync` sobre
-`scatterGatherExecutor` (`ScatterGatherOrchestrator:79-84`), en este orden: catálogo,
-inventario, precio. Cada uno invoca el método de su interfaz de cliente.
+`scatterGatherExecutor`, dentro de `ScatterGatherOrchestrator#aggregate`, en este orden:
+catálogo, inventario, precio. Cada uno invoca el método de su interfaz de cliente.
 
 **6. Llamada HTTP.** En cada tarea, la implementación correspondiente ejecuta la llamada
-bloqueante. Para catálogo: `RestCatalogClient.fetchCatalogInfo`
-(`RestCatalogClient:31-38`) hace `post()`, `uri("/api/catalog/info")`, fija
+bloqueante. Para catálogo: `RestCatalogClient#fetchCatalogInfo` hace `post()`,
+`uri("/api/catalog/info")`, fija
 `Content-Type` y `Accept` a `application/json`, envía el `ProductRequestDTO` como cuerpo,
 llama a `retrieve()` y convierte la respuesta a `CatalogInfoDTO`. Los otros dos clientes
 hacen lo mismo contra sus rutas y sus DTO.
 
 **7. Atención en el worker.** Cada worker recibe la solicitud en su puerto,
-`<X>Controller.info` la enruta (`CatalogController:32`), y llama a
+`<X>Controller#info` la enruta, y llama a
 `<X>InfoGenerator.generate(request.productId())`. El generador construye el DTO leyendo
 las longitudes de `PayloadSizePolicy`. `PricingInfoGenerator` calcula además
 `finalPrice`. El DTO se serializa como JSON y vuelve.
 
-**8. Fan-in.** `awaitAll(catalogCall, inventoryCall, pricingCall)`
-(`ScatterGatherOrchestrator:91`, definido en l. 113) llama a
+**8. Fan-in.** `ScatterGatherOrchestrator#awaitAll` llama a
 `CompletableFuture.allOf(...).join()`. Devuelve el control cuando las tres tareas han
-terminado. Si alguna terminó con excepción, la traduce a `OrchestrationException`
-conservando la causa (l. 118).
+terminado. Si alguna terminó con excepción, sus bloques `catch` la traducen a
+`OrchestrationException` conservando la causa.
 
 **9. Recogida de resultados.** Se invoca `join()` sobre cada future y el resultado pasa
-por `requireResponse` (`ScatterGatherOrchestrator:93-95`), que lanza
+por `ScatterGatherOrchestrator#requireResponse`, que lanza
 `OrchestrationException` si el cuerpo llegó nulo.
 
-**10. Verificación de correspondencia.** `verifyCorrespondence` compara el `productId`
-solicitado con el de cada una de las tres respuestas
-(`ScatterGatherOrchestrator:98-100`). Cualquier discrepancia lanza
-`OrchestrationException`.
+**10. Verificación de correspondencia.** `ScatterGatherOrchestrator#verifyCorrespondence`
+compara el `productId` solicitado con el de cada una de las tres respuestas. Cualquier
+discrepancia lanza `OrchestrationException`.
 
-**11. Ensamblado.** `ProductSummaryAssembler.assemble` (`ScatterGatherOrchestrator:102`)
+**11. Ensamblado.** `ProductSummaryAssembler#assemble`, invocado al final de `aggregate`,
 construye el `ProductSummaryDTO` copiando `productId` de la solicitud original y los ocho
-campos restantes de los tres DTO de worker (`ProductSummaryAssembler:41-51`).
+campos restantes de los tres DTO de worker.
 
 **12. Salida.** `summarize` envuelve el resultado en `ResponseEntity.ok(...)`. Jackson lo
 serializa y Tomcat lo escribe. k6 recibe 200 con el resumen plano.
 
 **Camino de fallo.** Cualquier `OrchestrationException` lanzada en los pasos 4, 8, 9 o 10
-sube hasta el `catch` de `ProductSummaryController:55`, que devuelve
+sube hasta el `catch` de `ProductSummaryController#summarize`, que devuelve
 `ResponseEntity.status(HttpStatus.BAD_GATEWAY).build()`: 502 sin cuerpo. La excepción no
 sale del controlador, de modo que no se registra nada en el log. No hay reintentos ni
 respuestas parciales.
@@ -187,7 +188,7 @@ Las cuatro últimas solo existen en `orchestrator-rest`. Las tres URL se enlazan
 
 De mayor a menor, para lo que aplica a este sistema:
 
-1. **Variables de entorno del contenedor**, declaradas en `docker-compose.rest.yml:56-58`.
+1. **Variables de entorno del contenedor**, declaradas en `docker-compose.rest.yml`, `services.orchestrator-service.environment`.
 2. **`application.yml`** empaquetado dentro del jar, en `BOOT-INF/classes/`.
 
 Fuera de contenedores no hay variables de entorno definidas, de modo que rigen los valores
@@ -201,23 +202,23 @@ Está construido en código y solo se cambia recompilando.
 
 | Elemento | Dónde | Valor |
 |---|---|---|
-| Tipo de executor del fan-out | `OrchestratorConfiguration:51` | `Executors.newVirtualThreadPerTaskExecutor()` |
-| Versión de HTTP del cliente | `OrchestratorConfiguration:127` | `HTTP_1_1` |
-| Timeout de conexión | `OrchestratorConfiguration:128` | el valor de `scattergather.timeout` |
-| Timeout de lectura | `OrchestratorConfiguration:133` | el mismo valor |
-| Executor del cliente HTTP | `OrchestratorConfiguration:129` | el mismo `scatterGatherExecutor` |
-| Compresión del cliente | `OrchestratorConfiguration:134` | `enableCompression(false)` |
-| Ruta de cada worker | `RestCatalogClient:22` y equivalentes | `/api/<servicio>/info` |
-| Ruta de la interfaz externa | `ProductSummaryController:23, 49` | `/api/products/summary` |
-| Longitud de los textos generados | `PayloadSizePolicy:41` | `TEXT_LENGTH = 32` |
-| Contenido de relleno | `PayloadSizePolicy:44` | `FILLER` |
-| Número de categorías y almacenes | `CatalogInfoGenerator:21`, `InventoryInfoGenerator:17` | 20 y 10 |
-| Rango de cantidad | `InventoryInfoGenerator:27-28` | `[100, 999]` |
-| Rango de precio base | `PricingInfoGenerator:19-20` | `[10.0, 999.0]` |
-| Descuentos posibles | `PricingInfoGenerator:34` | `{0.00, 0.25, 0.50}` |
-| Imagen base de ejecución | `Dockerfile:32` de cada módulo | `eclipse-temurin:21.0.12_8-jre` |
-| Imagen base de construcción | `Dockerfile:13` | `maven:3.9.16-eclipse-temurin-21` |
-| Arranque de la JVM | `Dockerfile:41` | `["java", "-jar", "app.jar"]`, sin flags |
+| Tipo de executor del fan-out | `OrchestratorConfiguration#scatterGatherExecutor` | `Executors.newVirtualThreadPerTaskExecutor()` |
+| Versión de HTTP del cliente | `OrchestratorConfiguration#workerRestClient` | `HTTP_1_1` |
+| Timeout de conexión | `OrchestratorConfiguration#workerRestClient` | el valor de `scattergather.timeout` |
+| Timeout de lectura | `OrchestratorConfiguration#workerRestClient` | el mismo valor |
+| Executor del cliente HTTP | `OrchestratorConfiguration#workerRestClient` | el mismo `scatterGatherExecutor` |
+| Compresión del cliente | `OrchestratorConfiguration#workerRestClient` | `enableCompression(false)` |
+| Ruta de cada worker | `RestCatalogClient#PATH` y equivalentes | `/api/<servicio>/info` |
+| Ruta de la interfaz externa | `ProductSummaryController`, `@RequestMapping` y `#summarize` | `/api/products/summary` |
+| Longitud de los textos generados | `PayloadSizePolicy#TEXT_LENGTH` | `TEXT_LENGTH = 32` |
+| Contenido de relleno | `PayloadSizePolicy#FILLER` | `FILLER` |
+| Número de categorías y almacenes | `CatalogInfoGenerator#CATEGORIES`, `InventoryInfoGenerator#WAREHOUSES` | 20 y 10 |
+| Rango de cantidad | `InventoryInfoGenerator#MIN_QUANTITY`, `#QUANTITY_RANGE` | `[100, 999]` |
+| Rango de precio base | `PricingInfoGenerator#MIN_BASE_PRICE`, `#BASE_PRICE_RANGE` | `[10.0, 999.0]` |
+| Descuentos posibles | `PricingInfoGenerator#DISCOUNTS` | `{0.00, 0.25, 0.50}` |
+| Imagen base de ejecución | `Dockerfile` de cada módulo, `FROM` de la etapa de ejecución | `eclipse-temurin:21.0.12_8-jre` |
+| Imagen base de construcción | `Dockerfile`, `FROM … AS build` | `maven:3.9.16-eclipse-temurin-21` |
+| Arranque de la JVM | `Dockerfile`, `ENTRYPOINT` | `["java", "-jar", "app.jar"]`, sin flags |
 
 No hay límites de CPU ni de memoria declarados en ningún sitio. Es el alcance fijado por
 la entrada 5 de `decisiones-pendientes.md`.
