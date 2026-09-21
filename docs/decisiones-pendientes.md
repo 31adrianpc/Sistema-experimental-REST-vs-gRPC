@@ -261,6 +261,101 @@ La decisión es correcta como control experimental, pero elimina una fuente real
 verbosidad de JSON que sí aparece en sistemas productivos. El estudio no captura ese
 componente de la diferencia entre formatos.
 
+**El tamaño de la respuesta no es hoy completamente independiente del `productId`.** El
+diseño de la generación fija la longitud de los cuatro campos de texto, y
+`availableQuantity` tiene siempre tres dígitos, pero quedan dos fuentes de variación
+acotada:
+
+- **El propio `productId`**, que viaja en la respuesta y ocupa tantos caracteres como
+  dígitos tenga.
+- **`basePrice`, `discount` y `finalPrice`**, cuya representación decimal varía en longitud
+  según el rango del precio base y según el descuento que corresponda al identificador.
+
+**Magnitud medida.** Tamaño en bytes del cuerpo de la respuesta del orquestador para los
+diez identificadores del conjunto de respuestas de referencia, medido sobre el sistema
+desplegado. Los cuerpos son ASCII puro, de modo que el número de caracteres coincide con el
+número de bytes:
+
+| `productId` | Dígitos | `basePrice` | `discount` | `finalPrice` | Total |
+|---|---|---|---|---|---|
+| 1 | 1 | 4 | 4 | 4 | **231** |
+| 8 | 1 | 4 | 3 | 3 | **229** |
+| 42 | 2 | 4 | 3 | 4 | **231** |
+| 999 | 3 | 4 | 3 | 4 | **232** |
+| 1 001 | 4 | 4 | 3 | 4 | **233** |
+| 65 536 | 5 | 5 | 4 | 5 | **237** |
+| 1 000 000 | 7 | 5 | 4 | 4 | **238** |
+| 123 456 789 | 9 | 5 | 3 | 5 | **240** |
+| 123 456 789 012 | 12 | 5 | 3 | 5 | **243** |
+| 9 223 372 036 854 775 807 | 19 | 4 | 4 | 5 | **250** |
+
+Descomposición: la parte invariante del cuerpo mide **exactamente 215 bytes** en las diez
+respuestas. Sobre ella, el `productId` aporta entre 1 y 19 bytes —18 de amplitud— y el trío
+`basePrice` + `discount` + `finalPrice` entre 10 y 14 bytes, 4 de amplitud.
+`availableQuantity` aporta 3 bytes invariables, lo que confirma que la restricción al rango
+[100, 999] cumple su función.
+
+El resultado es un cuerpo de **229 a 250 bytes** en este conjunto, una variación de 21 bytes
+sobre unos 240, cerca del 9 %. Con identificadores de magnitud comparable la variación cae a
+unos pocos bytes: entre `productId` 1 y 1 001 la diferencia es de 2 bytes.
+
+**Dos salvedades sobre estas cifras.** Corresponden a los diez identificadores del conjunto
+de referencia, elegidos precisamente para abarcar todo el rango de magnitudes, de modo que
+la amplitud de 21 bytes es la del caso más desfavorable y no la de un escenario de carga
+realista. Y miden el cuerpo de la respuesta: el orquestador la transmite con
+`Transfer-Encoding: chunked`, según lo registrado en la entrada 8, por lo que los bytes que
+realmente circulan por la red superan estas cifras en el troceado.
+
+**Consecuencia para la tarea 5.2.2.** Al definir los tamaños de payload:
+
+1. **Los identificadores de cada nivel deben acotarse a magnitudes similares.** Si un nivel
+   mezclara identificadores de uno y de diecinueve dígitos, el tamaño de payload dejaría de
+   ser constante dentro del propio nivel y la variable que el nivel pretende fijar quedaría
+   sin fijar.
+2. **El tamaño en bytes de cada nivel, en cada versión, debe reportarse como un valor con su
+   margen, no como una cifra exacta.** Decir «230 bytes» sería falso para cualquier nivel;
+   decir «230 ± 3 bytes en la versión REST» es comprobable y sostiene la afirmación. Es un
+   resultado medido, no la definición del nivel: ver el bloque siguiente.
+
+**El criterio que decidió qué campos tienen tamaño fijo nunca se enunció: se aplicó de
+hecho.** Consistió en eliminar la variación no acotada —textos de longitud arbitraria,
+residuos de coma flotante capaces de alargar un número hasta diecisiete dígitos— y aceptar la
+acotada.
+
+La medición anterior lo respalda. Sobre 215 bytes invariantes, el `productId` aporta hasta 18
+bytes de amplitud y el trío `basePrice` + `discount` + `finalPrice` solo 4. Fijar el ancho de
+`basePrice` o de `discount` tendría, por tanto, un efecto marginal, mientras que el término
+dominante no puede fijarse sin romper el contrato de datos del Anexo D: `productId` es un
+`Long` en la Tabla D.2.
+
+**A hacer:** enunciar este criterio explícitamente al redactar la tarea 5.2.2, en lugar de
+dejar que se infiera de los valores elegidos.
+
+**Los niveles de tamaño de payload se definen por contenido lógico, no por bytes en el
+cable.** El mismo `productId` aporta un número distinto de bytes en cada versión. JSON lo
+escribe como texto decimal, un byte por dígito; Protobuf lo codifica como entero de longitud
+variable, un byte por cada siete bits. Las dos curvas crecen de forma distinta con la
+magnitud del identificador:
+
+| Valor de `productId` | JSON, texto decimal | Protobuf, entero de longitud variable |
+|---|---|---|
+| 42 | 2 bytes | 1 byte |
+| 1 000 000 | 7 bytes | 3 bytes |
+| 9 223 372 036 854 775 807 | 19 bytes | 9 bytes |
+
+Las cifras corresponden al valor del campo, sin la clave de JSON ni la etiqueta de campo de
+Protobuf.
+
+De ahí que **los bytes reales de cada versión sean un resultado a reportar, no un parámetro a
+igualar.** Igualarlos —ajustando el contenido de una versión hasta que ocupe lo mismo que la
+otra— anularía parte de la diferencia que el experimento pretende medir: la eficiencia de
+codificación es precisamente una de las cosas que distinguen a los dos formatos. Un nivel de
+tamaño fija qué datos se transportan; cuánto ocupan en cada versión es lo que se observa.
+
+*Supuesto de la tabla:* que `productId` se declare como `int64` en el `.proto`, la
+correspondencia habitual de `Long`. Declarado como `fixed64` ocuparía ocho bytes constantes y
+la segunda curva sería plana. El tipo se fija en WP 2.3.
+
 ---
 
 ## 12. Expectativa de resultados con payloads pequeños
@@ -710,6 +805,6 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | R3, definición de métricas | **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar), 21 (abierta), 24 (abierta) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar, ampliada), 21 (abierta), 24 (abierta) |
 | Antes de la campaña R6 | 17 (abierta) |
 | Análisis R6 | 12 (a documentar, ampliada), 20 (abierta) |
