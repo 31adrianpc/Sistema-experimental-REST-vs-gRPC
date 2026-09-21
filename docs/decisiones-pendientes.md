@@ -35,8 +35,9 @@ que sigue abierto.
 
 ## 2. Asimetría Tomcat / Netty, mantenida por decisión
 
-**Estado:** decidida, pendiente de documentar
-**Momento:** redacción del capítulo R2 (CA2.1, 14 – 20 sep 2026).
+**Estado:** decidida; confirmación empírica y redacción pendientes
+**Momento:** WP 2.3 para la confirmación; redacción del capítulo R2 (CA2.1, 14 – 20 sep
+2026) para la justificación.
 
 Los *workers* de la versión REST se ejecutan sobre un contenedor de servlets (Tomcat) y
 los de la versión gRPC sobre Netty.
@@ -45,6 +46,9 @@ los de la versión gRPC sobre Netty.
 contenedor de servlets, de modo que las dos versiones podrían compartir servidor. La
 afirmación con la que se abrió esta entrada —que la diferencia no podía eliminarse
 manteniendo implementaciones idiomáticas de ambos protocolos— ya no se sostiene.
+
+**Fuente:** la guía de migración oficial de Spring gRPC 1.1. **Confirmación empírica
+pendiente en WP 2.3**, al compilar con los starters de la entrada 1.
 
 **Decisión: se mantiene Netty.** gRPC sobre servlet es un camino poco habitual y menos
 optimizado. Ganar simetría de servidor costaría representatividad y sesgaría la
@@ -485,6 +489,21 @@ para argumentar su equivalencia con el de la versión gRPC.
 
 **Cómo verificar:** revisar el código fuente de la clase en la versión de Spring en uso.
 
+**Segunda verificación, sobre el mismo cliente: qué ocurre con la conexión tras un timeout.**
+Confirmar si el cliente HTTP de la JDK cierra la conexión cuando abandona una solicitud por
+timeout. De ello depende la diferencia residual que registra la entrada 16: con HTTP/1.1 es
+probable que el cliente deba cerrar la conexión y abrir una nueva para las solicitudes
+siguientes, mientras que HTTP/2 solo cancela el flujo y conserva la conexión.
+
+**Relación con la entrada 9.** Cada conexión cerrada y reabierta consume un puerto efímero
+nuevo, y el lado que cierra retiene el puerto anterior durante un tiempo antes de liberarlo.
+Con timeouts frecuentes bajo carga, ese consumo acercaría el sistema al tope de puertos
+efímeros, uno de los cuatro que la entrada 9 deja sin verificar.
+
+**Cómo verificar:** provocar un timeout con `docker pause`, como hace ya la suite de extremo a
+extremo, y observar si la conexión del orquestador con el worker congelado se cierra y se
+abre una nueva al restaurarlo.
+
 ---
 
 ## 16. No equivalencia entre el timeout REST y el deadline gRPC
@@ -518,7 +537,8 @@ error es válida. La diferencia residual relevante está en el manejo de conexio
 HTTP/1.1 es probable que el cliente deba cerrar la conexión tras abandonar una solicitud,
 obligando a abrir una nueva para las siguientes, mientras que HTTP/2 solo cancela el flujo.
 
-**Verificación pendiente:** confirmar ese comportamiento en el cliente de la JDK.
+**Verificación pendiente:** confirmar ese comportamiento en el cliente de la JDK. Registrada
+en la entrada 15, junto con la semántica del timeout de lectura del mismo cliente.
 
 **Mitigación, a definir en R3 o R5:** contar los timeouts de cada corrida por separado del
 resto de errores, y tratar como no válida —o reportar aparte— toda corrida que contenga
@@ -781,7 +801,7 @@ obligaría a mirar. Se registra para que, cuando eso ocurra, la causa esté ya d
 ## 27. Valores por defecto del soporte gRPC a neutralizar en WP 2.3
 
 **Estado:** decidida, a aplicar en WP 2.3
-**Momento:** WP 2.3.
+**Momento:** WP 2.3; de nuevo al montar la infraestructura de medición de R4.
 
 El soporte gRPC de Spring Boot trae activados por defecto componentes sin equivalente en la
 versión REST:
@@ -807,6 +827,18 @@ transitiva, el mismo filtro se activaría también en la **interfaz externa del 
 gRPC**, que usa el mismo Spring MVC: la instrumentación aparecería en la parte del camino
 que debe ser idéntica en las dos versiones, y desactivar la observación de gRPC no
 bastaría. Comprobar que el orquestador gRPC tampoco registra ese filtro.
+
+**Ampliación: la ausencia de observación en la versión REST no es un estado estable.**
+Depende de que `spring-boot-micrometer-observation` no esté en el classpath, y la
+infraestructura de medición de R4, basada en Micrometer, puede traerlo en ambas versiones.
+Bastaría con agregar esa dependencia para que la instrumentación por solicitud apareciera
+sin que nadie la hubiera pedido.
+
+**Regla:** toda instrumentación por solicitud debe ser deliberada e idéntica en ambas
+versiones, nunca activada como efecto secundario de agregar una dependencia.
+
+**Fuera de la regla:** las métricas de proceso, como la CPU y la memoria de la JVM, no actúan
+por solicitud.
 
 ---
 
@@ -878,10 +910,10 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 4 (a aplicar, ampliada), 16 (parcialmente cerrada), 27 (a aplicar), C1 (resuelta) |
-| Redacción R2 (14–20 sep) | 2 (a documentar) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), 26 (abierta, menor), C2 (resuelta) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a aplicar, ampliada), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), C1 (resuelta) |
+| Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
-| WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), C3 (resuelta) |
+| WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar, ampliada), 21 (abierta), 24 (abierta) |
 | Antes de la campaña R6 | 17 (abierta) |

@@ -1,10 +1,12 @@
-# Decisiones tomadas — WP 2.1 (versión REST)
+# Decisiones tomadas
 
-Registro de las decisiones de implementación ya cerradas. Complemento de
-`decisiones-pendientes.md`, que recoge las que siguen abiertas.
+Registro de las decisiones de implementación ya cerradas, organizado por paquete de trabajo.
+Complemento de `decisiones-pendientes.md`, que recoge las que siguen abiertas.
 
 **La columna «Justificación» está deliberadamente vacía.** La redacta el autor de la
-tesis. Lo que este archivo aporta es el inventario y la trazabilidad del origen.
+tesis. Lo que este archivo aporta es el inventario y la trazabilidad del origen. Cuando una
+decisión ya tiene entrada propia en `decisiones-pendientes.md`, la columna remite a ella en
+lugar de copiar su razonamiento.
 
 ### Origen
 
@@ -12,13 +14,18 @@ tesis. Lo que este archivo aporta es el inventario y la trazabilidad del origen.
 |---|---|
 | **CLAUDE.md** | Regla ya escrita en las instrucciones del repositorio. |
 | **Anexo D** | Fijado por el documento de diseño aprobado. |
-| **Prompt 2.1.N** | Instrucción explícita en el enunciado de esa tarea. |
+| **Prompt N.N.N** | Instrucción explícita en el enunciado de esa tarea. |
 | **Iniciativa** | Decisión tomada por el asistente, no especificada en ninguna de las anteriores. |
 
 Las decisiones marcadas **⚠** no fueron reportadas al cerrar su tarea; se detectaron al
 recorrer el código para redactar este registro.
 
+Las referencias de línea apuntan al estado actual del código, no al del cierre de cada
+paquete: se actualizan cuando una edición posterior las desplaza.
+
 ---
+
+# WP 2.1 — Versión REST
 
 ## 1. Estructura del proyecto
 
@@ -31,9 +38,9 @@ recorrer el código para redactar este registro.
 | Heredar de `spring-boot-starter-parent` en lugar de importar el BOM | `pom.xml:18-23` | Iniciativa | *pendiente* |
 | ⚠ `<relativePath/>` vacío en el padre, para resolver desde el repositorio y no desde el disco | `pom.xml:22` | Iniciativa | *pendiente* |
 | ⚠ Versión del proyecto `1.0.0-SNAPSHOT` | `pom.xml:27` | Iniciativa | *pendiente* |
-| `dependencyManagement` para el artefacto `domain`, versión única | `pom.xml:62-67` | Iniciativa | *pendiente* |
+| `dependencyManagement` para el artefacto `domain`, versión única | `pom.xml:81-89` | Iniciativa | *pendiente* |
 | Sin POM agregador intermedio en `rest/`; los módulos se listan por ruta | `pom.xml:48-52` | Iniciativa | *pendiente* |
-| `domain` sin ninguna dependencia declarada | `domain/pom.xml` (sin bloque `<dependencies>`) | CLAUDE.md §4 | *pendiente* |
+| `domain` sin ninguna dependencia declarada | `domain/pom.xml`: ninguna dependencia de compilación; las de prueba se añadieron en WP 2.2 (§9) | CLAUDE.md §4 | *pendiente* |
 | `package-info.java` en cada paquete, en lugar de `.gitkeep` | los seis paquetes de `domain` | Iniciativa | *pendiente* |
 | Paquetes de los módulos REST: `pe.edu.pucp.scattergather.rest.<servicio>` | los cuatro módulos | Iniciativa | *pendiente* |
 | Subpaquetes `config/`, `client/`, `web/` | `orchestrator-rest`; `web/` en los tres workers | Iniciativa | *pendiente* |
@@ -102,18 +109,18 @@ recorrer el código para redactar este registro.
 | Rutas de worker `/api/<servicio>/info` | `RestCatalogClient.java:22` y equivalentes | Iniciativa | *pendiente* |
 | 502 sin cuerpo ante cualquier fallo de orquestación | `ProductSummaryController.java:55-57` | Prompt 2.1.2 | *pendiente* |
 | `try`/`catch` en el controlador en vez de `@ExceptionHandler` | `ProductSummaryController.java:53-57` | Iniciativa | *pendiente* |
-| Executor de hilos virtuales para el fan-out | `OrchestratorConfiguration.java:50-52` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
-| Un solo executor compartido entre fan-out y cliente HTTP | `OrchestratorConfiguration.java:129` | Iniciativa | *pendiente* |
-| `RestClient` construido a mano, sin autoconfiguración | `OrchestratorConfiguration.java:125-140` | Iniciativa | *pendiente* |
-| Un `HttpClient` independiente por worker | `OrchestratorConfiguration.java:126-131` | Iniciativa | *pendiente* |
-| HTTP/1.1 fijado explícitamente en el cliente | `OrchestratorConfiguration.java:127` | Iniciativa | *pendiente* |
-| Timeout de 10 s, de conexión y de lectura, declarado en configuración | `application.yml:27`; aplicado en `OrchestratorConfiguration.java:128, 133` | Prompt 2.1.2 fija el valor; llevarlo al yml es Iniciativa | *pendiente* |
-| Compresión del cliente desactivada explícitamente | `OrchestratorConfiguration.java:134` | CLAUDE.md §2 (detectado que venía activada) | *pendiente* |
-| El orquestador se declara como bean desde la configuración | `OrchestratorConfiguration.java:78-85` | Iniciativa | *pendiente* |
-| ⚠ `@Configuration(proxyBeanMethods = false)` | `OrchestratorConfiguration.java:34` | Iniciativa | *pendiente* |
+| Executor de hilos virtuales para el fan-out | `OrchestratorConfiguration.java:54-56` | CLAUDE.md §6 + Prompt 2.1.2 | *pendiente* |
+| Un solo executor compartido entre fan-out y cliente HTTP | `OrchestratorConfiguration.java:133` | Iniciativa | *pendiente* |
+| `RestClient` construido a mano, sin autoconfiguración | `OrchestratorConfiguration.java:129-144` | Iniciativa | *pendiente* |
+| Un `HttpClient` independiente por worker | `OrchestratorConfiguration.java:130-134` | Iniciativa | *pendiente* |
+| HTTP/1.1 fijado explícitamente en el cliente | `OrchestratorConfiguration.java:131` | Iniciativa | *pendiente* |
+| Timeout de 10 s, de conexión y de lectura, declarado en configuración | `application.yml:27`; aplicado en `OrchestratorConfiguration.java:132, 137` | Prompt 2.1.2 fija el valor; llevarlo al yml es Iniciativa | *pendiente* |
+| Compresión del cliente desactivada explícitamente | `OrchestratorConfiguration.java:138` | CLAUDE.md §2 (detectado que venía activada) | *pendiente* |
+| El orquestador se declara como bean desde la configuración | `OrchestratorConfiguration.java:82-89` | Iniciativa | *pendiente* |
+| ⚠ `@Configuration(proxyBeanMethods = false)` | `OrchestratorConfiguration.java:38` | Iniciativa | *pendiente* |
 | ⚠ Cabecera `Accept: application/json` en las llamadas a workers | `RestCatalogClient.java:35` y equivalentes | Iniciativa | *pendiente* |
 | ⚠ `consumes` y `produces` explícitos en todos los mapeos | `ProductSummaryController.java:50-51`, `CatalogController.java:30-31` | Iniciativa | *pendiente* |
-| ⚠ El cuerpo sale con `Transfer-Encoding: chunked` (comportamiento heredado, no modificado) | `OrchestratorConfiguration.java:132` | Iniciativa (decisión de no intervenir) | *pendiente* |
+| ⚠ El cuerpo sale con `Transfer-Encoding: chunked` (comportamiento heredado, no modificado) | `OrchestratorConfiguration.java:136` | Iniciativa (decisión de no intervenir) | *pendiente* |
 
 ## 6. Workers REST
 
@@ -166,7 +173,7 @@ recorrer el código para redactar este registro.
 
 ---
 
-## Relación con las decisiones pendientes
+## Relación con las decisiones pendientes, tras WP 2.1
 
 Estado de las trece entradas de `decisiones-pendientes.md` tras cerrar WP 2.1, y qué filas
 de este documento toca cada una.
@@ -186,3 +193,78 @@ de este documento toca cada una.
 | 11. Composición de los datos experimentales | Los valores quedaron fijados en 2.1.3 y la entrada los recoge para justificarlos en conjunto. | §4, filas de `TEXT_LENGTH`, códigos, cantidad, precio base y descuentos |
 | 12. Expectativa con payloads pequeños | Anotación de análisis derivada de los tamaños medidos en 2.1.3. | §4, todas (determinan el tamaño) |
 | 13. Ubicación del generador de carga | Abierta. El Compose actual no incluye k6. | §8, filas de puertos publicados |
+
+---
+
+# WP 2.2 — Verificación funcional de la versión REST
+
+Rutas abreviadas: las pruebas de `domain` están en
+`domain/src/test/java/pe/edu/pucp/scattergather/domain/`, y las de extremo a extremo en
+`e2e/src/test/java/pe/edu/pucp/scattergather/e2e/`.
+
+## 9. Pruebas unitarias del módulo `domain` (tarea 2.2.1)
+
+| Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|
+| JUnit y Mockito declarados sueltos en scope test, sin `spring-boot-starter-test`, para no traer Spring a `domain` | `domain/pom.xml:24-45` | Prompt 2.2.1 | Ver entrada 6 |
+| Versiones de JUnit (6.0.3) y Mockito (5.23.0) gestionadas por el BOM del padre, sin declarar versión | `domain/pom.xml:24-45` | Prompt 2.2.1 | Ver entrada 6 |
+| ⚠ `@ExtendWith(MockitoExtension.class)` en lugar de crear los mocks directamente con `Mockito.mock()` | `ScatterGatherOrchestratorTest.java:41` | Iniciativa | *pendiente* |
+| Executor de mismo hilo (`Runnable::run`) en las pruebas del orquestador | `ScatterGatherOrchestratorTest.java:58` | Iniciativa | *pendiente* |
+| `times(1)` escrito de forma explícita, como aserción de que no hay reintentos | `ScatterGatherOrchestratorTest.java:95-97` | Prompt 2.2.1 + CLAUDE.md §2 | *pendiente* |
+| `verifyNoMoreInteractions` además de `times(1)`: tampoco puede haber llamadas a otros métodos | `ScatterGatherOrchestratorTest.java:98` | Iniciativa | *pendiente* |
+| Aserción de no-reintentos centralizada en un método documentado, compartido por las cuatro pruebas que invocan a los clientes | `ScatterGatherOrchestratorTest.java:94-99` | Iniciativa | *pendiente* |
+| Cuarto caso de fallo, no pedido: solicitud sin `productId`, que falla sin emitir ninguna llamada | `ScatterGatherOrchestratorTest.java:203-209` | Iniciativa | *pendiente* |
+| Pruebas del orquestador agrupadas con `@Nested` en camino feliz y casos de fallo | `ScatterGatherOrchestratorTest.java:101, 154` | Iniciativa | *pendiente* |
+| Prueba deliberadamente frágil que fija la longitud de texto en 32 caracteres | `CatalogInfoGeneratorTest.java:62` | Iniciativa | Ver entrada 11 |
+| Prueba de exactitud de `finalPrice`: valor binario exacto con escala ≤ 2 | `PricingInfoGeneratorTest.java:54-67` | Iniciativa | Ver entrada 11 |
+| Identificadores y criterio de ASCII compartidos por las tres clases de prueba de generadores | `GeneratorTestSupport.java:22-25, 36` | Iniciativa | *pendiente* |
+| Identificadores extremos (`Long.MIN_VALUE`, `Long.MAX_VALUE`) y negativos en las pruebas de generadores | `GeneratorTestSupport.java:22-25` | Iniciativa | *pendiente* |
+| ASCII imprimible (0x20–0x7E), más estricto que «≤ 0x7F»: excluye también los caracteres de control | `GeneratorTestSupport.java:36` | Iniciativa | *pendiente* |
+| Sin AssertJ: solo aserciones de JUnit | todas las pruebas de `domain` | Iniciativa, derivada del Prompt 2.2.1 («JUnit y Mockito») | *pendiente* |
+| Aviso de autoadjunción del agente de Mockito dejado sin corregir | sin cambio en `domain/pom.xml` | Iniciativa (decisión de no intervenir) | Ver entrada 6 |
+
+## 10. Pruebas de extremo a extremo y conjunto de referencia (tarea 2.2.2)
+
+| Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|
+| Módulo nuevo `e2e`, fuera del árbol de módulos de `CLAUDE.md` | `e2e/` | Iniciativa; el Prompt 2.2.2 exige una ubicación neutral respecto al protocolo | *pendiente* |
+| `e2e` activado por el perfil `-Pe2e`, fuera del reactor por defecto | `pom.xml:67-74` | Iniciativa | *pendiente* |
+| Pruebas nombradas `*IT` y ejecutadas por failsafe en la fase `verify`, fuera del alcance de surefire | `e2e/pom.xml:59` | Iniciativa | *pendiente* |
+| Sin Testcontainers: las pruebas asumen el sistema desplegado y fallan con instrucciones para levantarlo | `DeployedSystem.java:65` | Prompt 2.2.2 | *pendiente* |
+| Control de los contenedores mediante `ProcessBuilder` sobre `docker compose` | `DockerCompose.java:61` | Iniciativa; el Prompt 2.2.2 exige detener y congelar contenedores | *pendiente* |
+| Cliente HTTP de la JDK, sin dependencia adicional | `DeployedSystem.java:45-48` | Iniciativa | *pendiente* |
+| Jackson en scope test para deserializar las respuestas | `e2e/pom.xml:45` | Iniciativa | *pendiente* |
+| `e2e` depende de `domain` en scope test, para deserializar al record `ProductSummaryDTO` | `e2e/pom.xml:35` | Iniciativa | *pendiente* |
+| URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC | `DeployedSystem.java:34`, `DockerCompose.java:23` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
+| ⚠ Timeout del cliente de pruebas de 40 s, por encima de los 10 s del orquestador | `DeployedSystem.java:43` | Iniciativa | *pendiente* |
+| ⚠ Cliente de pruebas fijado en HTTP/1.1 | `DeployedSystem.java:46` | Iniciativa | *pendiente* |
+| ⚠ Espera de disponibilidad por sondeo cada 500 ms tras restaurar un servicio | `DeployedSystem.java:97-109` | Iniciativa | *pendiente* |
+| Restauración del despliegue en `@AfterEach`, también cuando la prueba falla a mitad | `DegradedSystemIT.java:35`, `FanOutParallelismIT.java:69` | Iniciativa | *pendiente* |
+| ⚠ `catalog-service` como worker degradado en los casos 3 y 4 | `DegradedSystemIT.java:25` | Iniciativa | *pendiente* |
+| ⚠ Cotas del caso de timeout: entre 8 y 25 s | `DegradedSystemIT.java:67, 70` | Iniciativa | *pendiente* |
+| Paralelismo demostrado congelando los tres workers —una espera frente a tres— en lugar de medir sobre el camino feliz | `FanOutParallelismIT.java:78` | Iniciativa; sustituye al método del Prompt 2.2.2, que no distinguía paralelo de secuencial | *pendiente* |
+| ⚠ Umbrales de la prueba de paralelismo: cota superior 18 s, inferior 8 s | `FanOutParallelismIT.java:56-57` | Iniciativa | *pendiente* |
+| Valor del timeout escrito como constante en la prueba de paralelismo | `FanOutParallelismIT.java:54` | Iniciativa | Ver entrada 26 |
+| Medición del camino feliz conservada en la suite —mediana de 50 repeticiones—, sin aserción de paralelismo y con una cota de humo de 100 ms | `FanOutParallelismIT.java:137` | Iniciativa | Ver entrada 12 |
+| ⚠ Calentamiento de 20 solicitudes antes de medir | `FanOutParallelismIT.java:61` | Iniciativa | *pendiente* |
+| Diez identificadores del conjunto de referencia: de 1 a 19 dígitos, los tres descuentos y la rama de truncamiento | `ReferenceSet.java:42-53` | Prompt 2.2.2 fija diez y el rango de magnitudes; la cobertura de descuentos y del truncamiento es Iniciativa | *pendiente* |
+| `Long.MAX_VALUE` conservado en el conjunto pese a no ser exacto en JavaScript | `ReferenceSet.java:52` | Iniciativa | Ver entrada 24 |
+| Archivo de referencia en `e2e/src/test/resources/reference/` | `ReferenceSet.java:12` | Prompt 2.2.2 exige ubicación neutral; la ruta concreta es Iniciativa | *pendiente* |
+| ⚠ Archivo de referencia sin marca de tiempo, para que regenerarlo sobre un sistema sin cambios no produzca diferencias | `ReferenceResponsesGeneratorIT.java:31` | Iniciativa | *pendiente* |
+| Regeneración desactivada salvo `-De2e.regenerate=true`, y nunca desde la versión gRPC | `ReferenceResponsesGeneratorIT.java:46` | Iniciativa | *pendiente* |
+| Comparación del conjunto de referencia campo por campo, no textual del JSON | `ReferenceResponsesIT.java:57` | Iniciativa | *pendiente* |
+| Tasa de error calculada sobre las solicitudes con expectativa declarada, no sobre todas las emitidas | `RequestLedger.java:27` | Iniciativa | Ver entrada 25 |
+| ⚠ Registro de solicitudes volcado al terminar la JVM, en modo anexado | `RequestLedger.java:33, 67` | Iniciativa | *pendiente* |
+| Reporte de pruebas funcionales generado desde una ejecución real | `docs/reporte-pruebas-funcionales-rest.md` | Prompt 2.2.2 | *pendiente* |
+| Regla de proceso: imágenes sin pruebas y suite completa después, contra el despliegue | `docs/proceso-de-verificacion.md` | Prompt 2.2.2 | *pendiente* |
+
+---
+
+# WP 2.3 — Versión gRPC
+
+## 11. Implementación de la versión gRPC
+
+Sin decisiones registradas todavía.
+
+| Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|
