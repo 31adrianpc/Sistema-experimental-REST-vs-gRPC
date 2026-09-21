@@ -22,20 +22,37 @@ estructural afirmada en D.6.1 deja de depender de una librería externa.
 **Comunicación realizada.** Se informó al asesor en la reunión semanal de la semana del 7
 al 13 de septiembre de 2026. Esta parte de la entrada queda cerrada.
 
-**Verificación pendiente:** confirmar los nombres exactos de los artefactos al añadir la
-dependencia en WP 2.3, y ajustar la redacción si difieren. Es lo único que sigue abierto.
+**Artefactos identificados.** Los starters del soporte oficial son
+`spring-boot-starter-grpc-server` y `spring-boot-starter-grpc-client`, con versión gestionada
+por el BOM de Spring Boot 4.1. Comprobado sobre el BOM en uso: `spring-boot-dependencies`
+4.1.1 declara ambos, en la versión 4.1.1. La redacción de D.6.2 es correcta y no requiere
+ajuste.
+
+**Verificación pendiente:** solo la confirmación empírica al compilar en WP 2.3. Es lo único
+que sigue abierto.
 
 ---
 
-## 2. Declarar la asimetría Tomcat / Netty como limitación
+## 2. Asimetría Tomcat / Netty, mantenida por decisión
 
-**Estado:** pendiente
+**Estado:** decidida, pendiente de documentar
 **Momento:** redacción del capítulo R2 (CA2.1, 14 – 20 sep 2026).
 
 Los *workers* de la versión REST se ejecutan sobre un contenedor de servlets (Tomcat) y
-los de la versión gRPC sobre Netty. Esta diferencia es inherente al protocolo y no puede
-eliminarse manteniendo implementaciones idiomáticas de ambos. Debe declararse
-explícitamente como limitación, no omitirse.
+los de la versión gRPC sobre Netty.
+
+**La diferencia ya no es inherente.** Spring Boot 4.1 permite servir gRPC desde el
+contenedor de servlets, de modo que las dos versiones podrían compartir servidor. La
+afirmación con la que se abrió esta entrada —que la diferencia no podía eliminarse
+manteniendo implementaciones idiomáticas de ambos protocolos— ya no se sostiene.
+
+**Decisión: se mantiene Netty.** gRPC sobre servlet es un camino poco habitual y menos
+optimizado. Ganar simetría de servidor costaría representatividad y sesgaría la
+comparación en contra de gRPC.
+
+**A documentar:** la asimetría se declara como decisión deliberada, no como limitación
+inevitable. **La justificación debe mencionar la alternativa considerada**, servir gRPC
+desde el contenedor de servlets, y el motivo por el que se descartó.
 
 ---
 
@@ -79,8 +96,9 @@ crecer las tres respuestas de forma proporcional.
 
 ## 4. Conversión entre mensajes Protobuf y DTOs del dominio
 
-**Estado:** no resuelto
-**Momento:** WP 2.3 (7 – 13 sep 2026).
+**Estado:** decidida; restricción a aplicar en WP 2.3
+**Momento:** WP 2.3 (7 – 13 sep 2026) para la restricción de implementación; R3 para la
+cuantificación, si se hace.
 
 Protobuf genera sus propias clases de mensaje, por lo que la versión gRPC necesitará una
 conversión entre mensaje y DTO del dominio que la versión REST no tiene, dado que Jackson
@@ -101,6 +119,17 @@ impide tratar la conversión como un detalle de implementación.
 
 **A hacer:** declarar la relación explícitamente en limitaciones, antes de que la observe
 un tercero. Si se decide medir la magnitud del efecto, hacerlo en WP 2.3 y no después.
+
+**Decisión: se acepta la conversión.** Existe porque existe el módulo `domain` compartido,
+que es lo que garantiza la equivalencia de la lógica de negocio entre las dos versiones;
+eliminarla exigiría acoplar el dominio a Protobuf. Es además un costo real de adoptar gRPC
+con un dominio independiente del protocolo.
+
+**Restricción de implementación:** conversión directa campo a campo en cada frontera, sin
+capas intermedias ni librerías de mapeo.
+
+**Cuantificación:** opcional, y pertenece a R3. Sustituye la indicación del bloque
+anterior, que situaba la medición en WP 2.3.
 
 ---
 
@@ -460,8 +489,8 @@ para argumentar su equivalencia con el de la versión gRPC.
 
 ## 16. No equivalencia entre el timeout REST y el deadline gRPC
 
-**Estado:** no resuelto
-**Momento:** WP 2.3, junto con la entrada 4.
+**Estado:** decidida con una condición; verificación y mitigación pendientes
+**Momento:** WP 2.3 para el deadline; R3 o R5 para la mitigación.
 
 `CLAUDE.md` exige timeouts idénticos en ambas versiones. Fijar el mismo número **no cumple
 ese requisito**, porque los mecanismos no son equivalentes.
@@ -476,9 +505,25 @@ leerá. En la versión gRPC ese trabajo podría cancelarse. Las dos versiones co
 recursos de forma distinta por la semántica del mecanismo de plazos, no por el rendimiento
 del protocolo.
 
-Mientras el timeout no se dispare —está en 10 s precisamente para eso— no afecta a las
-corridas válidas. Debe decidirse si se acepta y se documenta, o si se iguala el
-comportamiento renunciando a la propagación del deadline.
+**Decisión: se acepta la no equivalencia, con una condición.**
+
+- **Deadline de 10 s en gRPC**, igual al timeout de lectura de la versión REST.
+- **Sin comprobaciones de cancelación en los workers**, de modo que en ambas versiones el
+  worker completa su trabajo aunque el cliente ya se haya rendido. Ese trabajo es de
+  microsegundos en las dos.
+
+**La asimetría no queda restringida a corridas inválidas**, contra lo que esta entrada
+afirmaba en su redacción anterior. Una corrida con timeouts por debajo del umbral de tasa de
+error es válida. La diferencia residual relevante está en el manejo de conexiones: con
+HTTP/1.1 es probable que el cliente deba cerrar la conexión tras abandonar una solicitud,
+obligando a abrir una nueva para las siguientes, mientras que HTTP/2 solo cancela el flujo.
+
+**Verificación pendiente:** confirmar ese comportamiento en el cliente de la JDK.
+
+**Mitigación, a definir en R3 o R5:** contar los timeouts de cada corrida por separado del
+resto de errores, y tratar como no válida —o reportar aparte— toda corrida que contenga
+alguno. Con un timeout de 10 s frente a latencias de milisegundos, un timeout indica
+saturación patológica, de modo que la exclusión tiene un costo prácticamente nulo.
 
 **Nota adicional:** el timeout de conexión solo se paga al abrir conexiones nuevas, es decir,
 durante la rampa inicial de cada escenario. Es una razón más a favor de la fase de
@@ -733,6 +778,38 @@ obligaría a mirar. Se registra para que, cuando eso ocurra, la causa esté ya d
 
 ---
 
+## 27. Valores por defecto del soporte gRPC a neutralizar en WP 2.3
+
+**Estado:** decidida, a aplicar en WP 2.3
+**Momento:** WP 2.3.
+
+El soporte gRPC de Spring Boot trae activados por defecto componentes sin equivalente en la
+versión REST:
+
+- **Observación del servidor.** Viene activada e instrumenta cada llamada con un
+  interceptor que la versión REST no tiene. Desactivarla, y verificar lo mismo en el
+  cliente.
+- **Servicios de reflexión y de salud.** Se registran por defecto. Desactivarlos, por
+  coherencia con la versión REST.
+- **Spring Web en los workers.** Los workers gRPC no deben incluirlo, para que no arranque
+  un Tomcat sin uso dentro del proceso medido. El orquestador gRPC sí lo necesita, por su
+  interfaz externa.
+
+**Verificado al preparar esta entrada, sobre la versión REST.** La premisa de que REST no
+tiene un interceptor equivalente se sostiene. El filtro de observación de Spring MVC,
+`WebMvcObservationAutoConfiguration`, está en el classpath del orquestador REST pero no se
+activa: exige una clase del módulo `spring-boot-micrometer-observation` y un bean
+`ObservationRegistry`, y ninguno de los dos está presente.
+
+**Consecuencia, a comprobar en WP 2.3.** Que la versión REST carezca de observación depende,
+por tanto, de que ese módulo no esté en su classpath. Si el starter de gRPC lo trae de forma
+transitiva, el mismo filtro se activaría también en la **interfaz externa del orquestador
+gRPC**, que usa el mismo Spring MVC: la instrumentación aparecería en la parte del camino
+que debe ser idéntica en las dos versiones, y desactivar la observación de gRPC no
+bastaría. Comprobar que el orquestador gRPC tampoco registra ese filtro.
+
+---
+
 ## Correcciones documentales
 
 No son decisiones pendientes: son afirmaciones que hoy están escritas y que no se sostienen.
@@ -791,18 +868,19 @@ declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
 ## Resumen por momento del cronograma
 
-Anotación entre paréntesis: **(abierta)** falta decidir o verificar; **(a documentar)** la
-decisión está tomada y solo queda redactarla; **(parcialmente cerrada)** una parte resuelta
-y otra abierta; **(resuelta)** nada pendiente. Se añaden al estado, cuando corresponde,
+Anotación entre paréntesis: **(abierta)** falta decidir o verificar; **(a aplicar)** la
+decisión está tomada y queda implementarla; **(a documentar)** la decisión está tomada y solo
+queda redactarla; **(parcialmente cerrada)** una parte resuelta y otra abierta;
+**(resuelta)** nada pendiente. Se añaden al estado, cuando corresponde,
 **(ampliada)**, que indica que el texto de la entrada creció en una revisión posterior a su
 redacción original, y **(menor)**, para lo que no bloquea ningún paso del cronograma.
 
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 4 (abierta, ampliada), 16 (abierta), C1 (resuelta) |
-| Redacción R2 (14–20 sep) | 2 (abierta) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | **18** (abierta), 23 (abierta), 25 (abierta) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 4 (a aplicar, ampliada), 16 (parcialmente cerrada), 27 (a aplicar), C1 (resuelta) |
+| Redacción R2 (14–20 sep) | 2 (a documentar) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta), 26 (abierta, menor), C2 (resuelta) |
+| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar, ampliada), 21 (abierta), 24 (abierta) |
