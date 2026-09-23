@@ -284,7 +284,10 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 
 ## 9. Estado
 
-Versión REST en desarrollo (tarea 2.1 del cronograma). La versión gRPC se implementa
-después, una vez verificada funcionalmente la versión REST. Los directorios `grpc/`
-y `deploy/docker-compose.grpc.yml` se crean vacíos o no se crean todavía, según indique
-la tarea en curso.
+Versión REST implementada y verificada funcionalmente: WP 2.1 y WP 2.2 cerrados. La
+verificación consta en `docs/reporte-pruebas-funcionales-rest.md`, que consigna la
+revisión `63bef62`.
+
+Versión gRPC en implementación: WP 2.3 en curso. El árbol `grpc/` se crea en la
+tarea 2.3.2. El desglose de tareas, su estado y los criterios de cierre están en
+`docs/plan-r2.md`.

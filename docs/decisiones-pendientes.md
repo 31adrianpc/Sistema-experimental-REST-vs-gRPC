@@ -842,6 +842,38 @@ por solicitud.
 
 ---
 
+## 28. Módulos de cada versión en un perfil de Maven propio
+
+**Estado:** decidida, a aplicar en la tarea 2.3.2
+**Momento:** tarea 2.3.2.
+
+**Decisión.** Los módulos de cada versión pasan a un perfil de Maven propio. El `<modules>`
+por defecto del POM raíz queda solo con `domain`; los cuatro módulos REST se listan en un
+perfil `rest` y los de gRPC en un perfil `grpc`. Cada `Dockerfile` activa el perfil de su
+versión.
+
+**Motivo.** Los `Dockerfile` copian al contenedor de construcción solo `pom.xml`, `domain` y
+el árbol de su propia versión, y Maven lee el índice de módulos completo antes de aplicar
+`-pl`. Un módulo listado cuyo directorio no se copió aborta la construcción de la imagen. Es
+el mismo problema que llevó al módulo `e2e` a un perfil (D-121 y D-122 en
+`decisiones-tomadas.md`).
+
+**Alternativas descartadas:**
+
+1. **Que los ocho `Dockerfile` copien los dos árboles.** Acopla las construcciones de ambas
+   versiones y mete el código fuente del otro protocolo en el contenedor de construcción,
+   contra el principio de separación de la sección 4 de `CLAUDE.md`.
+2. **Dejar REST en el índice por defecto y poner solo gRPC en un perfil.** No toca REST, pero
+   rompe la simetría entre los ocho `Dockerfile` que exige el encabezado de los propios
+   `Dockerfile`: los REST construirían sin activar ningún perfil y los gRPC activando uno.
+
+**Consecuencia registrada.** Aplicarla modifica los cuatro `Dockerfile` REST, de modo que hay
+que reconstruir las imágenes REST y volver a pasar la suite completa según
+`docs/proceso-de-verificacion.md`. Ese pase forma parte del cierre de la tarea 2.3.2 y sirve
+además como evidencia de que WP 2.3 no alteró la versión verificada.
+
+---
+
 ## Correcciones documentales
 
 No son decisiones pendientes: son afirmaciones que hoy están escritas y que no se sostienen.
@@ -910,7 +942,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a aplicar, ampliada), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), C1 (resuelta) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a aplicar, ampliada), 11 (abierta: tipo Protobuf de `productId`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (a aplicar), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
 | Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |
