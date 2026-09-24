@@ -19,19 +19,17 @@ versión solo se modifique la capa de comunicación y no la lógica de negocio.
 | WP 2.3 | Implementar versión gRPC | 9 | 7 – 13 sep 2026 | En curso |
 | WP 2.4 | Verificar funcionalidad gRPC | 5.5 | 14 – 20 sep 2026 | Pendiente |
 
-Los desgloses de WP 2.2, WP 2.3 y WP 2.4 y la actividad V2.1 reproducen literalmente los
-identificadores y los nombres de tarea del Anexo A del documento de tesis, que es la fuente
-autorizada. No llevan columna de horas: el reparto por tarea no consta en ninguna fuente del
-repositorio, que solo registra el total de cada paquete.
+Los desgloses y la actividad V2.1 reproducen literalmente los identificadores y los nombres
+de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 
 ## Desglose de WP 2.1 (cerrado)
 
-| ID | Tarea | Horas | Estado |
-|---|---|---|---|
-| 2.1.1 | Configurar el proyecto Maven multimódulo y la estructura de módulos | 2 | Cerrada |
-| 2.1.2 | Implementar la lógica scatter-gather en el orquestador REST | 7 | Cerrada |
-| 2.1.3 | Implementar los tres servicios worker REST | 3 | Cerrada |
-| 2.1.4 | Configurar Docker Compose para la versión REST | 2 | Cerrada |
+| ID | Tarea | Estado |
+|---|---|---|
+| 2.1.1 | Configurar proyecto Spring Boot y estructura de módulos | Cerrada |
+| 2.1.2 | Implementar lógica scatter-gather en el orquestador (REST) | Cerrada |
+| 2.1.3 | Implementar servicios worker REST | Cerrada |
+| 2.1.4 | Configurar Docker Compose para versión REST | Cerrada |
 
 ## Desglose de WP 2.2 (cerrado)
 

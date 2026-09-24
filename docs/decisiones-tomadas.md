@@ -298,7 +298,7 @@ Rutas abreviadas: las pruebas de `domain` están en
 en el código. Una decisión tomada pero todavía sin implementar no entra aquí: permanece en
 `decisiones-pendientes.md` hasta que exista el código que la materializa.
 
-Es el caso de las entradas 2, 4, 16 y 27 de ese registro, decididas antes de empezar este
+Es el caso de las entradas 2, 4, 16, 27 y 28 de ese registro, decididas antes de empezar este
 paquete y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
 implemente, con su ubicación en el código y, en la columna «Justificación», la remisión a su
 entrada.

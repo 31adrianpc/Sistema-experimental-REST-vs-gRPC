@@ -16,6 +16,15 @@ de la suite; los números no están redactados de memoria.
 | Comando de la suite | `mvn -B -Pe2e verify` |
 | Resultado global | **BUILD SUCCESS** |
 
+**Nota sobre la revisión citada.** La suite se ejecutó sobre cambios que aún no estaban
+commiteados: el módulo `e2e` y el perfil `-Pe2e` entraron en `3e43146`, posterior a
+`63bef62`. `domain/`, `rest/` y `deploy/` son idénticos entre ambas revisiones, de modo que el
+sistema verificado es el vigente; el POM raíz solo difiere en el perfil `e2e`, que la
+construcción de las imágenes no activa. La situación se regulariza al cerrar la tarea
+2.3.2: la entrada 28 de `decisiones-pendientes.md` obliga a reconstruir las imágenes REST y
+a volver a pasar la suite, y el reporte de ese pase citará una revisión que lo contenga
+todo.
+
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
 

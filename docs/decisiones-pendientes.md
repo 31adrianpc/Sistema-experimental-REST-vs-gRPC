@@ -272,8 +272,10 @@ calentamiento cuyas observaciones se excluyan del análisis, idéntica en ambas 
 
 ## 11. Composición de los datos experimentales
 
-**Estado:** fijada de forma incidental, pendiente de justificación
-**Momento:** tarea 5.2.2, junto con la definición de los tamaños de payload.
+**Estado:** fijada de forma incidental, pendiente de justificación; abierta en cuanto al tipo
+Protobuf de `productId`
+**Momento:** WP 2.3 para fijar el tipo Protobuf de `productId`; tarea 5.2.2 para la
+justificación, junto con la definición de los tamaños de payload.
 
 Durante la tarea 2.1.3 quedaron fijados los valores que determinan el tamaño y la forma de
 las respuestas: longitud de texto en 32 caracteres, códigos de ancho constante para
@@ -871,6 +873,11 @@ el mismo problema que llevó al módulo `e2e` a un perfil (D-121 y D-122 en
 que reconstruir las imágenes REST y volver a pasar la suite completa según
 `docs/proceso-de-verificacion.md`. Ese pase forma parte del cierre de la tarea 2.3.2 y sirve
 además como evidencia de que WP 2.3 no alteró la versión verificada.
+
+**Textos que quedan desactualizados.** Aplicarla deja obsoletos los textos que describen el
+reactor actual, y hay que actualizarlos en la misma tarea 2.3.2: la sección sobre el perfil
+`e2e` de `docs/proceso-de-verificacion.md` y los comentarios del POM raíz, tanto el que
+precede a `<modules>` como el que precede al perfil `e2e`.
 
 ---
 

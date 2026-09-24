@@ -259,6 +259,27 @@ estar declarados explícitamente en configuración, nunca por defecto implícito
 - Sin dependencias adicionales que no hayan sido acordadas. Si una tarea parece requerir
   una librería nueva, preguntar primero.
 
+### Disciplina de commits
+
+1. El commit es el último paso de una tarea y se hace después de que el autor apruebe el
+   reporte de cierre. Las correcciones que salgan de esa revisión entran en ese mismo
+   commit. Si aparece algo después de commitear, va en un commit nuevo con el mismo
+   identificador de tarea.
+2. Un commit por tarea como mínimo. Dentro de una tarea larga puede haber varios, pero
+   ningún commit cruza la frontera entre dos tareas.
+3. Al empezar una tarea, comprobar que el árbol de trabajo está limpio. Si hay cambios sin
+   commitear, detenerse y reportarlo en lugar de construir encima.
+4. Antes de commitear, listar los archivos tocados y qué cambió en cada uno.
+5. Ninguna afirmación de verificación puede citar una revisión que no contenga aquello con
+   lo que se verificó. Las pruebas y el código que prueban se commitean antes de ejecutar
+   la suite, y el reporte cita la revisión resultante.
+6. Forma del mensaje: asunto de una línea en español, en imperativo, de 72 caracteres o
+   menos, con el identificador de tarea al inicio cuando el commit cierre una tarea. Cuerpo
+   solo si hay que explicar un porqué que no se deduce del diff, y breve; no enumerar los
+   archivos tocados. Sin líneas de atribución, coautoría, firma o enlace de sesión de
+   ninguna herramienta: el uso de asistentes de IA se declara en el documento de tesis, no
+   en el historial del repositorio.
+
 ---
 
 ## 8. Cómo trabajar en este repositorio
