@@ -49,13 +49,20 @@ despliegue. **Este es el paso que decide si la construcción es apta.**
 
 ## Por qué el módulo `e2e` va en un perfil
 
-`e2e` no forma parte del reactor por defecto; se activa con `-Pe2e`. Dos motivos:
+El reactor por defecto contiene solo `domain`. Los módulos de cada versión se activan con su
+perfil, `-Prest` o `-Pgrpc`, y cada `Dockerfile` activa el de su versión (entrada 28 de
+`decisiones-pendientes.md`). `e2e` tampoco forma parte del reactor por defecto; se activa con
+`-Pe2e`. Dos motivos:
 
-- Los `Dockerfile` copian al contexto de construcción solo `pom.xml`, `domain` y `rest`. Un
-  módulo más en la lista por defecto haría fallar la construcción de las imágenes.
-- Es la forma estructural de esta misma regla. Un `mvn clean install` corriente compila y
-  prueba el sistema sin tocar Docker; la verificación contra el despliegue es un paso
-  aparte, que se pide de forma explícita.
+- Los `Dockerfile` copian al contenedor de construcción solo `pom.xml`, `domain` y el árbol
+  de su versión. Un módulo más en la lista por defecto haría fallar la construcción de las
+  imágenes.
+- Es la forma estructural de esta misma regla. Un `mvn clean install` con el perfil de una
+  versión compila y prueba esa versión sin tocar Docker; la verificación contra el
+  despliegue es un paso aparte, que se pide de forma explícita.
+
+`e2e` solo depende de `domain`, de modo que `-Pe2e` no necesita activar el perfil de ninguna
+versión: la suite es la misma para las dos.
 
 Las pruebas de `e2e` se llaman `*IT` y las ejecuta failsafe en la fase `verify`. Surefire no
 las recoge, de modo que un `mvn test` nunca intenta golpear un sistema que puede no estar

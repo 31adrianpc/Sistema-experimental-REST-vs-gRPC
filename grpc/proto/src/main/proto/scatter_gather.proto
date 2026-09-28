@@ -1,0 +1,67 @@
+// Contrato de la comunicación interna de la versión gRPC: orquestador → workers.
+//
+// Es la contraparte de las rutas /api/<servicio>/info de la versión REST. La interfaz
+// externa del orquestador es HTTP/REST en las dos versiones, de modo que el resumen
+// del producto (ProductSummaryDTO) no tiene mensaje aquí.
+//
+// Nombres. Los mensajes omiten el sufijo DTO para no colisionar en nombre simple con
+// los records del dominio en el código de conversión, que usa los dos tipos a la vez.
+// Los nombres de campo, en cambio, son exactamente los de la Tabla D.2, en su orden y
+// numerados 1..n. En Protobuf los nombres de campo no viajan por la red, solo los
+// números de campo, así que se eligen iguales a los de la tabla por trazabilidad con
+// la sección 5 de CLAUDE.md y no tienen efecto sobre la medición. Los nombres de
+// servicio y de método sí viajan: forman la ruta de cada llamada.
+//
+// Tipos. Long → int64, Integer → int32, Double → double, String → string.
+//
+// Presencia. Ningún campo lleva «optional»: presencia implícita, el comportamiento
+// normal de proto3. Un campo que vale su valor cero no se transmite, y el receptor no
+// puede distinguir «ausente» de «cero». Las consecuencias están registradas en
+// docs/decisiones-tomadas.md y en la entrada 11 de docs/decisiones-pendientes.md.
+
+syntax = "proto3";
+
+package scattergather;
+
+option java_multiple_files = true;
+option java_package = "pe.edu.pucp.scattergather.grpc.proto";
+
+// Solicitud: la misma para los tres workers, como fija el Anexo D.
+message ProductRequest {
+  int64 productId = 1;
+}
+
+message CatalogInfo {
+  int64 productId = 1;
+  string name = 2;
+  string description = 3;
+  string category = 4;
+}
+
+message InventoryInfo {
+  int64 productId = 1;
+  int32 availableQuantity = 2;
+  string warehouse = 3;
+}
+
+message PricingInfo {
+  int64 productId = 1;
+  double basePrice = 2;
+  double discount = 3;
+  double finalPrice = 4;
+}
+
+// Un servicio por worker, con una sola operación. El nombre del método repite el de la
+// operación que expone el controlador REST del worker correspondiente.
+
+service CatalogService {
+  rpc Info(ProductRequest) returns (CatalogInfo);
+}
+
+service InventoryService {
+  rpc Info(ProductRequest) returns (InventoryInfo);
+}
+
+service PricingService {
+  rpc Info(ProductRequest) returns (PricingInfo);
+}

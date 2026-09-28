@@ -18,7 +18,7 @@ cada edición. El criterio completo está en `decisiones-tomadas.md`.
 
 | Archivo | Qué contiene |
 |---|---|
-| `pom.xml` | POM padre. Hereda de `spring-boot-starter-parent` 4.1.1, fija `java.version` 21, declara los cinco módulos y gestiona la versión del artefacto `domain`. |
+| `pom.xml` | POM padre. Hereda de `spring-boot-starter-parent` 4.1.1, fija `java.version` 21, declara los cinco módulos y gestiona la versión del artefacto `domain`. Desde la tarea 2.3.2, `domain` está en el reactor por defecto y los cuatro módulos REST en el perfil `rest`. |
 | `.gitignore` | Exclusiones de Maven, Java, IntelliJ, Eclipse, VS Code, NetBeans y sistema operativo. |
 | `.dockerignore` | Excluye del contexto de construcción `target/`, `**/target/`, `.git/`, `docs/`, `*.md`, `deploy/` y ficheros de IDE. |
 

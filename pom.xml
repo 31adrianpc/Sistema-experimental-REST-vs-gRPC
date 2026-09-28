@@ -11,7 +11,7 @@
         dependencias y de plugins sea única para todo el proyecto. Es un requisito
         metodológico y no solo una comodidad: al quedar fijadas aquí las versiones de los
         plugins y de las librerías compartidas, ningún módulo puede resolver una versión
-        distinta de la de los demás, y los seis se construyen bajo la misma configuración
+        distinta de la de los demás, y todos se construyen bajo la misma configuración
         de compilación. Así el protocolo de comunicación interna sigue siendo la única
         variable diferenciadora entre las dos versiones del sistema.
     -->
@@ -40,31 +40,61 @@
     </properties>
 
     <!--
-        Los módulos se declaran por ruta directa, sin POM agregador intermedio en
-        rest/, para que el árbol del repositorio coincida con el documentado en
-        CLAUDE.md. Cuando se implemente la versión gRPC se agregarán aquí sus módulos.
+        El reactor por defecto contiene solo domain. Los módulos de cada versión se
+        declaran en un perfil propio, rest o grpc, y cada Dockerfile activa el de su
+        versión (entrada 28 de docs/decisiones-pendientes.md). El motivo: los Dockerfile
+        copian al contenedor de construcción solo pom.xml, domain y el árbol de su propia
+        versión, y Maven lee la lista completa de módulos activos antes de aplicar -pl, de
+        modo que un módulo listado cuyo directorio no se copió aborta la construcción de
+        la imagen con «child module does not exist».
+
+        Los módulos se declaran por ruta directa, sin POM agregador intermedio en rest/
+        ni en grpc/, para que el árbol del repositorio coincida con el documentado en
+        CLAUDE.md.
     -->
     <modules>
         <module>domain</module>
-        <module>rest/orchestrator-rest</module>
-        <module>rest/catalog-rest</module>
-        <module>rest/inventory-rest</module>
-        <module>rest/pricing-rest</module>
     </modules>
 
-    <!--
-        El módulo e2e no forma parte del reactor por defecto. Se activa con -Pe2e.
-
-        Dos razones. Primera: los Dockerfiles copian al contexto de construcción solo
-        pom.xml, domain y rest, de modo que un módulo más en la lista por defecto haría
-        fallar la construcción de las imágenes con «child module does not exist».
-        Segunda, y más importante: e2e contiene pruebas que golpean el sistema ya
-        desplegado, no código del sistema. Separarlas del reactor por defecto es la forma
-        estructural de la regla de proceso documentada en docs/proceso-de-verificacion.md:
-        las imágenes se construyen sin pruebas, y la suite se ejecuta después contra los
-        contenedores en marcha.
-    -->
     <profiles>
+        <!-- Versión REST. La activan los cuatro Dockerfile de rest/. -->
+        <profile>
+            <id>rest</id>
+            <modules>
+                <module>rest/orchestrator-rest</module>
+                <module>rest/catalog-rest</module>
+                <module>rest/inventory-rest</module>
+                <module>rest/pricing-rest</module>
+            </modules>
+        </profile>
+
+        <!--
+            Versión gRPC. Por ahora solo el contrato; los módulos de los workers y del
+            orquestador se agregan en sus propias tareas.
+        -->
+        <profile>
+            <id>grpc</id>
+            <modules>
+                <module>grpc/proto</module>
+            </modules>
+        </profile>
+
+        <!--
+            El módulo e2e tampoco forma parte del reactor por defecto. Se activa con -Pe2e.
+
+            Dos razones. Primera: los Dockerfile copian al contenedor de construcción solo
+            pom.xml, domain y el árbol de su versión, de modo que un módulo más en la lista
+            por defecto haría fallar la construcción de las imágenes, por el mismo motivo
+            que llevó a los módulos de cada versión a su perfil. Segunda, y más importante:
+            e2e contiene pruebas que golpean el sistema ya desplegado, no código del
+            sistema. Separarlas del reactor por defecto es la forma estructural de la regla
+            de proceso documentada en docs/proceso-de-verificacion.md: las imágenes se
+            construyen sin pruebas, y la suite se ejecuta después contra los contenedores
+            en marcha.
+
+            e2e solo depende de domain, de modo que -Pe2e no necesita activar el perfil de
+            ninguna versión: la suite es la misma para las dos.
+        -->
         <profile>
             <id>e2e</id>
             <modules>

@@ -23,7 +23,7 @@ COPY rest ./rest
 # repositorio local de Maven no admite escritura concurrente de forma segura. Afecta
 # solo a la construcción: no cambia la imagen resultante ni la ejecución.
 RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
-    mvn -B -pl rest/pricing-rest -am clean package -DskipTests
+    mvn -B -Prest -pl rest/pricing-rest -am clean package -DskipTests
 
 # ---------- Etapa de ejecución ----------
 # Etiqueta fijada a una versión exacta, no a 21-jre, que es flotante: el Anexo D apoya en

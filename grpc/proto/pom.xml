@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>proto-grpc</artifactId>
+    <packaging>jar</packaging>
+
+    <name>proto-grpc</name>
+    <description>
+        Contrato de la comunicación interna de la versión gRPC: definición .proto, código
+        generado a partir de ella y conversión entre los mensajes Protobuf y los DTOs del
+        dominio. Una sola copia compilada, compartida por el orquestador y los tres workers.
+    </description>
+
+    <!--
+        Solo lo necesario para compilar el código generado y la conversión. Ninguna
+        dependencia de Spring: los starters de gRPC de Spring Boot los declaran los módulos
+        de servicio, no el contrato. Las versiones las gestiona el BOM del padre.
+    -->
+    <dependencies>
+        <!-- La conversión traduce entre los mensajes y los records del dominio. -->
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <!-- Clases de los mensajes. -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+        <!-- Serialización de los mensajes en las llamadas: los stubs usan ProtoUtils. -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-protobuf</artifactId>
+        </dependency>
+        <!-- Stubs de cliente y clases base de servicio. -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                Sin versión ni configuración, deliberadamente: spring-boot-starter-parent
+                aporta la versión del plugin, la de protoc, el plugin binario que genera los
+                stubs de gRPC y la ejecución del goal de generación. Así el código generado
+                queda atado a las mismas versiones de Protobuf y gRPC que el resto del
+                proyecto.
+            -->
+            <plugin>
+                <groupId>io.github.ascopes</groupId>
+                <artifactId>protobuf-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

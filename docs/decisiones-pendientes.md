@@ -100,7 +100,8 @@ crecer las tres respuestas de forma proporcional.
 
 ## 4. Conversión entre mensajes Protobuf y DTOs del dominio
 
-**Estado:** decidida; restricción a aplicar en WP 2.3
+**Estado:** decidida; restricción aplicada en la tarea 2.3.2 (D-160); declaración en
+limitaciones pendiente
 **Momento:** WP 2.3 (7 – 13 sep 2026) para la restricción de implementación; R3 para la
 cuantificación, si se hace.
 
@@ -272,10 +273,9 @@ calentamiento cuyas observaciones se excluyan del análisis, idéntica en ambas 
 
 ## 11. Composición de los datos experimentales
 
-**Estado:** fijada de forma incidental, pendiente de justificación; abierta en cuanto al tipo
-Protobuf de `productId`
-**Momento:** WP 2.3 para fijar el tipo Protobuf de `productId`; tarea 5.2.2 para la
-justificación, junto con la definición de los tamaños de payload.
+**Estado:** fijada de forma incidental, pendiente de justificación; el tipo Protobuf de
+`productId` quedó fijado en la tarea 2.3.2
+**Momento:** tarea 5.2.2, junto con la definición de los tamaños de payload.
 
 Durante la tarea 2.1.3 quedaron fijados los valores que determinan el tamaño y la forma de
 las respuestas: longitud de texto en 32 caracteres, códigos de ancho constante para
@@ -387,9 +387,30 @@ otra— anularía parte de la diferencia que el experimento pretende medir: la e
 codificación es precisamente una de las cosas que distinguen a los dos formatos. Un nivel de
 tamaño fija qué datos se transportan; cuánto ocupan en cada versión es lo que se observa.
 
-*Supuesto de la tabla:* que `productId` se declare como `int64` en el `.proto`, la
-correspondencia habitual de `Long`. Declarado como `fixed64` ocuparía ocho bytes constantes y
-la segunda curva sería plana. El tipo se fija en WP 2.3.
+*Tipo en el `.proto`:* `productId` se declara como `int64`, la correspondencia habitual de
+`Long` (D-157 en `decisiones-tomadas.md`). Declarado como `fixed64` ocuparía ocho bytes
+constantes y la segunda curva sería plana. El punto quedó cerrado en la tarea 2.3.2: la tabla
+describe el sistema tal como está.
+
+**Elisión de los valores cero: otra fuente de variación del tamaño, solo en gRPC.** Con
+presencia implícita (D-158), Protobuf no transmite un campo que vale su valor cero. En este
+sistema eso afecta a `discount` cuando vale 0,00: el campo desaparece del mensaje, y con él su
+etiqueta de un byte y sus ocho bytes de valor. Medido sobre el código generado, el mensaje
+serializado de pricing, sin el encuadre de gRPC ni de HTTP/2, ocupa 29 bytes con `productId` 1
+y descuento 0,25, y 20 bytes con `productId` 42 y descuento 0,00. La diferencia, 9 bytes, es
+exactamente ese campo. Cuatro de los diez identificadores del conjunto de referencia tienen
+descuento 0,00.
+
+La versión REST no tiene equivalente: Jackson escribe `"discount":0.0` como cualquier otro
+valor, y la variación de ese campo en JSON es solo la de la longitud del número, ya recogida en
+la tabla de tamaños medidos. Con los generadores actuales ningún otro campo alcanza su valor
+cero: cantidades y precios nunca son cero y los textos nunca están vacíos. La excepción sería
+`productId` si se solicitara el identificador 0, que no está en el conjunto de referencia: la
+solicitud quedaría vacía, cero bytes.
+
+**Consecuencia para la tarea 5.2.2:** el margen con que se reporte el tamaño de cada nivel en
+la versión gRPC debe incluir esta elisión, que depende del descuento que corresponda a cada
+identificador.
 
 ---
 
@@ -846,7 +867,8 @@ por solicitud.
 
 ## 28. Módulos de cada versión en un perfil de Maven propio
 
-**Estado:** decidida, a aplicar en la tarea 2.3.2
+**Estado:** aplicada en la tarea 2.3.2 (D-151 y D-152); pendiente el pase de la suite sobre
+las imágenes REST reconstruidas, que se hace sobre la revisión que contiene el cambio
 **Momento:** tarea 2.3.2.
 
 **Decisión.** Los módulos de cada versión pasan a un perfil de Maven propio. El `<modules>`
@@ -878,6 +900,28 @@ además como evidencia de que WP 2.3 no alteró la versión verificada.
 reactor actual, y hay que actualizarlos en la misma tarea 2.3.2: la sección sobre el perfil
 `e2e` de `docs/proceso-de-verificacion.md` y los comentarios del POM raíz, tanto el que
 precede a `<modules>` como el que precede al perfil `e2e`.
+
+---
+
+## 29. Versión de Maven para construir la versión gRPC fuera de Docker
+
+**Estado:** no decidido
+**Momento:** WP 2.3, antes de las tareas 2.3.3 y 2.3.4, que añaden los módulos gRPC que
+habrá que compilar.
+
+`protobuf-maven-plugin` 5.1.8, la versión que fija el padre (D-159), exige Maven 3.9.6 o
+posterior. El host de desarrollo tiene Maven 3.8.7, de modo que `mvn -Pgrpc` falla en él
+antes de generar código. Las imágenes no están afectadas: construyen con
+`maven:3.9.16-eclipse-temurin-21` (D-092). La compilación de la tarea 2.3.2 se verificó en esa
+misma imagen, ejecutada sobre el directorio del repositorio.
+
+La versión REST, `domain` y la suite de `e2e` siguen construyendo con Maven 3.8.7, porque
+ninguno activa el perfil `grpc`.
+
+**A decidir:** cómo se construye la versión gRPC fuera de Docker. Opciones: actualizar Maven
+en el host; añadir Maven Wrapper fijado a 3.9.16, la misma versión que las imágenes; o
+declarar que la versión gRPC solo se construye en contenedor. La elección afecta a la
+reproducibilidad que verifica la actividad V2.1.
 
 ---
 
@@ -949,7 +993,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a aplicar, ampliada), 11 (abierta: tipo Protobuf de `productId`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (a aplicar), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (parcialmente cerrada), 29 (abierta), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
 | Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |

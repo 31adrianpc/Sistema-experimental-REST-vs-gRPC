@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-150`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-168`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -54,6 +54,7 @@ con buscar el nombre en el archivo.
 | POM | El `artifactId` de la dependencia o del plugin; si no es ninguna de las dos cosas, el elemento o la propiedad | `junit-jupiter`, `<modules>`, `java.version` |
 | Dockerfile | La instrucción y su etapa | `FROM` de la etapa de ejecución |
 | `.dockerignore` | El patrón | `**/target/` |
+| `.proto` | El mensaje, el servicio o la opción; un campo se escribe `Mensaje.campo` y un método, `Servicio.Método` | `PricingInfo.discount`, `CatalogService.Info`, `option java_package` |
 
 ---
 
@@ -63,7 +64,7 @@ con buscar el nombre en el archivo.
 
 | ID | Decisión | Dónde | Origen | Justificación |
 |---|---|---|---|---|
-| D-001 | Proyecto Maven multimódulo con cinco módulos | `pom.xml`, `<modules>` | Prompt 2.1.1 + CLAUDE.md §4 | *pendiente* |
+| D-001 | Proyecto Maven multimódulo con cinco módulos | `pom.xml`: `<modules>` para `domain` y perfil `rest` para los cuatro módulos REST, desde la tarea 2.3.2 (D-151) | Prompt 2.1.1 + CLAUDE.md §4 | *pendiente* |
 | D-002 | Group id `pe.edu.pucp.scattergather` | `pom.xml`, `<groupId>` | CLAUDE.md §4 | *pendiente* |
 | D-003 | Spring Boot **4.1.1** (última 4.1.x estable) | `pom.xml`, `<parent>` `spring-boot-starter-parent`, `<version>` | Prompt 2.1.1 fija 4.1.x; la versión exacta es Iniciativa | *pendiente* |
 | D-004 | Java 21 | `pom.xml`, propiedad `java.version` | CLAUDE.md §6 | *pendiente* |
@@ -71,7 +72,7 @@ con buscar el nombre en el archivo.
 | D-006 | ⚠ `<relativePath/>` vacío en el padre, para resolver desde el repositorio y no desde el disco | `pom.xml`, `<parent>`, `<relativePath/>` | Iniciativa | *pendiente* |
 | D-007 | ⚠ Versión del proyecto `1.0.0-SNAPSHOT` | `pom.xml`, `<version>` del proyecto | Iniciativa | *pendiente* |
 | D-008 | `dependencyManagement` para el artefacto `domain`, versión única | `pom.xml`, `<dependencyManagement>`, dependencia `domain` | Iniciativa | *pendiente* |
-| D-009 | Sin POM agregador intermedio en `rest/`; los módulos se listan por ruta | `pom.xml`, `<modules>` | Iniciativa | *pendiente* |
+| D-009 | Sin POM agregador intermedio en `rest/`; los módulos se listan por ruta | `pom.xml`, perfil `rest`, desde la tarea 2.3.2 (D-151) | Iniciativa | *pendiente* |
 | D-010 | `domain` sin ninguna dependencia declarada | `domain/pom.xml`: ninguna dependencia de compilación; las de prueba se añadieron en WP 2.2 (D-105, D-106) | CLAUDE.md §4 | *pendiente* |
 | D-011 | `package-info.java` en cada paquete, en lugar de `.gitkeep` | los seis paquetes de `domain` | Iniciativa | *pendiente* |
 | D-012 | Paquetes de los módulos REST: `pe.edu.pucp.scattergather.rest.<servicio>` | los cuatro módulos | Iniciativa | *pendiente* |
@@ -298,14 +299,52 @@ Rutas abreviadas: las pruebas de `domain` están en
 en el código. Una decisión tomada pero todavía sin implementar no entra aquí: permanece en
 `decisiones-pendientes.md` hasta que exista el código que la materializa.
 
-Es el caso de las entradas 2, 4, 16, 27 y 28 de ese registro, decididas antes de empezar este
-paquete y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
+Es el caso de las entradas 2, 4, 16, 27 y 28 de ese registro, decididas antes de empezar su
+implementación y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
 implemente, con su ubicación en el código y, en la columna «Justificación», la remisión a su
-entrada.
+entrada. Las entradas 4 y 28 entraron con la tarea 2.3.2.
 
-## 11. Implementación de la versión gRPC
+## 11. Reactor, contrato y generación de código (tarea 2.3.2)
 
-Sin decisiones implementadas todavía.
+Rutas abreviadas: el contrato está en `grpc/proto/src/main/proto/scatter_gather.proto`, y la
+conversión en `grpc/proto/src/main/java/pe/edu/pucp/scattergather/grpc/proto/conversion/`.
 
 | ID | Decisión | Dónde | Origen | Justificación |
 |---|---|---|---|---|
+| D-151 | Módulos de cada versión en un perfil propio: el `<modules>` por defecto queda solo con `domain`, los cuatro módulos REST pasan al perfil `rest` y los de gRPC al perfil `grpc`; el perfil `e2e` no cambia | `pom.xml`, `<modules>` y perfiles `rest` y `grpc` | Prompt 2.3.2 | Ver entrada 28 |
+| D-152 | Cada `Dockerfile` activa el perfil de su versión | `rest/*/Dockerfile`, `RUN` de la etapa `build`, `-Prest` | Prompt 2.3.2 | Ver entrada 28 |
+| D-153 | Módulo del contrato en `grpc/proto`, con `artifactId` `proto-grpc`: sigue la forma `<rol>-<protocolo>` de los módulos REST, aunque no coincide con el nombre del directorio | `grpc/proto/pom.xml`, `<artifactId>` | Prompt 2.3.2 fija el directorio y pide seguir la convención REST; leerla como `<rol>-<protocolo>` es Iniciativa | *pendiente* |
+| D-154 | Dependencias del módulo: `domain`, `protobuf-java`, `grpc-protobuf` y `grpc-stub`, sin versión. `protobuf-java` llega también de forma transitiva por `grpc-protobuf`, pero se declara porque las clases de los mensajes la usan directamente. Sin `jakarta.annotation-api`: con la opción `@generated=omit` que fija el padre, el código generado no la necesita | `grpc/proto/pom.xml`, dependencias `domain`, `protobuf-java`, `grpc-protobuf`, `grpc-stub` | Prompt 2.3.2 fija la lista; declarar `protobuf-java` pese a ser transitiva es Iniciativa | *pendiente* |
+| D-155 | Contrato en un único archivo proto3: un mensaje por cada DTO que viaja entre orquestador y workers, uno solo de solicitud compartido por los tres servicios, y ninguno para `ProductSummaryDTO`, porque la interfaz externa es REST en las dos versiones | `scatter_gather.proto` | Prompt 2.3.2 + Anexo D | *pendiente* |
+| D-156 | Mensajes sin el sufijo `DTO`, para no colisionar en nombre simple con los records del dominio en la conversión; campos con los nombres de la Tabla D.2, en su orden y numerados 1..n. Los nombres de campo no viajan por la red: solo los números | `scatter_gather.proto`, mensajes `ProductRequest`, `CatalogInfo`, `InventoryInfo`, `PricingInfo` | Prompt 2.3.2 + CLAUDE.md §5 | *pendiente* |
+| D-157 | Correspondencia de tipos: `Long` → `int64`, `Integer` → `int32`, `Double` → `double`, `String` → `string` | `scatter_gather.proto`, tipo de cada campo | Prompt 2.3.2 | Ver entrada 11 |
+| D-158 | Presencia implícita: ningún campo lleva `optional`, el comportamiento normal de proto3 | `scatter_gather.proto`, todos los campos | Prompt 2.3.2 | Ver entrada 11 y el bloque «Consecuencias de D-158» bajo esta tabla |
+| D-159 | Generación con `io.github.ascopes:protobuf-maven-plugin`, sin versión ni configuración. El padre aporta la versión del plugin (5.1.8), la de protoc (4.35.1, `${protobuf-java.version}`), el generador de stubs `protoc-gen-grpc-java` (1.83.1, `${grpc-java.version}`), la opción `@generated=omit` y la ejecución del goal `generate`. Los stubs aparecen sin configuración adicional | `grpc/proto/pom.xml`, plugin `protobuf-maven-plugin` | Prompt 2.3.2 | *pendiente* |
+| D-160 | Conversión DTO ↔ Protobuf en `grpc/proto`, junto al código generado: una sola copia compilada para el orquestador y los tres workers. Copia directa campo a campo, sin librerías de mapeo ni capas intermedias | `ProtobufConverter` | Prompt 2.3.2 | Ver entrada 4 |
+| D-161 | Conversión en una sola clase de utilidad con métodos estáticos sobrecargados, dos por tipo: `toMessage` hacia Protobuf y `toDto` hacia el dominio. Subpaquete `conversion`, separado del paquete del código generado | `ProtobufConverter#toMessage`, `ProtobufConverter#toDto` | Iniciativa | *pendiente* |
+| D-162 | Sin tratamiento de nulos en la conversión: un campo nulo hacia Protobuf lanza `NullPointerException`, porque los setters generados no admiten nulos | `ProtobufConverter#toMessage` | Iniciativa | Ver «Consecuencias de D-158» |
+| D-163 | `java_package` `pe.edu.pucp.scattergather.grpc.proto`: la convención de D-012 trasladada a la versión gRPC, `pe.edu.pucp.scattergather.grpc.<módulo>` | `scatter_gather.proto`, `option java_package` | Prompt 2.3.2 pide coherencia con D-012; el valor es Iniciativa | *pendiente* |
+| D-164 | Paquete Protobuf `scattergather`, corto: el nombre completo del método, que incluye el paquete, forma parte de la cabecera `:path` de cada llamada | `scatter_gather.proto`, `package` | Iniciativa | *pendiente* |
+| D-165 | Archivo `scatter_gather.proto`, del que protoc deriva la clase externa `ScatterGather`, sin la opción `java_outer_classname` | `scatter_gather.proto` | Iniciativa | *pendiente* |
+| D-166 | Un servicio por worker, nombrados `CatalogService`, `InventoryService` y `PricingService` a partir de los nombres de servicio del Anexo D | `scatter_gather.proto`, servicios `CatalogService`, `InventoryService`, `PricingService` | Prompt 2.3.2 fija un servicio por worker; los nombres son Iniciativa | *pendiente* |
+| D-167 | Un solo método por servicio, `Info`, por la operación `info` que exponen hoy los tres controladores REST | `CatalogService.Info`, `InventoryService.Info`, `PricingService.Info` | Prompt 2.3.2 | *pendiente* |
+| D-168 | Sin pruebas del módulo en esta tarea: la verificación corresponde a WP 2.4 | `grpc/proto`, sin `src/test` | Prompt 2.3.2 | *pendiente* |
+
+**Consecuencias de D-158.** Dentro de gRPC, «ausente» y «cero» dejan de distinguirse: un
+campo que vale su valor cero no se transmite, y el receptor lee el valor cero.
+
+- **Tamaño de los mensajes.** La elisión es una fuente de variación del tamaño que la versión
+  REST no tiene. Ver la entrada 11 de `decisiones-pendientes.md`.
+- **Nulos.** La conversión hacia el dominio nunca produce un nulo: un campo no transmitido se
+  lee como 0 o como cadena vacía. La conversión hacia Protobuf no admite nulos (D-162). Un
+  worker gRPC que produjera un DTO con un campo nulo fallaría, por tanto, al convertirlo, y
+  el orquestador respondería 502 por la vía del fallo de la llamada. En la versión REST el
+  mismo nulo viajaría como `null` en el JSON: en `productId` lo rechaza la verificación de
+  correspondencia (D-029); en cualquier otro campo llega al resumen como `null`, con un 200.
+  Los rechazos de D-030 y D-031 no intervienen en ninguna de las dos versiones. D-030
+  examina la solicitud entrante, que es REST en ambas, antes de cualquier conversión.
+  D-031 examina la respuesta completa y no sus campos, y en gRPC una llamada unaria nunca
+  devuelve una respuesta nula.
+
+Solo es alcanzable con un worker defectuoso: los generadores deterministas nunca producen un
+campo nulo.
