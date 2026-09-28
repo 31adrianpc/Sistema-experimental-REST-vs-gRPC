@@ -867,8 +867,8 @@ por solicitud.
 
 ## 28. Módulos de cada versión en un perfil de Maven propio
 
-**Estado:** aplicada en la tarea 2.3.2 (D-151 y D-152); pendiente el pase de la suite sobre
-las imágenes REST reconstruidas, que se hace sobre la revisión que contiene el cambio
+**Estado:** resuelta. Aplicada en la tarea 2.3.2 (D-151 y D-152); la suite completa pasó sobre
+las imágenes REST reconstruidas desde `f29dee0`, según `reporte-pruebas-funcionales-rest.md`
 **Momento:** tarea 2.3.2.
 
 **Decisión.** Los módulos de cada versión pasan a un perfil de Maven propio. El `<modules>`
@@ -993,7 +993,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (parcialmente cerrada), 29 (abierta), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
+| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (resuelta), 29 (abierta), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
 | Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |

@@ -10,20 +10,18 @@ de la suite; los números no están redactados de memoria.
 | | |
 |---|---|
 | Versión del sistema | REST |
-| Revisión del repositorio | `63bef62` |
-| Despliegue | `docker compose -f deploy/docker-compose.rest.yml up -d --build` |
+| Revisión del repositorio | `f29dee0` |
+| Fecha de la ejecución | 28 sep 2026 |
+| Despliegue | `docker compose -f deploy/docker-compose.rest.yml build`, y después `up -d` |
 | JVM de los contenedores | Eclipse Temurin 21.0.12+8 |
 | Comando de la suite | `mvn -B -Pe2e verify` |
 | Resultado global | **BUILD SUCCESS** |
 
-**Nota sobre la revisión citada.** La suite se ejecutó sobre cambios que aún no estaban
-commiteados: el módulo `e2e` y el perfil `-Pe2e` entraron en `3e43146`, posterior a
-`63bef62`. `domain/`, `rest/` y `deploy/` son idénticos entre ambas revisiones, de modo que el
-sistema verificado es el vigente; el POM raíz solo difiere en el perfil `e2e`, que la
-construcción de las imágenes no activa. La situación se regulariza al cerrar la tarea
-2.3.2: la entrada 28 de `decisiones-pendientes.md` obliga a reconstruir las imágenes REST y
-a volver a pasar la suite, y el reporte de ese pase citará una revisión que lo contenga
-todo.
+**Revisión.** La suite se ejecutó sobre `f29dee0`, con el árbol de trabajo limpio. Esa
+revisión contiene todo lo que intervino en la ejecución: el código de los servicios, los
+`Dockerfile` desde los que se reconstruyeron las cuatro imágenes y la propia suite. Es el pase
+que exige la entrada 28 de `decisiones-pendientes.md`, porque la tarea 2.3.2 modificó los
+`Dockerfile` REST.
 
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
@@ -48,9 +46,9 @@ está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontain
 |---|---|---|---|
 | 1 | Camino feliz: 200 con los nueve campos | ✅ | Los nueve campos presentes para `productId` 42 |
 | 1b | `finalPrice` llega calculado desde pricing | ✅ | Coincide con `basePrice × (1 − discount)` tras dos fronteras de serialización |
-| 2 | Fan-out paralelo | ✅ | **10 010 ms** con los tres workers congelados |
-| 3 | Worker detenido → 502 | ✅ | 502 inmediato, conexión rechazada |
-| 4 | Worker congelado → 502 por timeout | ✅ | Cortó a los **10 010 ms** |
+| 2 | Fan-out paralelo | ✅ | **10 015 ms** con los tres workers congelados |
+| 3 | Worker detenido → 502 | ✅ | 502 con la conexión rechazada |
+| 4 | Worker congelado → 502 por timeout | ✅ | Cortó a los **10 011 ms** |
 | 7 | Sistema contra el conjunto de referencia | ✅ | Las diez respuestas coinciden campo por campo |
 | — | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true` |
 
@@ -91,18 +89,20 @@ Medianas de 50 repeticiones, en milisegundos:
 
 | Medida | Mediana |
 |---|---|
-| `catalog-service` | 1,333 |
-| `inventory-service` | 0,670 |
-| `pricing-service` | 0,724 |
-| **Suma de las tres en secuencia** | **2,726** |
-| **Orquestador, una solicitud** | **3,720** |
-| Sobrecoste propio del orquestador | 2,387 |
+| `catalog-service` | 1,012 |
+| `inventory-service` | 0,984 |
+| `pricing-service` | 0,937 |
+| **Suma de las tres en secuencia** | **2,933** |
+| **Orquestador, una solicitud** | **6,383** |
+| Sobrecoste propio del orquestador | 5,371 |
+
+El sobrecoste propio es la mediana del orquestador menos la de la llamada más lenta.
 
 El orquestador cuesta más que las tres llamadas seguidas. No es que el fan-out sea
 secuencial: su sobrecoste propio —recepción en Tomcat, dos conversiones de Jackson y su
-propia pila de cliente HTTP— es del mismo orden que las tres latencias sumadas. La
-diferencia entre solapar las llamadas o encadenarlas es de unos 2 ms sobre un total de casi
-4, de modo que la comparación no distingue un fan-out paralelo de uno secuencial.
+propia pila de cliente HTTP— supera a las tres latencias sumadas. La diferencia entre solapar
+las llamadas o encadenarlas es de unos 2 ms sobre un total de más de 6, de modo que la
+comparación no distingue un fan-out paralelo de uno secuencial.
 
 En una primera ejecución con esta técnica la razón orquestador/suma fue de **2,30**, con el
 umbral fijado en 0,60. La prueba falló, y con razón: el método no mide lo que pretende medir.
@@ -117,9 +117,9 @@ configurado, 10 s:
 |---|---|
 | Predicción si las tres llamadas se solapan | ~10 000 ms (una sola espera) |
 | Predicción si se ejecutan encadenadas | ~30 000 ms (tres esperas) |
-| **Medición** | **10 010 ms** |
+| **Medición** | **10 015 ms** |
 
-La solicitud completa costó **una** vez el timeout, con 10 ms de desviación sobre la
+La solicitud completa costó **una** vez el timeout, con 15 ms de desviación sobre la
 predicción paralela. El fan-out es paralelo.
 
 ---
@@ -152,13 +152,13 @@ está en el código, en `ReferenceSet.IDENTIFICADORES`.
 ## 6. Observaciones para R2 y R6
 
 1. **El sobrecoste del orquestador domina sobre el coste de red a esta escala.** Con
-   respuestas de 64 a 133 bytes y workers que responden en menos de 1,5 ms, el orquestador
-   añade del orden de 2 a 3 ms propios. Al interpretar las mediciones de R6 hay que tener
+   respuestas de 64 a 133 bytes y workers cuya mediana no llega a 1,1 ms, el orquestador
+   añade unos 5 ms propios. Al interpretar las mediciones de R6 hay que tener
    presente que una parte grande del tiempo de respuesta no es atribuible al protocolo.
    Refuerza la anotación de la entrada 12 del registro de decisiones pendientes.
 
 2. **El timeout de 10 s se comporta como está declarado.** Los casos 2 y 4 lo midieron de
-   forma independiente y ambos dieron 10 010 ms.
+   forma independiente y dieron 10 015 ms y 10 011 ms.
 
 3. **El sistema degradado falla limpiamente en los dos modos.** Conexión rechazada (caso 3)
    y conexión colgada (caso 4) producen el mismo 502 sin cuerpo, sin reintentos y sin

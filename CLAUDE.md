@@ -307,7 +307,7 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 
 Versión REST implementada y verificada funcionalmente: WP 2.1 y WP 2.2 cerrados. La
 verificación consta en `docs/reporte-pruebas-funcionales-rest.md`, que consigna la
-revisión `63bef62`.
+revisión `f29dee0`.
 
 Versión gRPC en implementación: WP 2.3 en curso. El árbol `grpc/` se crea en la
 tarea 2.3.2. El desglose de tareas, su estado y los criterios de cierre están en
