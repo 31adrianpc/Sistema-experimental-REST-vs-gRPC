@@ -1,0 +1,45 @@
+# Configuración de pricing-service, versión gRPC.
+#
+# Espejo de la del worker REST: las claves que comparten tienen los mismos valores. Cualquier
+# ajuste que se aplique aquí debe aplicarse también a los demás módulos y a su equivalente en
+# la versión REST, o el protocolo dejaría de ser la única variable diferenciadora.
+spring:
+  application:
+    name: pricing-service
+  threads:
+    virtual:
+      # Misma clave que en REST, pero aquí NO pone en hilos virtuales a los handlers gRPC:
+      # la autoconfiguración del servidor gRPC no consulta esta propiedad. Quien lo hace es
+      # el proveedor de executor (GrpcServerExecutorProvider) declarado en
+      # WorkerConfiguration.
+      enabled: true
+  grpc:
+    server:
+      # El puerto del worker, el mismo que en la versión REST. No es server.port: sin
+      # spring-boot-starter-web no hay servidor web.
+      port: 8083
+      # Sin instrumentación de observación. Hoy tampoco se activaría sin esta línea, porque
+      # falta micrometer-core y no hay un ObservationRegistry, pero así deja de depender del
+      # classpath. Ver la entrada 27 de docs/decisiones-pendientes.md.
+      observation:
+        enabled: false
+      # Sin los servicios de reflexión y de salud, que el soporte registra por defecto. La
+      # versión REST no tiene equivalente. La planificación de la salud se desactiva aparte:
+      # su autoconfiguración se activa aunque la salud esté desactivada, e importa un
+      # planificador de tareas que el worker REST no tiene.
+      reflection:
+        enabled: false
+      health:
+        enabled: false
+        schedule:
+          enabled: false
+      # Keepalive con los valores que el soporte de Spring aplicaría por defecto. Son valores
+      # del framework: un parche podría cambiarlos entre campañas (entrada 17). El tiempo
+      # permitido tiene que seguir siendo compatible con el keepalive del cliente del
+      # orquestador, 5 min, o el servidor cerraría la conexión.
+      keepalive:
+        time: 2h
+        timeout: 20s
+        permit:
+          time: 5m
+          without-calls: false

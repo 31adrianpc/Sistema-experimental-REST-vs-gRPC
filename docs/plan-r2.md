@@ -39,22 +39,22 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 2.2.2 | Diseñar e implementar casos de prueba funcionales (REST) | Cerrada |
 | 2.2.3 | Ejecutar pruebas y corregir errores detectados (REST) | — |
 
-## Desglose de WP 2.3 (en curso)
+## Desglose de WP 2.3 (en curso: solo queda 2.3.5)
 
 | ID | Tarea | Estado |
 |---|---|---|
 | 2.3.1 | Revisar librerías de integración Spring Boot + gRPC y seleccionar la más adecuada | Cerrada, sin commit propio |
 | 2.3.2 | Definir archivo .proto y configurar generación de código | Cerrada |
 | 2.3.3 | Adaptar orquestador a gRPC reutilizando lógica de negocio | Cerrada |
-| 2.3.4 | Adaptar servicios worker a gRPC | Pendiente |
+| 2.3.4 | Adaptar servicios worker a gRPC | Cerrada |
 | 2.3.5 | Configurar Docker Compose para versión gRPC | Pendiente |
 
 **La tarea 2.3.1 está cerrada sin commit propio; no es una tarea omitida.** La selección de
 la librería de integración se resolvió en la entrada 1 de `decisiones-pendientes.md`, que
 documenta la opción por el soporte oficial de gRPC de Spring Boot en lugar de la librería de
 terceros prevista originalmente. El cambio está reflejado en la sección D.6.2 del Anexo D.
-De esta tarea queda pendiente solo la confirmación empírica al compilar, que se hará en las
-tareas 2.3.3 y 2.3.4, las que añaden los starters.
+La confirmación empírica al compilar, lo único que quedaba de esta tarea, se hizo en las
+tareas 2.3.3 y 2.3.4, que añadieron los starters (entrada 1).
 
 ## Desglose de WP 2.4 (pendiente)
 

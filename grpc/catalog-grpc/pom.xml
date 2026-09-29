@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>catalog-grpc</artifactId>
+    <packaging>jar</packaging>
+
+    <name>catalog-grpc</name>
+    <description>Worker de catálogo: retorna nombre, descripción y categoría del producto.</description>
+
+    <!--
+        Las dependencias de los tres workers gRPC son deliberadamente idénticas: el starter
+        de servidor gRPC, domain y el módulo del contrato. Sin spring-boot-starter-web: un
+        worker gRPC no tiene interfaz HTTP, y un Tomcat sin uso dentro del proceso medido
+        contaminaría las cuatro métricas (entrada 27 de docs/decisiones-pendientes.md).
+        Cualquier dependencia que se agregue a uno debe agregarse a los tres, y su
+        equivalente a los workers REST, o se rompe la simetría entre versiones.
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-grpc-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>proto-grpc</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

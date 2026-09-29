@@ -157,6 +157,15 @@ que la versión REST reproduce su propia referencia, lo que es una defensa contr
 La equivalencia *entre versiones* no queda verificada hasta ejecutarla contra el despliegue
 gRPC en WP 2.4. Hasta entonces, la cláusula B está preparada, no demostrada.
 
+**Evidencia adelantada (tarea 2.3.4).** La comprobación de humo de la versión gRPC la demuestra
+por adelantado. Con los cuatro servicios gRPC en marcha, las respuestas del orquestador para
+los identificadores 1, 42 y `Long.MAX_VALUE` coincidieron en sus nueve campos con el conjunto
+de referencia, y fueron idénticas byte a byte al JSON del orquestador REST: 231, 231 y 250
+bytes. Incluye el caso de `productId` 42, cuyo `discount` 0,0 no viaja por la red gRPC —un
+campo en su valor cero no se transmite— y aun así reaparece igual. Son tres identificadores
+de diez y fuera de contenedores; WP 2.4 lo cierra con la suite completa contra el despliegue
+gRPC. Sirve al redactar R2.
+
 **El paralelismo depende de una sola prueba, y es frágil por dos motivos distintos.**
 `elFanOutEsParalelo` es la única evidencia de que las tres consultas se solapan. Lleva escrito
 el valor del plazo de espera, lo que la entrada 26 del registro recoge como pendiente, y

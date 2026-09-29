@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-189`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-207`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -303,7 +303,8 @@ Es el caso de las entradas 2, 4, 16, 27 y 28 de ese registro, decididas antes de
 implementación y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
 implemente, con su ubicación en el código y, en la columna «Justificación», la remisión a su
 entrada. Las entradas 4 y 28 entraron con la tarea 2.3.2; la 16 y el lado cliente de la 27,
-con la 2.3.3.
+con la 2.3.3; la 2, la condición de los workers de la 16 y el lado servidor de la 27, con la
+2.3.4.
 
 ## 11. Reactor, contrato y generación de código (tarea 2.3.2)
 
@@ -399,3 +400,62 @@ este módulo se aplican una sola vez.
 contra workers simulados: un servidor HTTP/2 que completa el saludo y no responde nunca, y un
 puerto cerrado. Los resultados están en las entradas 16, 19, 27 y 30 de
 `decisiones-pendientes.md`.
+
+## 13. Workers gRPC (tarea 2.3.4)
+
+Rutas abreviadas: el código está en
+`grpc/<servicio>-grpc/src/main/java/pe/edu/pucp/scattergather/grpc/<servicio>/`, y la
+configuración en `grpc/<servicio>-grpc/src/main/resources/application.yml`.
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-190 | Tres módulos `grpc/catalog-grpc`, `grpc/inventory-grpc` y `grpc/pricing-grpc`, con `artifactId` `<servicio>-grpc`, en el perfil `grpc` | `pom.xml`, perfil `grpc`; `grpc/<servicio>-grpc/pom.xml`, `<artifactId>` | Prompt 2.3.4 | *pendiente* |
+| D-191 | Paquetes `pe.edu.pucp.scattergather.grpc.<servicio>`, con la clase de arranque `<X>GrpcApplication` y dos subpaquetes: `service/` para la implementación del servicio, que ocupa el lugar de `web/` en REST, y `config/` para el executor | los tres módulos | Prompt 2.3.4 fija el paquete; los subpaquetes y los nombres son Iniciativa | *pendiente* |
+| D-192 | Dependencias `spring-boot-starter-grpc-server`, `domain` y `proto-grpc`, sin versión, y el plugin `spring-boot-maven-plugin`. **Sin `spring-boot-starter-web`**: comprobado al arrancar que no se levanta ningún Tomcat | `grpc/<servicio>-grpc/pom.xml`, dependencias `spring-boot-starter-grpc-server`, `domain`, `proto-grpc` | Prompt 2.3.4 + entrada 27 | Ver entrada 27 |
+| D-193 | Los tres workers con la misma forma: los mismos archivos, con el mismo contenido salvo nombre, puerto, mensaje y generador | los tres módulos | Prompt 2.3.4 + D-072 | *pendiente* |
+| D-194 | Puertos 8081, 8082 y 8083, los de la versión REST, fijados con `spring.grpc.server.port`; no con `server.port`, porque sin Spring Web no hay servidor web. Sin la propiedad, el servidor escucharía en el 9090 | `spring.grpc.server.port` (tres workers) | Prompt 2.3.4 + D-076 | *pendiente* |
+| D-195 | Servicio como cascarón delgado: convierte la solicitud a DTO, delega en el generador de `domain` y convierte el resultado a mensaje. Clases `<X>GrpcService`, que extienden la base generada y se anotan con `@GrpcService` | `CatalogGrpcService#info` y equivalentes | Prompt 2.3.4 + D-071; la anotación y los nombres son Iniciativa | *pendiente* |
+| D-196 | La solicitud se convierte a `ProductRequestDTO` antes de llamar al generador, aunque bastaría leer el `productId` del mensaje: así las dos versiones materializan el mismo DTO en cada frontera, como hace Jackson en REST | `CatalogGrpcService#info`, `ProtobufConverter.toDto`, y equivalentes | Iniciativa | Ver entrada 4 |
+| D-197 | Sin validación del `productId` y sin logging en la ruta de la solicitud | `CatalogGrpcService#info` y equivalentes | Prompt 2.3.4 + D-074 y D-075 | *pendiente* |
+| D-198 | **Sin comprobaciones de cancelación, deliberadamente.** Es una omisión, no un olvido: el worker completa su trabajo aunque el cliente se haya rendido, como en REST. grpc-java descarta en silencio la respuesta de una llamada unaria cancelada | `CatalogGrpcService` y equivalentes, Javadoc de la clase | Prompt 2.3.4 + entrada 16 | Ver entrada 16 |
+| D-199 | Handlers en hilos virtuales, declarados con un `GrpcServerExecutorProvider`. `spring.threads.virtual.enabled` no alcanza al servidor gRPC: su autoconfiguración no consulta esa propiedad, y sin la declaración los handlers correrían en el executor de hilos de plataforma de grpc-java | `WorkerConfiguration#virtualThreadExecutorProvider` | Prompt 2.3.4 | *pendiente* |
+| D-200 | `spring.threads.virtual.enabled: true` se conserva, con la clave de la versión REST, aunque no alcance al servidor gRPC | `spring.threads.virtual.enabled` (tres workers) | Iniciativa | *pendiente* |
+| D-201 | Servidor gRPC sobre Netty, no sobre el contenedor de servlets que Spring Boot 4.1 también admite | `NettyGrpcServerConfiguration`, autoconfigurada; ausencia de `grpc-servlet-jakarta` | Entrada 2 | Ver entrada 2 |
+| D-202 | Observación del servidor desactivada por propiedad, aunque hoy tampoco se activaría | `spring.grpc.server.observation.enabled` | Prompt 2.3.4 + entrada 27 | Ver entrada 27 |
+| D-203 | Servicios de reflexión y de salud desactivados, y también la planificación de la salud, cuya autoconfiguración se activa aunque la salud esté desactivada e importa un planificador de tareas que el worker REST no tiene | `spring.grpc.server.reflection.enabled`, `spring.grpc.server.health.enabled`, `spring.grpc.server.health.schedule.enabled` | Prompt 2.3.4 + entrada 27; la planificación es Iniciativa | Ver entrada 27 |
+| D-204 | Compresión del servidor sin tocar: no comprime por defecto, comprobado en la red —bandera de compresión a 0 y `grpc-encoding: identity`—. Sigue anunciando `grpc-accept-encoding: gzip` en sus respuestas, contraparte del troceado de REST; con la compresión de cabeceras de HTTP/2, el anuncio cuesta muy poco desde la segunda respuesta | ausente en `application.yml`; lo fijan los registros por defecto del soporte | Prompt 2.3.4 pide actuar solo si comprimiera | Ver entrada 8 |
+| D-205 | Keepalive del servidor declarado con los valores que el soporte aplicaría por defecto: cada 2 h, 20 s de espera, tiempo permitido de 5 min y sin llamadas en curso desactivado. El tiempo permitido tiene que seguir siendo compatible con el keepalive del cliente (D-187); la igualdad a 5 min no produce cierres, ver «Margen del keepalive» | `spring.grpc.server.keepalive.time`, `spring.grpc.server.keepalive.timeout`, `spring.grpc.server.keepalive.permit` | Iniciativa, por el motivo de D-187 | Ver entrada 17 |
+| D-206 | Siguen por defecto, sin revisar como parámetros del experimento: tamaños máximos de 4 MB por mensaje y 8 KB de metadatos, gracia de conexión de 30 s —inerte sin edad máxima—, gracia de apagado de 30 s y escucha en todas las interfaces | ausentes en `application.yml` | Iniciativa (decisión de no declarar) | *pendiente* |
+| D-207 | Se conserva el interceptor global de manejo de excepciones que el soporte registra en cada llamada. No registra nada en el camino normal. Su contraparte en REST es el `try`/`catch` de `DispatcherServlet#doDispatch`, que entrega la excepción del handler a `DispatcherServlet#processHandlerException` y a la lista de `HandlerExceptionResolver`; allí no es un componente aparte, y su costo en el camino normal no se midió. **Tres objetos por llamada, medidos**: uno de `GrpcExceptionHandledServerCall`, uno de `ExceptionHandlerListener` y uno de `FallbackHandler` | `GrpcExceptionHandlerInterceptor`, autoconfigurado | Iniciativa (decisión de no intervenir) | *pendiente* |
+
+**Comprobaciones en funcionamiento.** Los cuatro servicios gRPC se ejecutaron fuera de
+contenedores, con los jar construidos en la imagen de Maven, en puertos desplazados para no
+chocar con el despliegue REST en marcha. Tres solicitudes al orquestador, con los
+identificadores 1, 42 y `Long.MAX_VALUE`, devolvieron las nueve componentes del conjunto de
+referencia de WP 2.2 sin diferencias, y un JSON idéntico byte a byte al del orquestador REST.
+Es una comprobación de humo; la verificación de equivalencia es WP 2.4. Los hilos medidos
+están en la entrada 19 de `decisiones-pendientes.md`.
+
+**Evidencia de equivalencia funcional.** Esa identidad byte a byte —231, 231 y 250 bytes,
+incluido el caso de `productId` 42, cuyo `discount` 0,0 no viaja por la red gRPC y aun así
+reaparece igual— adelanta la cláusula B del IOV, que el inventario de pruebas daba por
+preparada y no demostrada. Ver `inventario-de-pruebas.md`.
+
+**Medición de los objetos por llamada (D-207).** `catalog-grpc` se ejecutó con el recolector
+Epsilon, que no libera memoria, y se contaron las instancias por clase antes y después de 200
+llamadas, todas respondidas con éxito: exactamente una instancia por llamada de cada una de
+las tres clases del interceptor.
+
+**Margen del keepalive (D-187 y D-205).** El intervalo del cliente y el tiempo permitido del
+servidor valen los dos 5 min, que es el límite exacto. Aun así la igualdad no puede producir
+un cierre de conexión, por tres motivos comprobados en el código de grpc-java 1.83.1:
+
+1. El cliente solo envía un ping con llamadas en curso —`keepalive.without-calls: false`— y
+   tras 5 min sin recibir nada. Cada llamada termina, a lo sumo, al vencer su deadline de 10 s,
+   de modo que en este sistema ese ping no llega a enviarse.
+2. El servidor pone a cero su control de pings cada vez que envía cabeceras o datos, es decir,
+   con cada respuesta (`KeepAliveEnforcer#resetCounters`).
+3. Aun con un ping adelantado, el servidor solo cierra la conexión al tercer ping indebido
+   seguido (`MAX_PING_STRIKES` = 2), sin ninguna respuesta enviada entre medio.
+
+No se baja el tiempo permitido.

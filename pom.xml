@@ -68,14 +68,15 @@
             </modules>
         </profile>
 
-        <!--
-            Versión gRPC. Los módulos de los workers se agregan en su propia tarea.
-        -->
+        <!-- Versión gRPC: el contrato y los cuatro servicios. -->
         <profile>
             <id>grpc</id>
             <modules>
                 <module>grpc/proto</module>
                 <module>grpc/orchestrator-grpc</module>
+                <module>grpc/catalog-grpc</module>
+                <module>grpc/inventory-grpc</module>
+                <module>grpc/pricing-grpc</module>
             </modules>
         </profile>
 
