@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>orchestrator-grpc</artifactId>
+    <packaging>jar</packaging>
+
+    <name>orchestrator-grpc</name>
+    <description>
+        Orquestador, versión gRPC: recibe la solicitud del generador de carga, emite las tres
+        peticiones concurrentes a los workers y agrega las respuestas.
+    </description>
+
+    <!--
+        Espejo de orchestrator-rest. La interfaz externa es HTTP/REST en las dos versiones,
+        de modo que el starter web es el mismo; solo cambia el cliente de los workers: el
+        starter de cliente gRPC del soporte oficial de Spring Boot en lugar de RestClient, y
+        el módulo del contrato con los stubs y la conversión. Las versiones las gestiona el
+        BOM del padre.
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-grpc-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>proto-grpc</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

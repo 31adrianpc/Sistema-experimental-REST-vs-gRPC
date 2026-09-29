@@ -1,0 +1,88 @@
+# Configuración de orchestrator-service, versión gRPC.
+#
+# Espejo de la del orquestador REST: las claves que comparten tienen los mismos valores.
+# Lo único que cambia es cómo se llega a los workers, con tres canales gRPC en lugar de
+# tres URL base. Cualquier ajuste que se aplique aquí debe aplicarse también a los demás
+# módulos y a su equivalente en la versión REST, o el protocolo dejaría de ser la única
+# variable diferenciadora.
+spring:
+  application:
+    name: orchestrator-service
+  threads:
+    virtual:
+      # Tomcat atiende cada solicitud en un hilo virtual, sin el techo del pool de
+      # hilos de plataforma por defecto.
+      enabled: true
+  grpc:
+    client:
+      # Sin instrumentación de observación en el cliente. Hoy tampoco se activaría sin esta
+      # línea, porque falta micrometer-core y no hay un ObservationRegistry, pero así deja de
+      # depender del classpath. Ver la entrada 27 de docs/decisiones-pendientes.md.
+      observation:
+        enabled: false
+      # Un canal por worker. Los valores de este archivo sirven para ejecutar el sistema
+      # fuera de contenedores; docker-compose sobrescribe cada target con el nombre de
+      # servicio de la red mediante SPRING_GRPC_CLIENT_CHANNEL_CATALOG_TARGET y equivalentes.
+      # El deadline se aplica en cada llamada y toma el mismo valor que el timeout de la
+      # versión REST. Texto plano, sin TLS, como la versión REST.
+      #
+      # El balanceo, la inactividad y el keepalive se declaran con los valores que el
+      # soporte de Spring aplicaría por defecto. Son valores del framework, no de grpc-java,
+      # y un parche de Spring podría cambiarlos entre dos campañas sin que nada lo indicara
+      # (entrada 17). La inactividad importa además entre escenarios: tras 20 s sin llamadas
+      # el canal cierra la conexión, y la primera solicitud siguiente paga una reconexión
+      # (entrada 10).
+      channel:
+        catalog:
+          target: dns:///localhost:8081
+          default:
+            deadline: ${scattergather.timeout}
+            load-balancing-policy: round_robin
+          idle:
+            timeout: 20s
+          keepalive:
+            time: 5m
+            timeout: 20s
+            without-calls: false
+          ssl:
+            enabled: false
+        inventory:
+          target: dns:///localhost:8082
+          default:
+            deadline: ${scattergather.timeout}
+            load-balancing-policy: round_robin
+          idle:
+            timeout: 20s
+          keepalive:
+            time: 5m
+            timeout: 20s
+            without-calls: false
+          ssl:
+            enabled: false
+        pricing:
+          target: dns:///localhost:8083
+          default:
+            deadline: ${scattergather.timeout}
+            load-balancing-policy: round_robin
+          idle:
+            timeout: 20s
+          keepalive:
+            time: 5m
+            timeout: 20s
+            without-calls: false
+          ssl:
+            enabled: false
+
+server:
+  # Compresion desactivada de forma explicita, no por defecto implicito, y en los cuatro
+  # servicios por igual. El cliente del orquestador tampoco la anuncia. Habilitarla en una
+  # sola de las dos versiones invalidaria la comparacion.
+  compression:
+    enabled: false
+  port: 8080
+
+scattergather:
+  # Deadline de cada llamada a los tres workers. Es un parámetro del experimento: tiene
+  # exactamente el valor, y la misma clave, que el timeout de la versión REST. Agotado el
+  # deadline la llamada falla, y con ella la solicitud completa. No hay reintentos.
+  timeout: 10s

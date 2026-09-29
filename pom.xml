@@ -69,13 +69,13 @@
         </profile>
 
         <!--
-            Versión gRPC. Por ahora solo el contrato; los módulos de los workers y del
-            orquestador se agregan en sus propias tareas.
+            Versión gRPC. Los módulos de los workers se agregan en su propia tarea.
         -->
         <profile>
             <id>grpc</id>
             <modules>
                 <module>grpc/proto</module>
+                <module>grpc/orchestrator-grpc</module>
             </modules>
         </profile>
 
@@ -106,13 +106,19 @@
     <!--
         Versión única del módulo domain para todos los módulos de protocolo. Garantiza
         que la versión REST y la versión gRPC se compilen contra el mismo artefacto de
-        lógica compartida.
+        lógica compartida. El módulo del contrato gRPC se gestiona igual, para que el
+        orquestador y los tres workers usen una sola copia de los stubs y la conversión.
     -->
     <dependencyManagement>
         <dependencies>
             <dependency>
                 <groupId>pe.edu.pucp.scattergather</groupId>
                 <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>pe.edu.pucp.scattergather</groupId>
+                <artifactId>proto-grpc</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

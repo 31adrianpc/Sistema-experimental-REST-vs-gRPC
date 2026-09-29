@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-168`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-189`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -302,7 +302,8 @@ en el código. Una decisión tomada pero todavía sin implementar no entra aquí
 Es el caso de las entradas 2, 4, 16, 27 y 28 de ese registro, decididas antes de empezar su
 implementación y pendientes de aplicarse en él. Cada una entrará en esta sección cuando se
 implemente, con su ubicación en el código y, en la columna «Justificación», la remisión a su
-entrada. Las entradas 4 y 28 entraron con la tarea 2.3.2.
+entrada. Las entradas 4 y 28 entraron con la tarea 2.3.2; la 16 y el lado cliente de la 27,
+con la 2.3.3.
 
 ## 11. Reactor, contrato y generación de código (tarea 2.3.2)
 
@@ -348,3 +349,53 @@ campo que vale su valor cero no se transmite, y el receptor lee el valor cero.
 
 Solo es alcanzable con un worker defectuoso: los generadores deterministas nunca producen un
 campo nulo.
+
+## 12. Orquestador gRPC (tarea 2.3.3)
+
+Rutas abreviadas: el código está en
+`grpc/orchestrator-grpc/src/main/java/pe/edu/pucp/scattergather/grpc/orchestrator/`, y la
+configuración en `grpc/orchestrator-grpc/src/main/resources/application.yml`.
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-169 | Módulo `grpc/orchestrator-grpc`, con `artifactId` `orchestrator-grpc`, en el perfil `grpc` | `pom.xml`, perfil `grpc`; `grpc/orchestrator-grpc/pom.xml`, `<artifactId>` | Prompt 2.3.3 | *pendiente* |
+| D-170 | Paquete `pe.edu.pucp.scattergather.grpc.orchestrator`, con los subpaquetes `config/`, `client/` y `web/` del orquestador REST y la clase de arranque `OrchestratorGrpcApplication` | los tres subpaquetes | Prompt 2.3.3 + D-013 | *pendiente* |
+| D-171 | Dependencias `spring-boot-starter-web`, `spring-boot-starter-grpc-client`, `domain` y `proto-grpc`, sin versión, y el plugin `spring-boot-maven-plugin` | `grpc/orchestrator-grpc/pom.xml`, dependencias `spring-boot-starter-web`, `spring-boot-starter-grpc-client`, `domain`, `proto-grpc` | Prompt 2.3.3 | *pendiente* |
+| D-172 | `proto-grpc` gestionado en el `dependencyManagement` del padre, como `domain` (D-008) | `pom.xml`, `<dependencyManagement>`, dependencia `proto-grpc` | Iniciativa, consecuencia de declarar todas las dependencias sin versión | *pendiente* |
+| D-173 | Controlador externo copiado de la versión REST: misma ruta, mismo método, mismos `consumes` y `produces`, y el mismo 502 sin cuerpo ante `OrchestrationException`. La duplicación es forzada: la clase depende de Spring Web, y `domain` no puede depender de él. Cualquier cambio en una de las dos clases debe aplicarse a la otra, porque es la parte del camino que las dos versiones tienen que recorrer igual; las dos llevan la nota recíproca en su Javadoc | `ProductSummaryController` de las dos versiones, `@RequestMapping` de la clase y `#summarize` | Prompt 2.3.3 + D-054 a D-058 y D-069 | *pendiente* |
+| D-174 | Tres clientes `Grpc<X>Client` con la forma de los `Rest<X>Client`: convierten la solicitud con `ProtobufConverter`, llaman con el stub bloqueante y convierten la respuesta | `GrpcCatalogClient#fetchCatalogInfo` y equivalentes | Prompt 2.3.3 + CLAUDE.md §6; el nombre de las clases es Iniciativa | *pendiente* |
+| D-175 | Los clientes no capturan excepciones: la `StatusRuntimeException` del stub la traduce `ScatterGatherOrchestrator#awaitAll`, conservando la causa, sin cambios en `domain` | `GrpcCatalogClient#fetchCatalogInfo` y equivalentes | Prompt 2.3.3 + D-033 | *pendiente* |
+| D-176 | Canales autoconfigurados por el soporte gRPC de Spring Boot, uno por worker, con los nombres `catalog`, `inventory` y `pricing`, creados con `GrpcChannelFactory#createChannel` | `OrchestratorConfiguration#catalogClient` y equivalentes, `OrchestratorConfiguration#CATALOG_CHANNEL` y equivalentes | Prompt 2.3.3 fija el canal autoconfigurado; los nombres son Iniciativa | *pendiente* |
+| D-177 | Stubs bloqueantes creados a mano con `newBlockingStub` sobre cada canal, sin el registro automático de stubs del soporte | `OrchestratorConfiguration#catalogClient`, `CatalogServiceGrpc.newBlockingStub`, y equivalentes | CLAUDE.md §6 exige el stub bloqueante; crearlo a mano es Iniciativa | *pendiente* |
+| D-178 | Dirección de cada worker en `spring.grpc.client.channel.<nombre>.target`, con la forma `dns:///host:puerto` y los puertos 8081 a 8083 de CLAUDE.md §6. Variables de entorno resultantes: `SPRING_GRPC_CLIENT_CHANNEL_CATALOG_TARGET`, `SPRING_GRPC_CLIENT_CHANNEL_INVENTORY_TARGET` y `SPRING_GRPC_CLIENT_CHANNEL_PRICING_TARGET` | `spring.grpc.client.channel.catalog.target` y equivalentes | Prompt 2.3.3 fija las propiedades del soporte; la forma `dns:///` es Iniciativa: la resolución es por DNS con cualquiera de las formas que admite el soporte, y esta lo hace explícito | *pendiente* |
+| D-179 | Deadline por la propiedad `spring.grpc.client.channel.<nombre>.default.deadline`, que lee `${scattergather.timeout}`. El soporte lo aplica con un interceptor que calcula el deadline en cada llamada, no al crear el stub; comprobado en funcionamiento | `spring.grpc.client.channel.catalog.default.deadline` y equivalentes | Prompt 2.3.3 | Ver entrada 16 |
+| D-180 | `scattergather.timeout` con la clave y el valor de la versión REST. En gRPC solo se consume por marcador de posición, sin clase de propiedades | `scattergather.timeout` | Prompt 2.3.3 fija la clave; prescindir de `OrchestratorProperties` es Iniciativa | Ver entrada 16 |
+| D-181 | Sin reintentos: `disableRetry()` desactiva el subsistema de reintentos de grpc-java, que viene activado por defecto, y con él los reintentos transparentes, que solo existen dentro de ese subsistema | `OrchestratorConfiguration#workerChannelCustomizer`, `builder.disableRetry()` | Prompt 2.3.3 + CLAUDE.md §2 | *pendiente* |
+| D-182 | Sin compresión: registro de compresores vacío y registro de descompresores con solo la identidad, sin anunciar. Desaparece la cabecera `grpc-accept-encoding: gzip`; comprobado en la red. La identidad tiene que seguir registrada porque el servidor declara siempre la codificación de su respuesta | `OrchestratorConfiguration#workerChannelCustomizer`, `builder.compressorRegistry` y `builder.decompressorRegistry` | Prompt 2.3.3 + D-065 | *pendiente* |
+| D-183 | Texto plano, sin TLS: `ssl.enabled: false` en cada canal | `spring.grpc.client.channel.catalog.ssl.enabled` y equivalentes | Prompt 2.3.3 | *pendiente* |
+| D-184 | Executor de los canales: el de hilos virtuales del fan-out. No existe propiedad para declararlo. Su alcance es menor que en REST: con stubs bloqueantes grpc-java no lo usa en la ruta de la llamada, que corre entera en el hilo que espera | `OrchestratorConfiguration#workerChannelCustomizer`, `builder.executor` | Prompt 2.3.3 + D-059 y D-060 | *pendiente* |
+| D-185 | Un único `GrpcChannelBuilderCustomizer` reúne los tres ajustes sin propiedad —executor, reintentos y compresión— y se aplica a los tres canales | `OrchestratorConfiguration#workerChannelCustomizer` | Prompt 2.3.3 pide un personalizador para el executor; reunir ahí los tres es Iniciativa | *pendiente* |
+| D-186 | Observación del cliente desactivada por propiedad, aunque hoy tampoco se activaría | `spring.grpc.client.observation.enabled` | Prompt 2.3.3 + entrada 27 | Ver entrada 27 |
+| D-187 | Balanceo, inactividad y keepalive declarados explícitamente con los valores que el soporte aplicaría por defecto: `round_robin`, 20 s de inactividad, keepalive cada 5 min con 20 s de espera y sin llamadas en curso desactivado. Son valores de Spring, no de grpc-java, y un parche del framework podría cambiarlos entre campañas sin que nada lo indicara | `spring.grpc.client.channel.catalog.default.load-balancing-policy`, `spring.grpc.client.channel.catalog.idle.timeout`, `spring.grpc.client.channel.catalog.keepalive` y equivalentes | Prompt 2.3.3 | Ver entradas 10 y 17 |
+| D-188 | `application.yml` con las claves comunes del orquestador REST y los mismos valores: puerto 8080, nombre `orchestrator-service`, hilos virtuales y compresión de Tomcat desactivada | `server.port`, `spring.application.name`, `spring.threads.virtual.enabled`, `server.compression.enabled` | Prompt 2.3.3 + D-076 a D-079 y D-082 | *pendiente* |
+| D-189 | Siguen por defecto, sin revisar como parámetros del experimento, los tamaños máximos de 4 MB por mensaje y 8 KB de metadatos y el user-agent de grpc-java | ausentes en `application.yml`; los aplica el soporte al crear el canal | Iniciativa (decisión de no declarar) | *pendiente* |
+
+**Interceptor de deadline duplicado.** El soporte gRPC de Spring Boot 4.1.1 aplica dos veces
+su personalizador de propiedades a cada canal: una como bean y otra dentro de su lista de
+personalizadores. Cada canal lleva, por tanto, dos interceptores de deadline; comprobado en
+el heap, con seis instancias para tres canales. El segundo encuentra el deadline ya fijado y
+no hace nada, pero añade una capa por llamada que la versión REST no tiene. El costo es de un
+orden despreciable frente al de la llamada. **Aceptado**; la alternativa habría sido fijar el
+deadline en cada cliente en lugar de por propiedad.
+
+Es el único ajuste cuya duplicación no es inocua. Los demás que aplica ese personalizador
+—user-agent, tamaños máximos, balanceo, inactividad y keepalive— son asignaciones en el
+constructor del canal, y aplicarlas dos veces con el mismo valor no cambia nada; solo el
+registro de interceptores acumula. Comprobado en el código de grpc-java 1.83.1. Los demás
+personalizadores del soporte —registros de compresión, configuración de servicio— y el de
+este módulo se aplican una sola vez.
+
+**Comprobaciones en funcionamiento.** El orquestador gRPC se ejecutó fuera de contenedores
+contra workers simulados: un servidor HTTP/2 que completa el saludo y no responde nunca, y un
+puerto cerrado. Los resultados están en las entradas 16, 19, 27 y 30 de
+`decisiones-pendientes.md`.

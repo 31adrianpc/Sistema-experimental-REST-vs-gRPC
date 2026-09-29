@@ -18,6 +18,11 @@ import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherOrchestrator;
  *
  * <p>Es HTTP/REST en las dos versiones del sistema, conforme a la sección D.3.4 del
  * Anexo D. Solo la comunicación interna con los workers cambia de protocolo.
+ *
+ * <p><b>La versión gRPC tiene una copia de esta clase, y debe seguir siéndolo.</b> No puede
+ * compartirse: depende de Spring Web, y {@code domain} no puede depender de él. Es la parte
+ * del camino que las dos versiones tienen que recorrer igual, de modo que cualquier cambio
+ * en una de las dos clases debe aplicarse también a la otra.
  */
 @RestController
 @RequestMapping("/api/products")

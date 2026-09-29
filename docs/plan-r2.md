@@ -45,7 +45,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 |---|---|---|
 | 2.3.1 | Revisar librerías de integración Spring Boot + gRPC y seleccionar la más adecuada | Cerrada, sin commit propio |
 | 2.3.2 | Definir archivo .proto y configurar generación de código | Cerrada |
-| 2.3.3 | Adaptar orquestador a gRPC reutilizando lógica de negocio | Pendiente |
+| 2.3.3 | Adaptar orquestador a gRPC reutilizando lógica de negocio | Cerrada |
 | 2.3.4 | Adaptar servicios worker a gRPC | Pendiente |
 | 2.3.5 | Configurar Docker Compose para versión gRPC | Pendiente |
 

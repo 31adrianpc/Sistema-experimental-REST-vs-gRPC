@@ -23,6 +23,11 @@ revisión contiene todo lo que intervino en la ejecución: el código de los ser
 que exige la entrada 28 de `decisiones-pendientes.md`, porque la tarea 2.3.2 modificó los
 `Dockerfile` REST.
 
+**Cambios posteriores en `rest/`.** Después de `f29dee0`, `rest/` cambió solo en un
+comentario: la nota recíproca que la tarea 2.3.3 añadió al Javadoc de
+`ProductSummaryController`, que remite a su copia en la versión gRPC. No tiene efecto sobre el
+comportamiento, y la próxima reconstrucción de las imágenes REST lo recoge.
+
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
 

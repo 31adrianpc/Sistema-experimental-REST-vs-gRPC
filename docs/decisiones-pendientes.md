@@ -7,8 +7,8 @@ entrada indica en qué momento corresponde atenderla.
 
 ## 1. Comunicar al asesor la actualización de la sección D.6.2
 
-**Estado:** parcialmente cerrada
-**Momento:** lo que sigue abierto, en WP 2.3.
+**Estado:** cerrada en la tarea 2.3.3
+**Momento:** WP 2.3.
 
 La sección D.6.2 del Anexo D fue reescrita: la implementación usa el soporte oficial de
 gRPC incorporado a Spring Boot y no la librería de terceros originalmente documentada. El
@@ -28,8 +28,10 @@ por el BOM de Spring Boot 4.1. Comprobado sobre el BOM en uso: `spring-boot-depe
 4.1.1 declara ambos, en la versión 4.1.1. La redacción de D.6.2 es correcta y no requiere
 ajuste.
 
-**Verificación pendiente:** solo la confirmación empírica al compilar en WP 2.3. Es lo único
-que sigue abierto.
+**Confirmación empírica, tarea 2.3.3.** `spring-boot-starter-grpc-client` compila con Spring
+Boot 4.1.1, en la versión 4.1.1 que gestiona el BOM, y trae `spring-boot-grpc-client` 4.1.1 y
+`spring-grpc-core` 1.1.1. Con esto se cierra la entrada. El starter de servidor se compilará
+en la tarea 2.3.4, con el mismo BOM.
 
 ---
 
@@ -159,6 +161,14 @@ como si dispusieran del equipo completo.
 recursos ni flags de tuning, usando la misma imagen base para todos los servicios. El
 objetivo de esta etapa es que el sistema levante y responda, no que mida.
 
+**El límite de CPU no es un parámetro neutral del despliegue (tarea 2.3.3).** Mueve la
+estructura interna de una versión y no la de la otra. En la versión gRPC fija cuántos hilos
+de E/S tiene el cliente —el grupo de event loops de Netty tiene uno por procesador visible,
+entrada 19— y cuántas arenas usa su asignador de buffers, entrada 18. En la versión REST no
+cambia nada: son tres hilos de selector, uno por cliente HTTP (D-062), con cualquier límite.
+Elegir el límite de CPU en WP 4.1 es, por tanto, elegir también cuántos hilos de E/S tiene
+gRPC, y así debe declararse.
+
 ---
 
 ## 6. Compatibilidad Mockito / JUnit
@@ -268,6 +278,26 @@ uno, y un límite bajo del contenedor saturaría antes que cualquier otro de los
 El `DispatcherServlet` se inicializa de forma perezosa en la primera solicitud. Es un costo
 único, pero contamina las primeras observaciones de cada corrida. Definir una fase de
 calentamiento cuyas observaciones se excluyan del análisis, idéntica en ambas versiones.
+
+**Respaldo empírico (entrada 12).** Las 20 solicitudes de calentamiento de D-140 no bastaron
+para que la mediana del camino feliz fuera reproducible: varió un 72 % entre dos corridas del
+mismo sistema, sin cambios de código.
+
+**Costos únicos también en el cliente gRPC.** La primera llamada de cada canal paga además la
+resolución de la dirección, la conexión y el saludo HTTP/2, y la primera del proceso arranca
+el grupo de hilos de Netty. En la tarea 2.3.3, esa primera llamada consumió unos 0,15 s del
+deadline antes de salir. Es un motivo más para que la fase de calentamiento sea la misma en
+las dos versiones y suficiente para las dos.
+
+**Inactividad de los canales gRPC, para R5.** Tras 20 s sin llamadas, cada canal gRPC cierra
+su conexión (D-187). Una pausa mayor entre dos escenarios dejaría los tres canales en reposo,
+y la primera solicitud del escenario siguiente pagaría una reconexión. La fase de
+calentamiento de cada escenario tiene que cubrirlo.
+
+En REST, el caché de conexiones ociosas y la vida de las conexiones persistentes siguen
+siendo valores por defecto, como ya registra C2. La asimetría es, por tanto, de
+documentación y no de comportamiento —en gRPC el valor está declarado y en REST no—, y hay
+que declararla al redactar R2.
 
 ---
 
@@ -428,26 +458,44 @@ Es previsible, por tanto, que en el escenario de payload pequeño gRPC no muestr
 resulte desfavorable. Sería un resultado consistente con la literatura y no un defecto de
 implementación.
 
-**Ampliación con las mediciones de WP 2.2.** La verificación funcional dejó medianas de 50
-repeticiones sobre el sistema desplegado, en milisegundos:
+**Ampliación con las mediciones de la suite.** Medianas de 50 repeticiones sobre el sistema
+desplegado, en milisegundos, en las dos corridas de la suite sobre la versión REST: la de WP
+2.2 y la que cerró la tarea 2.3.2. Entre las dos no cambió el código de los servicios: solo la
+línea de Maven de los cuatro `Dockerfile`, que pasó a activar el perfil `rest`.
 
-| Medida | Mediana |
-|---|---|
-| `catalog-service` | 1,333 |
-| `inventory-service` | 0,670 |
-| `pricing-service` | 0,724 |
-| Suma de las tres en secuencia | 2,726 |
-| Orquestador, una solicitud completa | 3,720 |
-| Sobrecoste propio del orquestador | 2,387 |
+| Medida | 14 sep 2026 | 28 sep 2026 |
+|---|---|---|
+| `catalog-service` | 1,333 | 1,012 |
+| `inventory-service` | 0,670 | 0,984 |
+| `pricing-service` | 0,724 | 0,937 |
+| Suma de las tres en secuencia | 2,726 | 2,933 |
+| Orquestador, una solicitud completa | 3,720 | 6,383 |
+| Sobrecoste propio del orquestador | 2,387 | 5,371 |
+
+El sobrecoste propio es la mediana del orquestador menos la de la llamada más lenta.
 
 El dato que importa para la discusión: **el sobrecoste fijo del orquestador es del mismo
-orden que la latencia de las tres llamadas internas juntas.** Recepción en Tomcat, dos
-conversiones de Jackson y la propia pila de cliente HTTP cuestan tanto como todo el
-scatter-gather que envuelven.
+orden que la latencia de las tres llamadas internas juntas, o mayor.** Recepción en Tomcat,
+dos conversiones de Jackson y la propia pila de cliente HTTP cuestan tanto como todo el
+scatter-gather que envuelven. **El hallazgo es esa magnitud, no el valor absoluto**, que
+cambió de una corrida a otra.
 
 Con payloads de este tamaño, por tanto, no solo cabe esperar que gRPC no muestre ventaja:
 buena parte del tiempo de respuesta medido desde k6 no será atribuible al protocolo en
 ninguna de las dos versiones. Ver la entrada 23, que trata de cómo aislarlo.
+
+**La medida no fue reproducible entre corridas.** La mediana del orquestador varió un 72 %
+entre las dos, de 3,720 a 6,383 ms, sobre el mismo sistema y sin cambios de código. Una
+variación de ese tamaño entre dos corridas del mismo sistema es mayor que varias de las
+diferencias entre REST y gRPC que el corpus reporta para payloads pequeños. **Pendiente de
+cita:** esta comparación con el corpus se afirmó de memoria, y los artículos no están en el
+repositorio; hay que respaldarla con las cifras y las referencias antes de usarla en el
+documento. Dos consecuencias:
+
+- Respalda empíricamente la entrada 10: las 20 solicitudes de calentamiento de D-140 no
+  bastaron para que la medida fuera reproducible.
+- Respalda la entrada 21: una deriva de esa magnitud, alineada con la variable en estudio,
+  sería indistinguible de un efecto del protocolo.
 
 **Salvedad sobre estas cifras.** Se tomaron desde el host, atravesando los puertos
 publicados, no desde dentro de la red de Compose. Sirven para establecer el orden de
@@ -498,6 +546,18 @@ versiones atribuible a la biblioteca y no al protocolo.
 **Cómo verificar:** la JVM puede registrar eventos de fijación durante la ejecución. Basta
 una corrida de alta concurrencia con ese registro activo, en ambas versiones.
 
+**Lado gRPC (tarea 2.3.3).** Con el stub bloqueante, la llamada entera corre en el hilo
+virtual del fan-out, y es ahí donde espera: grpc-java crea para cada llamada un executor sin
+hilos propios, y el hilo que llama lo drena mientras espera la respuesta. El punto de bloqueo
+concreto a examinar es, por tanto, esa espera del stub (`ThreadlessExecutor#waitAndDrain` en
+`ClientCalls`). En el código de grpc-java 1.83.1 es un `LockSupport.park`, sin ningún bloque
+`synchronized` en ese camino, que un hilo virtual resuelve desmontándose; la corrida de
+verificación sigue siendo necesaria.
+
+Refuerza la equivalencia estructural: en las dos versiones es el hilo virtual del fan-out el
+que espera la respuesta. En REST espera el `CompletableFuture` de `sendAsync`; en gRPC, la
+espera del stub.
+
 ---
 
 ## 15. Semántica exacta del timeout de lectura
@@ -531,8 +591,9 @@ abre una nueva al restaurarlo.
 
 ## 16. No equivalencia entre el timeout REST y el deadline gRPC
 
-**Estado:** decidida con una condición; verificación y mitigación pendientes
-**Momento:** WP 2.3 para el deadline; R3 o R5 para la mitigación.
+**Estado:** decidida con una condición; deadline aplicado en la tarea 2.3.3; condición de los
+workers, verificación y mitigación pendientes
+**Momento:** tarea 2.3.4 para la condición de los workers; R3 o R5 para la mitigación.
 
 `CLAUDE.md` exige timeouts idénticos en ambas versiones. Fijar el mismo número **no cumple
 ese requisito**, porque los mecanismos no son equivalentes.
@@ -571,6 +632,22 @@ saturación patológica, de modo que la exclusión tiene un costo prácticamente
 **Nota adicional:** el timeout de conexión solo se paga al abrir conexiones nuevas, es decir,
 durante la rampa inicial de cada escenario. Es una razón más a favor de la fase de
 calentamiento de la entrada 10.
+
+**Deadline aplicado y comprobado (tarea 2.3.3).** El orquestador gRPC toma el deadline de la
+propiedad de cada canal, que lee `scattergather.timeout` (D-179), y el soporte lo calcula en
+cada llamada. Comprobado con workers simulados que completan el saludo HTTP/2 y no responden
+nunca: tres solicitudes, iniciadas más de 10 s después de crear los stubs, fallaron con 502 a
+los 10,06 s cada una, y en la red cada llamada llevó su propia cabecera `grpc-timeout` de unos
+10 s. Dos hechos más de esa misma prueba:
+
+- **El deadline cubre también la conexión.** La primera llamada de cada canal salió con 9,85 s
+  de plazo: los 0,15 s restantes se consumieron en abrir la conexión. En REST el timeout de
+  conexión y el de lectura son plazos separados de 10 s cada uno, de modo que, en el peor
+  caso, una llamada que tenga que abrir conexión puede tardar hasta 20 s en fallar.
+- **Al vencer el deadline, HTTP/2 solo cancela el flujo.** El cliente envió RST_STREAM y siguió
+  usando la misma conexión para las llamadas siguientes: una conexión por worker en toda la
+  prueba. Confirma, del lado gRPC, la diferencia residual descrita arriba; el lado REST sigue
+  pendiente en la entrada 15.
 
 ---
 
@@ -624,12 +701,27 @@ depende de la métrica elegida.
 **Riesgo operativo asociado:** un límite de memoria calibrado con la versión REST puede
 resultar insuficiente para la versión gRPC y matar contenedores en plena campaña.
 
+**Memoria que escala con los núcleos, solo en gRPC (tarea 2.3.3).** Dos componentes de la
+versión gRPC crecen con el número de procesadores visibles, y los dos viven fuera del heap:
+
+- **Pilas de los hilos de Netty.** Son hilos de plataforma, uno por procesador visible (entrada
+  19): 20 en el host de desarrollo, frente a los tres hilos de selector de la versión REST.
+- **Arenas del asignador de buffers.** grpc-java crea su propio asignador agrupado de Netty, y
+  este dimensiona sus arenas por número de núcleos: dos por procesador, con un tope que
+  depende de la memoria disponible (Netty 4.2.17). La memoria nativa de buffers directos
+  escala, por tanto, con lo mismo que los hilos.
+
+Con el heap como métrica, esta diferencia quedaría entera fuera de la medición. Es un motivo
+más para medir el consumo total del contenedor, o heap y memoria nativa por separado.
+
 ---
 
 ## 19. Hilos de plataforma internos de la biblioteca de red
 
-**Estado:** a registrar como limitación
-**Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2.
+**Estado:** a registrar como limitación; número del lado gRPC medido en la tarea 2.3.3, a
+confirmar en R4
+**Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2; validación de
+R4 para el número definitivo.
 
 La versión REST crea un cliente HTTP por worker, y cada cliente mantiene su propio hilo de
 plataforma interno: tres hilos que no aparecen en el código y sí en las métricas de recursos.
@@ -642,6 +734,34 @@ entrada 2, y conviene declararla junto con ella en lugar de por separado.
 de conexiones, de modo que la carga hacia un worker no compite por conexiones con la de otro;
 y la estructura resultante —tres clientes frente a tres canales gRPC— hace que ambas
 versiones tengan la misma forma.
+
+**Lado gRPC, medido en la tarea 2.3.3.** Fuera de contenedores, sobre el orquestador gRPC con
+tres workers simulados:
+
+- Los tres canales no tienen hilos propios. Comparten el grupo de event loops de Netty que
+  grpc-java crea para todo el proceso, con un hilo por procesador visible para la JVM, y el
+  grupo arranca completo con la primera llamada aunque solo haya tres conexiones: 20 hilos en
+  el host de desarrollo, que tiene 20 procesadores lógicos.
+- Se suman los hilos del executor por defecto de grpc-java, que entre otras cosas resuelve las
+  direcciones de los canales: 3 en la medición. Es un pool en caché, de modo que esos hilos se
+  retiran tras un minuto sin uso.
+
+**Números medidos: 20 hilos de E/S en gRPC frente a 3 en REST.** La asimetría no es, por
+tanto, de tres hilos frente a unos pocos, sino de tres frente al número de procesadores
+visibles. Y solo la versión gRPC depende del límite de CPU (entrada 5): la JVM ve los
+procesadores que el límite le asigna, y el grupo de Netty se dimensiona con ellos, mientras
+que los tres hilos de REST son uno por cliente HTTP (D-062) con cualquier límite. Las pilas de
+esos hilos, y las arenas del asignador de buffers que escalan con lo mismo, viven fuera del
+heap (entrada 18). Los workers gRPC tendrán además los hilos de su propio servidor (tarea
+2.3.4).
+
+**El número de hilos no se fija, deliberadamente.** Fijarlo —con la propiedad del sistema
+`io.netty.eventLoopThreads` o con un grupo propio en cada canal— apartaría a gRPC de su
+configuración idiomática, que es el argumento con el que la entrada 2 mantuvo Netty. Se
+acepta y se declara.
+
+**Señalado para R4:** medir el número dentro de los contenedores, con los límites
+definitivos.
 
 ---
 
@@ -679,6 +799,10 @@ del protocolo.
 **Mitigación:** aleatorizar o alternar el orden de las corridas entre versiones, de modo que
 cualquier deriva sistemática se reparta entre ambas en lugar de acumularse en una. Es una
 decisión de diseño experimental, no de configuración.
+
+**Respaldo empírico (entrada 12).** Entre dos corridas de la suite sobre el mismo sistema,
+sin cambios de código, la mediana del orquestador varió un 72 %. Una deriva de esa magnitud,
+alineada con la variable en estudio, sería indistinguible de un efecto del protocolo.
 
 **Alcance de los límites de recursos, a declarar en limitaciones:** los cgroups reparten
 tiempo de CPU, pero no la caché del procesador, ni el ancho de banda de memoria, ni la pila
@@ -823,7 +947,8 @@ obligaría a mirar. Se registra para que, cuando eso ocurra, la causa esté ya d
 
 ## 27. Valores por defecto del soporte gRPC a neutralizar en WP 2.3
 
-**Estado:** decidida, a aplicar en WP 2.3
+**Estado:** decidida; lado cliente aplicado y comprobado en la tarea 2.3.3, lado servidor a
+aplicar en la tarea 2.3.4
 **Momento:** WP 2.3; de nuevo al montar la infraestructura de medición de R4.
 
 El soporte gRPC de Spring Boot trae activados por defecto componentes sin equivalente en la
@@ -862,6 +987,24 @@ versiones, nunca activada como efecto secundario de agregar una dependencia.
 
 **Fuera de la regla:** las métricas de proceso, como la CPU y la memoria de la JVM, no actúan
 por solicitud.
+
+**Comprobado en la tarea 2.3.3, lado cliente.**
+
+- **Interceptor de observación del cliente.** El soporte lo registraría en cada canal solo si
+  estuvieran `micrometer-core`, donde vive la clase del interceptor, y un bean
+  `ObservationRegistry`. No hay ninguno de los dos, y el informe de condiciones de Spring Boot
+  lo confirma en funcionamiento. Aun así se desactiva por propiedad (D-186), para que deje de
+  depender del classpath.
+- **Consecuencia crítica: descartada.** El starter de cliente gRPC no arrastra
+  `spring-boot-micrometer-observation` ni `micrometer-core`. Comparadas las dependencias
+  efectivas de los dos orquestadores, los 39 artefactos del REST están en el gRPC con las
+  mismas versiones, y los 37 que añade el gRPC son gRPC, Netty, Protobuf, Guava y el propio
+  soporte gRPC de Spring. `micrometer-observation` está en los dos, y en los dos lo trae
+  `spring-web`. `WebMvcObservationAutoConfiguration` no se activa en el orquestador gRPC por el
+  mismo motivo que en el REST, la falta de `ObservationProperties`, según el informe de
+  condiciones.
+- **Sin servidor gRPC en el orquestador.** El starter de cliente no incluye el módulo de
+  servidor, y ninguna autoconfiguración de servidor aparece en el informe.
 
 ---
 
@@ -925,6 +1068,50 @@ reproducibilidad que verifica la actividad V2.1.
 
 ---
 
+## 30. Reconexión con espera creciente en los canales gRPC
+
+**Estado:** no decidido
+**Momento:** R5, junto con la mitigación de la entrada 16. WP 2.4 la vigila por si afecta a la
+espera de disponibilidad tras el caso 3.
+
+Cuando la conexión con un worker falla, el canal gRPC no vuelve a intentarla en cada llamada.
+Queda en fallo transitorio, las llamadas fallan de inmediato sin tocar la red, y la conexión
+se reintenta con una espera exponencial: 1 s la primera vez, multiplicada por 1,6 en cada
+fallo, hasta 2 min, con una variación aleatoria del 20 %. Son los valores por defecto de
+grpc-java, y el soporte de Spring Boot no ofrece propiedades para cambiarlos.
+
+Comprobado en la tarea 2.3.3, con los tres workers inaccesibles: la primera solicitud falló en
+0,16 s, intentando conectar, y las siguientes en 0,003 s, sin intentarlo.
+
+La versión REST no tiene equivalente: el cliente de la JDK intenta abrir una conexión en cada
+solicitud que no encuentra una disponible.
+
+**No es un mecanismo de resiliencia de los que prohíbe CLAUDE.md §2.** No repite ninguna
+llamada, no enmascara ningún error y, mientras el worker está caído, no cambia el desenlace de
+ninguna solicitud: falla en las dos versiones. Lo que cambia es el costo de fallar, y ahí la
+asimetría es medible: 0,16 s la primera vez y 0,003 s las siguientes en gRPC, frente a REST,
+que paga un intento de conexión en cada llamada. Viene con el canal de grpc-java; no se
+introdujo en el sistema.
+
+**Se parece a un cortacircuitos, y no lo es.** Como un cortacircuitos, deja de intentar y
+falla de inmediato durante una espera. Pero un cortacircuitos abre por la tasa de errores de
+las llamadas y rechaza llamadas por política, aunque el destino esté disponible. Aquí el
+estado lo fija el último intento de conexión: mientras la conexión existe, el canal no rechaza
+ninguna llamada.
+
+La única ventana en que el desenlace sí difiere es la recuperación: tras restaurar un worker,
+la versión gRPC sigue fallando hasta el siguiente intento de conexión, cuando REST ya
+respondería, y esa espera crece con la duración del corte. Afecta a los casos de la suite que
+detienen un worker (D-134), cuya espera de disponibilidad (D-132) admite hasta 90 s: holgado
+para un corte de segundos, no para uno de minutos.
+
+Ninguna corrida válida lo activa: solo aparece con un worker inaccesible.
+
+**A decidir en R5,** junto con la mitigación de la entrada 16: si se acepta como
+comportamiento propio de la biblioteca y se declara, o si se ajusta.
+
+---
+
 ## Correcciones documentales
 
 No son decisiones pendientes: son afirmaciones que hoy están escritas y que no se sostienen.
@@ -949,6 +1136,12 @@ La conclusión no cambia; la justificación aguanta mucho mejor una pregunta del
 
 *Pendiente asociado:* qué activa exactamente el soporte gRPC de Spring Boot 4 debe
 verificarse en WP 2.3, revisando las condiciones de su autoconfiguración.
+
+*Avance en la tarea 2.3.3, lado cliente:* el soporte de cliente se activa con la sola
+presencia de las clases de stub de grpc-java y de Spring gRPC en el classpath. Crea la fábrica
+de canales para Netty, porque está `grpc-netty`, y no crea ningún servidor: el starter de
+cliente no incluye el módulo de servidor. Comprobado con el informe de condiciones de Spring
+Boot sobre el orquestador gRPC. Queda el lado servidor, en la tarea 2.3.4.
 
 *Segunda ubicación:* el mismo argumento débil figuraba en el comentario de
 `domain/pom.xml`, donde también quedó enmendado.
@@ -993,11 +1186,12 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (parcialmente cerrada), 2 (parcialmente cerrada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada), 27 (a aplicar, ampliada), 28 (resuelta), 29 (abierta), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado abierto) |
-| Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta), 23 (abierta), 25 (abierta) |
-| WP 4.1 (21 sep – 11 oct) | 5 (abierta), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |
-| Validación de R4 | 9 (abierta, ampliada), 14 (abierta) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta), 11 (a documentar, ampliada), 21 (abierta), 24 (abierta) |
+| WP 2.3 (7–13 sep) | 1 (resuelta), 2 (parcialmente cerrada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (parcialmente cerrada, ampliada), 28 (resuelta), 29 (abierta), C1 (parcialmente cerrada: corrección aplicada, pendiente asociado verificado en el lado cliente y abierto en el servidor) |
+| WP 2.4 (14–20 sep) | 30 (abierta: a vigilar tras el caso 3) |
+| Redacción R2 (14–20 sep) | 2 (parcialmente cerrada) + 19 (a documentar), 7 (a documentar), 8 (a documentar), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
+| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta, ampliada), 23 (abierta), 25 (abierta) |
+| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |
+| Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta) |
 | Antes de la campaña R6 | 17 (abierta) |
-| Análisis R6 | 12 (a documentar, ampliada), 20 (abierta) |
+| Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (abierta) |
