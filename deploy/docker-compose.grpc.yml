@@ -1,0 +1,81 @@
+# Despliegue de la versión gRPC del sistema experimental.
+#
+# Espejo de docker-compose.rest.yml: los mismos servicios, con los mismos nombres y los
+# mismos puertos. Difiere solo en el nombre de proyecto, en los Dockerfile que construye y
+# en las tres variables de entorno del orquestador, que apuntan a canales gRPC en lugar de
+# a URL base. Cualquier cambio aquí debe replicarse en el de la versión REST.
+#
+# Alcance de esta etapa, fijado por la entrada 5 de docs/decisiones-pendientes.md:
+# el objetivo es que el sistema levante y responda, no que mida. Por eso aquí NO hay
+# límites de CPU ni de memoria, ni flags de JVM. Esos parámetros condicionan directamente
+# dos de las cuatro métricas del experimento, deben justificarse en el documento de tesis
+# y se definen en WP 4.1, junto con los escenarios de carga.
+#
+# Uso:
+#   docker compose -f deploy/docker-compose.grpc.yml up --build
+#
+# Solo uno de los dos despliegues puede estar levantado a la vez: los dos publican los
+# puertos 8080 a 8083 del host. Antes de levantar este hay que bajar el REST:
+#   docker compose -f deploy/docker-compose.rest.yml down
+#
+# El contexto de construcción es la raíz del repositorio, porque los módulos de protocolo
+# dependen de domain y las imágenes se compilan desde el código fuente.
+
+# Nombre de proyecto explícito. Sin él, Compose lo deriva del directorio («deploy») y
+# ambas versiones del sistema competirían por los mismos nombres de imagen, de contenedor y
+# de red. Con nombres propios, las imágenes de las dos versiones se conservan a la vez y
+# alternar entre ellas no obliga a reconstruir; lo que no pueden es estar en marcha a la
+# vez, por los puertos.
+name: scattergather-grpc
+
+services:
+
+  # Los nombres de servicio son los del Anexo D, los mismos que en la versión REST. Compose
+  # los publica como nombres de host en la red del despliegue, de modo que el orquestador
+  # alcanza a los workers por nombre. La suite de extremo a extremo detiene y congela
+  # servicios por estos nombres, y por eso funciona sin cambios sobre las dos versiones.
+  catalog-service:
+    build:
+      context: ..
+      dockerfile: grpc/catalog-grpc/Dockerfile
+    ports:
+      - "8081:8081"
+
+  inventory-service:
+    build:
+      context: ..
+      dockerfile: grpc/inventory-grpc/Dockerfile
+    ports:
+      - "8082:8082"
+
+  pricing-service:
+    build:
+      context: ..
+      dockerfile: grpc/pricing-grpc/Dockerfile
+    ports:
+      - "8083:8083"
+
+  orchestrator-service:
+    build:
+      context: ..
+      dockerfile: grpc/orchestrator-grpc/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      # Sobrescriben los target de application.yml, que apuntan a localhost y solo sirven
+      # para ejecutar el sistema fuera de contenedores. Dentro de la red de Compose la
+      # resolución es por nombre de servicio.
+      SPRING_GRPC_CLIENT_CHANNEL_CATALOG_TARGET: dns:///catalog-service:8081
+      SPRING_GRPC_CLIENT_CHANNEL_INVENTORY_TARGET: dns:///inventory-service:8082
+      SPRING_GRPC_CLIENT_CHANNEL_PRICING_TARGET: dns:///pricing-service:8083
+    depends_on:
+      # Ordena el arranque, sin esperar a que los workers estén listos. No hace falta:
+      # el orquestador no contacta a ningún worker durante su arranque, solo al atender
+      # una solicitud. Los canales gRPC se crean al arrancar, pero no conectan hasta la
+      # primera llamada. No se usan healthchecks.
+      - catalog-service
+      - inventory-service
+      - pricing-service
+
+# Sin política de restart, deliberadamente. Un contenedor que se reinicia solo enmascara
+# fallos, y la tasa de error es un criterio de validez de las corridas.

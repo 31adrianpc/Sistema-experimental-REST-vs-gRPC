@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-207`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-217`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -459,3 +459,55 @@ un cierre de conexión, por tres motivos comprobados en el código de grpc-java 
    seguido (`MAX_PING_STRIKES` = 2), sin ninguna respuesta enviada entre medio.
 
 No se baja el tiempo permitido.
+
+## 14. Despliegue gRPC (tarea 2.3.5)
+
+Rutas abreviadas: los Dockerfile están en `grpc/<servicio>-grpc/Dockerfile`, y el despliegue
+en `deploy/docker-compose.grpc.yml`.
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-208 | Cuatro Dockerfile con la estructura de los REST, replicando D-087 a D-096, D-101 y D-102: multietapa desde el código fuente, `maven:3.9.16-eclipse-temurin-21` y `eclipse-temurin:21.0.12_8-jre` con la etiqueta exacta, caché de BuildKit con `sharing=locked`, `-DskipTests`, `EXPOSE` como documentación, sin usuario no-root y `ENTRYPOINT` sin flags de JVM | `grpc/<servicio>-grpc/Dockerfile` | Prompt 2.3.5 | *pendiente* |
+| D-209 | Dos diferencias con los Dockerfile REST, y ninguna más: copian `grpc` en lugar de `rest` y activan `-Pgrpc`. La ruta del módulo en `-pl` y en el `COPY --from` sigue de ellas | `COPY grpc ./grpc` de la etapa `build`; `RUN` de la etapa `build`, `-Pgrpc` | Prompt 2.3.5 | Ver entrada 28 |
+| D-210 | Encabezado de comentario común a los ocho Dockerfile: declara las dos diferencias entre versiones y exige replicar cualquier cambio en los otros siete. En los cuatro REST cambian solo comentarios, ninguna instrucción | `rest/*/Dockerfile` y `grpc/*/Dockerfile`, comentario de cabecera y comentario sobre `-pl … -am` | Prompt 2.3.5 pide la coherencia; la redacción, y unificar también el comentario de `-pl … -am`, que ahora nombra el contrato de `grpc/proto`, son Iniciativa | *pendiente* |
+| D-211 | Nombre de proyecto explícito `scattergather-grpc` | `docker-compose.grpc.yml`, `name` | Prompt 2.3.5 + D-097 | *pendiente* |
+| D-212 | Los cuatro nombres de servicio del Anexo D, los mismos que en la versión REST. La suite de extremo a extremo detiene y congela servicios por nombre | `docker-compose.grpc.yml`, claves bajo `services` | Prompt 2.3.5 + D-085 | *pendiente* |
+| D-213 | El resto, espejo del Compose REST: los cuatro puertos publicados (D-098), `depends_on` sin espera de disponibilidad (D-099), sin política de `restart` (D-100), sin healthchecks (D-084) y sin límites de recursos ni flags de JVM (D-083) | `docker-compose.grpc.yml`, `ports` y `services.orchestrator-service.depends_on`; ausencias | Prompt 2.3.5 | Ver entrada 5 |
+| D-214 | Destinos de los tres canales inyectados por variable de entorno, `SPRING_GRPC_CLIENT_CHANNEL_CATALOG_TARGET` y equivalentes, con la forma `dns:///<servicio>:<puerto>` de D-178 | `docker-compose.grpc.yml`, `services.orchestrator-service.environment` | Prompt 2.3.5 + D-178 | *pendiente* |
+| D-215 | Los dos despliegues publican los mismos puertos del host, 8080 a 8083, de modo que solo uno puede estar levantado a la vez. No se desplazan los del gRPC: los puertos los fija CLAUDE.md §6, y la suite y el generador de carga apuntan a `localhost:8080` en las dos versiones | `docker-compose.grpc.yml` y `docker-compose.rest.yml`, `ports` | Prompt 2.3.5 pide registrarlo + CLAUDE.md §6 | Ver entradas 10 y 21 |
+| D-216 | `.dockerignore` sin cambios: sus patrones ya cubren el árbol `grpc/`, incluido `**/target/` | `.dockerignore` | Iniciativa (decisión de no modificar) | *pendiente* |
+| D-217 | Comentarios del Compose REST precisados: las dos versiones conservan sus imágenes a la vez, pero no pueden estar en marcha a la vez, y el uso de cada archivo indica bajar el otro despliegue antes. El comentario anterior decía que los dos podían «coexistir» | `docker-compose.rest.yml`, comentarios de cabecera y de `name`; los mismos en `docker-compose.grpc.yml` | Iniciativa | *pendiente* |
+
+**Imágenes.** Las cuatro imágenes gRPC se construyeron con `docker compose -f
+deploy/docker-compose.grpc.yml build`. Las ocho imágenes del sistema comparten sus siete
+primeras capas —la imagen `eclipse-temurin:21.0.12_8-jre` y el `WORKDIR`— y difieren solo en la
+capa del jar; las ocho declaran `JAVA_VERSION=jdk-21.0.12+8` y el mismo `ENTRYPOINT`.
+
+**Colisión de puertos, comprobada.** Con el despliegue REST en marcha, `up -d` del gRPC falló
+al publicar el 8081 («port is already allocated»). No llegó a arrancar ningún contenedor gRPC,
+y el REST siguió respondiendo 200. El fallo es inmediato y visible: no hay forma de medir por
+error una versión creyendo que se mide la otra.
+
+**Los canales no conectan al arrancar, comprobado.** Con el despliegue gRPC recién levantado y
+ninguna solicitud atendida, el orquestador no tenía ninguna conexión abierta hacia los puertos
+8081 a 8083; tras tres solicitudes, tenía una por worker. Por eso `depends_on` basta, como en
+REST.
+
+**Tiempo de arranque.** Desde el `up -d` hasta la primera respuesta correcta, sondeando cada
+50 ms, en tres corridas alternadas de cada versión:
+
+| | REST | gRPC |
+|---|---|---|
+| Primera respuesta 200 correcta | 3,10 – 3,17 s | 3,18 – 3,21 s |
+| Solicitudes con 502 antes de ella | 0 | 0 |
+| Orquestador listo | 2,81 – 2,89 s | 2,72 – 2,79 s |
+| Último worker listo | 2,67 – 2,71 s | 2,31 – 2,37 s |
+
+En los dos despliegues los workers quedan listos antes que el orquestador, de modo que
+ninguna solicitud encuentra un worker ausente y la espera de reconexión de la entrada 30 no
+interviene. Con el sistema caído a medias sí interviene; ver la entrada 30.
+
+**Solicitud manual.** Los identificadores 1, 42 y `Long.MAX_VALUE` devolvieron las nueve
+componentes del conjunto de referencia sin diferencias, y un JSON idéntico byte a byte al del
+despliegue REST. Se cumple el criterio de cierre de WP 2.3. La suite de extremo a extremo no se
+ejecutó: es la tarea 2.4.1.

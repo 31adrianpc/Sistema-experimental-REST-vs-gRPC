@@ -309,6 +309,7 @@ Versión REST implementada y verificada funcionalmente: WP 2.1 y WP 2.2 cerrados
 verificación consta en `docs/reporte-pruebas-funcionales-rest.md`, que consigna la
 revisión `f29dee0`.
 
-Versión gRPC en implementación: WP 2.3 en curso. El árbol `grpc/` se crea en la
-tarea 2.3.2. El desglose de tareas, su estado y los criterios de cierre están en
-`docs/plan-r2.md`.
+Versión gRPC implementada: WP 2.3 cerrado. Se despliega con
+`deploy/docker-compose.grpc.yml`; su verificación funcional es WP 2.4, pendiente. Solo uno
+de los dos despliegues puede estar levantado a la vez, porque publican los mismos puertos.
+El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.

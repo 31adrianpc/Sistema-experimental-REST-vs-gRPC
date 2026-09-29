@@ -9,13 +9,18 @@
 # Uso:
 #   docker compose -f deploy/docker-compose.rest.yml up --build
 #
+# Solo uno de los dos despliegues puede estar levantado a la vez: los dos publican los
+# puertos 8080 a 8083 del host. Antes de levantar este hay que bajar el gRPC:
+#   docker compose -f deploy/docker-compose.grpc.yml down
+#
 # El contexto de construcción es la raíz del repositorio, porque los módulos de protocolo
 # dependen de domain y las imágenes se compilan desde el código fuente.
 
 # Nombre de proyecto explícito. Sin él, Compose lo deriva del directorio («deploy») y
-# ambas versiones del sistema competirían por los mismos nombres de imagen y de red. El
-# despliegue gRPC usará su propio nombre, de modo que los dos puedan coexistir sin
-# pisarse ni obligar a reconstruir al alternar entre ellos.
+# ambas versiones del sistema competirían por los mismos nombres de imagen, de contenedor y
+# de red. El despliegue gRPC tiene su propio nombre, scattergather-grpc: con nombres
+# propios, las imágenes de las dos versiones se conservan a la vez y alternar entre ellas
+# no obliga a reconstruir; lo que no pueden es estar en marcha a la vez, por los puertos.
 name: scattergather-rest
 
 services:

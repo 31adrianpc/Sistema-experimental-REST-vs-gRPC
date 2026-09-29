@@ -1,9 +1,11 @@
 # Imagen de orchestrator-service, versión REST.
 #
-# Los cuatro Dockerfile del sistema son idénticos salvo el módulo que construyen y el
-# puerto que exponen. Cualquier cambio aquí debe replicarse en los otros tres, y en los
-# de la versión gRPC cuando existan: una diferencia de imagen base, de JDK o de arranque
-# entre servicios introduciría una variable ajena al protocolo.
+# Los ocho Dockerfile del sistema, cuatro por versión, son idénticos salvo el módulo que
+# construyen y el puerto que exponen. Entre las dos versiones difieren además en dos
+# puntos, y en ninguno más: el árbol de código que se copia, rest o grpc, y el perfil de
+# Maven que se activa, -Prest o -Pgrpc. Cualquier cambio aquí debe replicarse en los otros
+# siete: una diferencia de imagen base, de JDK o de arranque entre servicios o entre
+# versiones introduciría una variable ajena al protocolo.
 #
 # Orquestador: recibe la solicitud del generador de carga y agrega las respuestas de los tres workers.
 
@@ -17,7 +19,8 @@ COPY pom.xml ./
 COPY domain ./domain
 COPY rest ./rest
 
-# -pl con -am construye el módulo y sus dependencias internas (domain), y nada más.
+# -pl con -am construye el módulo y sus dependencias internas, y nada más: domain y, en
+# la versión gRPC, también el contrato de grpc/proto.
 # La caché de BuildKit evita que cada una de las cuatro imágenes vuelva a descargar el
 # árbol completo de dependencias. sharing=locked serializa el acceso, porque el
 # repositorio local de Maven no admite escritura concurrente de forma segura. Afecta

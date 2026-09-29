@@ -182,6 +182,10 @@ límite no fija los hilos de E/S, que siguen a las conexiones: dos por worker co
 única del orquestador (entrada 19). El límite de CPU sí sigue fijando, en los cuatro procesos,
 cuántas arenas tiene disponibles el asignador de buffers (entrada 18).
 
+**Para la tarea 2.3.5:** el `docker-compose` de la versión gRPC replica el mismo alcance: sin
+límites de recursos ni flags de tuning (D-213), con la misma imagen base que la versión REST
+(entrada 22).
+
 ---
 
 ## 6. Compatibilidad Mockito / JUnit
@@ -332,6 +336,20 @@ En REST, el caché de conexiones ociosas y la vida de las conexiones persistente
 siendo valores por defecto, como ya registra C2. La asimetría es, por tanto, de
 documentación y no de comportamiento —en gRPC el valor está declarado y en REST no—, y hay
 que declararla al redactar R2.
+
+**Arranque en frío en cada cambio de versión (tarea 2.3.5).** Los dos despliegues publican los
+mismos puertos del host y no pueden estar levantados a la vez (D-215). Alternar el orden de las
+corridas entre versiones, como pide la entrada 21, obliga a bajar un despliegue y levantar el
+otro, y cada cambio arranca las cuatro JVM en frío. Los costos únicos de esta entrada se pagan
+entonces en cada corrida y no una vez por campaña, y la fase de calentamiento tiene que
+dimensionarse para ese caso.
+
+El arranque en sí no difiere de forma apreciable entre versiones. Desde el `up -d` hasta la
+primera respuesta correcta: 3,10 – 3,17 s en REST y 3,18 – 3,21 s en gRPC, tres corridas
+alternadas de cada una (tabla en la §14 de `decisiones-tomadas.md`). La primera solicitud sí
+cuesta algo más en gRPC: llegó unos 0,45 s después de quedar listo el orquestador, frente a unos
+0,3 s en REST, con la resolución de unos 60 ms que da el sondeo. Es el costo de la primera
+llamada de cada canal que ya describe esta entrada.
 
 ---
 
@@ -884,6 +902,13 @@ tiempo de CPU, pero no la caché del procesador, ni el ancho de banda de memoria
 de red del kernel, que es única y compartida por los cuatro contenedores y por el generador
 de carga. Es la misma amenaza que Vairam et al. (2026) declaran sobre su propio estudio.
 
+**Consecuencia operativa de alternar (tarea 2.3.5).** Los dos archivos de Compose publican los
+mismos puertos del host, de modo que solo un despliegue puede estar levantado a la vez (D-215).
+Alternar o aleatorizar el orden obliga a bajar un despliegue y levantar el otro entre corridas,
+y cada cambio tiene un costo de arranque en frío que se suma a lo que trata la entrada 10 sobre
+el calentamiento. Lo pagan las dos versiones por igual, en cada cambio. Las imágenes sí se
+conservan a la vez, de modo que alternar no obliga a reconstruir.
+
 ---
 
 ## 22. Etiqueta exacta de la imagen base, y JRE frente a JDK
@@ -912,6 +937,18 @@ iniciarlas sobre un proceso en marcha.
 mediante flags de JVM, debe hacerse en una corrida de diagnóstico separada de las corridas
 de medición. Cualquier flag que quedara activo durante la medición tendría que estarlo de
 forma idéntica en ambas versiones.
+
+**La misma imagen en las dos versiones, comprobado (tarea 2.3.5).** Los cuatro Dockerfile gRPC
+usan las mismas dos etiquetas exactas que los REST (D-208). Las ocho imágenes comparten sus
+siete primeras capas —la imagen de ejecución y el `WORKDIR`— y difieren solo en la capa del
+jar; las ocho declaran `JAVA_VERSION=jdk-21.0.12+8` y el mismo `ENTRYPOINT`.
+
+La ausencia de `jcmd` afecta por igual a la versión gRPC. Los hilos de sus procesos se midieron
+en la tarea 2.3.4 fuera de contenedores (entrada 19); medirlos dentro de los contenedores, que
+es lo que la entrada 19 deja abierto, requiere resolver antes este punto.
+
+La imagen fija también la configuración de seguridad de la JVM, `conf/security/java.security`,
+y con ella la caché negativa de DNS de 10 s que interviene en la recuperación de la entrada 30.
 
 ---
 
@@ -1202,6 +1239,50 @@ para un corte de segundos, no para uno de minutos.
 
 Ninguna corrida válida lo activa: solo aparece con un worker inaccesible.
 
+**Medición en el despliegue (tarea 2.3.5).** Dos situaciones, con tres corridas alternadas de
+cada versión y el orquestador sondeado cada 50 ms:
+
+- **Arranque normal con `up -d`: no interviene.** En las dos versiones los workers quedan
+  listos antes que el orquestador, ninguna solicitud encuentra un worker ausente, y la primera
+  respuesta correcta llega a los 3,10 – 3,17 s en REST y a los 3,18 – 3,21 s en gRPC.
+- **Workers ausentes mientras el orquestador atiende: sí interviene.** Se arrancó solo el
+  orquestador, se le enviaron solicitudes durante 5 s con los workers sin arrancar, y después
+  se arrancaron. Desde el primer fallo hasta la primera respuesta correcta pasaron 10,11 –
+  10,16 s en REST y 16,27 – 16,76 s en gRPC. Contado desde que el último worker quedó listo,
+  unos 2,9 s en REST y 9,3 – 9,9 s en gRPC, con 36 o 37 solicitudes fallidas en ese intervalo
+  en REST y de 106 a 114 en gRPC.
+
+**En contenedores, lo que falla es la resolución del nombre, no la conexión.** Mientras el
+contenedor de un worker no corre, su nombre no resuelve en la red de Compose. Se comprobó con
+`getent` también para un worker detenido con `docker compose stop`, que es lo que hace el caso 3
+de la suite. La JVM guarda las resoluciones fallidas durante 10 s
+(`networkaddress.cache.negative.ttl=10`, en la configuración de seguridad de la imagen, entrada
+22), y las dos versiones resuelven a través de ella:
+
+- REST vuelve a consultar en la primera solicitud posterior al vencimiento de la caché, y se
+  recupera a los 10 s del primer fallo aunque el worker haya vuelto antes.
+- En gRPC, la resolución fallida deja el canal en espera con la misma política de esta
+  entrada: 1 s, multiplicado por 1,6, con un 20 % de variación. Los reintentos que caen dentro
+  de los 10 s de la caché fallan sin consultar, y el primero posterior llega hacia los 16 s. Hay
+  un canal por worker, cada uno con su propia secuencia, y la solicitud solo se completa cuando
+  se han recuperado los tres. Es la explicación consistente con las cifras; los intentos no se
+  trazaron uno a uno.
+
+La asimetría en el costo de fallar, medida en 2.3.3 con la conexión rechazada, no aparece cuando
+el nombre no resuelve: las dos versiones fallan desde la caché de la JVM sin tocar la red. El
+primer fallo costó de 133 a 138 ms en las dos, y los siguientes lo que tarda el propio sondeo.
+
+**Consecuencia para WP 2.4.** El caso 3 detiene `catalog-service` y lo vuelve a arrancar, de modo
+que reproduce esta situación con un solo canal: la versión gRPC tardará más que la REST en
+volver a responder. La espera de disponibilidad de D-132, de hasta 90 s, cubre con holgura las
+cifras medidas aquí; la espera crece con la duración del corte, como se dice arriba.
+
+**Para la decisión de R5, son dos mecanismos y solo uno es propio de gRPC.** La caché negativa
+de DNS es un valor por defecto de la JVM, común a las dos versiones, que fija la imagen y que no
+está declarado en la configuración, la misma situación que la entrada 17 describe para los
+valores por defecto de las bibliotecas. La espera creciente es de grpc-java. La decisión tiene
+que abarcar los dos.
+
 **A decidir en R5,** junto con la mitigación de la entrada 16: si se acepta como
 comportamiento propio de la biblioteca y se declara, o si se ajusta.
 
@@ -1291,11 +1372,11 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
 | WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (abierta), C1 (resuelta) |
-| WP 2.4 (14–20 sep) | 30 (abierta: a vigilar tras el caso 3) |
+| WP 2.4 (14–20 sep) | 30 (abierta, ampliada: a vigilar tras el caso 3) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta, ampliada), 23 (abierta), 25 (abierta) |
-| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada), 27 (a aplicar, ampliada), C3 (resuelta) |
+| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 17 (abierta) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (abierta) |

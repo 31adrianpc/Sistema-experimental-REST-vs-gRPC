@@ -16,7 +16,7 @@ versión solo se modifique la capa de comunicación y no la lógica de negocio.
 |---|---|---|---|---|
 | WP 2.1 | Implementar versión REST | 14 | 24 – 30 ago 2026 | Cerrado |
 | WP 2.2 | Verificar funcionalidad REST | 8 | 31 ago – 6 sep 2026 | Cerrado |
-| WP 2.3 | Implementar versión gRPC | 9 | 7 – 13 sep 2026 | En curso |
+| WP 2.3 | Implementar versión gRPC | 9 | 7 – 13 sep 2026 | Cerrado |
 | WP 2.4 | Verificar funcionalidad gRPC | 5.5 | 14 – 20 sep 2026 | Pendiente |
 
 Los desgloses y la actividad V2.1 reproducen literalmente los identificadores y los nombres
@@ -39,7 +39,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 2.2.2 | Diseñar e implementar casos de prueba funcionales (REST) | Cerrada |
 | 2.2.3 | Ejecutar pruebas y corregir errores detectados (REST) | — |
 
-## Desglose de WP 2.3 (en curso: solo queda 2.3.5)
+## Desglose de WP 2.3 (cerrado)
 
 | ID | Tarea | Estado |
 |---|---|---|
@@ -47,7 +47,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 2.3.2 | Definir archivo .proto y configurar generación de código | Cerrada |
 | 2.3.3 | Adaptar orquestador a gRPC reutilizando lógica de negocio | Cerrada |
 | 2.3.4 | Adaptar servicios worker a gRPC | Cerrada |
-| 2.3.5 | Configurar Docker Compose para versión gRPC | Pendiente |
+| 2.3.5 | Configurar Docker Compose para versión gRPC | Cerrada |
 
 **La tarea 2.3.1 está cerrada sin commit propio; no es una tarea omitida.** La selección de
 la librería de integración se resolvió en la entrada 1 de `decisiones-pendientes.md`, que

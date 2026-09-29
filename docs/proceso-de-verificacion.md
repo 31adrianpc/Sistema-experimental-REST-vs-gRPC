@@ -19,6 +19,9 @@ en marcha.
 
 ## Los tres pasos
 
+Los comandos se muestran para la versión REST. Para la gRPC basta con cambiar el archivo por
+`deploy/docker-compose.grpc.yml`.
+
 ### 1. Construir las imágenes, sin pruebas
 
 ```
@@ -35,6 +38,17 @@ unitarias dentro de cada imagen las repetiría cuatro veces sin añadir informac
 ```
 docker compose -f deploy/docker-compose.rest.yml up -d
 ```
+
+**Solo un despliegue puede estar levantado a la vez.** Los dos archivos de Compose publican los
+puertos 8080 a 8083 del host. Antes de desplegar una versión hay que bajar la otra; en este
+ejemplo, la gRPC:
+
+```
+docker compose -f deploy/docker-compose.grpc.yml down
+```
+
+Si se olvida, el `up -d` falla al publicar el primer puerto ocupado y no arranca ningún
+contenedor: no hay forma de verificar por error una versión creyendo que se verifica la otra.
 
 ### 3. Ejecutar la suite completa
 
@@ -93,7 +107,22 @@ mvn -B -Pe2e verify -De2e.compose=../deploy/docker-compose.grpc.yml
 ```
 
 Los nombres de servicio son los del Anexo D y coinciden en ambos archivos de Compose, de modo
-que los casos que detienen o congelan un worker funcionan sin cambios.
+que los casos que detienen o congelan un worker funcionan sin cambios. El orquestador escucha en
+el mismo puerto, de modo que tampoco hace falta cambiar la URL base.
+
+Antes, el despliegue REST tiene que estar bajado y el gRPC levantado:
+
+```
+docker compose -f deploy/docker-compose.rest.yml down
+```
+
+```
+docker compose -f deploy/docker-compose.grpc.yml up -d --build
+```
+
+Tras el caso que detiene un worker, la versión gRPC tarda más que la REST en volver a responder,
+por la espera de reconexión de sus canales. La espera de disponibilidad de la suite lo cubre;
+el detalle está en la entrada 30 de `decisiones-pendientes.md`.
 
 **El conjunto de respuestas de referencia no se regenera nunca desde la versión gRPC.** Se
 generó desde la versión REST, que se construye y verifica primero según el orden de trabajo
@@ -118,7 +147,8 @@ prueba de paralelismo congela los tres workers a la vez. Las tres restauran el d
 terminar, incluso si fallan a mitad.
 
 Si una ejecución se interrumpe de forma abrupta, puede quedar algún contenedor detenido o
-congelado. Se restaura con:
+congelado. Se restaura con los comandos siguientes, cambiando el archivo por
+`deploy/docker-compose.grpc.yml` si la suite corría contra la versión gRPC:
 
 ```
 docker compose -f deploy/docker-compose.rest.yml unpause catalog-service inventory-service pricing-service
