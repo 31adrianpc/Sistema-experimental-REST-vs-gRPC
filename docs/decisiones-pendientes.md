@@ -1184,9 +1184,9 @@ precede a `<modules>` como el que precede al perfil `e2e`.
 **Momento:** WP 2.3, antes de las tareas 2.3.3 y 2.3.4, que añaden los módulos gRPC que
 habrá que compilar.
 
-`protobuf-maven-plugin` 5.1.8, la versión que fija el padre (D-159), exige Maven 3.9.6 o
-posterior. El host de desarrollo tiene Maven 3.8.7, de modo que `mvn -Pgrpc` falla en él
-antes de generar código. Las imágenes no están afectadas: construyen con
+`protobuf-maven-plugin` 5.1.8, la versión que fija `spring-boot-dependencies` 4.1.1 (D-159),
+exige Maven 3.9.6 o posterior. El host de desarrollo tiene Maven 3.8.7, de modo que
+`mvn -Pgrpc` falla en él antes de generar código. Las imágenes no están afectadas: construyen con
 `maven:3.9.16-eclipse-temurin-21` (D-092). La compilación de la tarea 2.3.2 se verificó en esa
 misma imagen, ejecutada sobre el directorio del repositorio.
 

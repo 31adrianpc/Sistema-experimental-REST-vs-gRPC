@@ -30,7 +30,10 @@ import pe.edu.pucp.scattergather.domain.dto.ProductSummaryDTO;
  */
 final class DeployedSystem {
 
-    /** URL base del orquestador. Se sobrescribe con -De2e.baseUrl para la versión gRPC. */
+    /**
+     * URL base del orquestador. Es la misma en las dos versiones, que publican el orquestador
+     * en el mismo puerto; -De2e.baseUrl solo hace falta si se publicara en otro.
+     */
     static final String BASE_URL = System.getProperty("e2e.baseUrl", "http://localhost:8080");
 
     static final String RUTA_RESUMEN = "/api/products/summary";
@@ -69,8 +72,8 @@ final class DeployedSystem {
                 fail("""
                         El sistema responde en %s pero devuelve %d en lugar de 200.
                         Revisa que los cuatro servicios estén arriba:
-                          docker compose -f deploy/docker-compose.rest.yml ps
-                        """.formatted(BASE_URL, r.statusCode()));
+                          docker compose -f %s ps
+                        """.formatted(BASE_URL, r.statusCode(), DockerCompose.rutaDelArchivo()));
             }
         } catch (RuntimeException e) {
             if (tieneCausa(e, ConnectException.class)) {
@@ -78,10 +81,11 @@ final class DeployedSystem {
                         No hay nada escuchando en %s.
 
                         Estas pruebas NO levantan el sistema: lo dan por desplegado. Arráncalo con
-                          docker compose -f deploy/docker-compose.rest.yml up -d --build
+                          docker compose -f %s up -d --build
                         y vuelve a ejecutar
-                          mvn verify -Pe2e
-                        """.formatted(BASE_URL));
+                          %s
+                        """.formatted(BASE_URL, DockerCompose.rutaDelArchivo(),
+                        DockerCompose.comandoDeLaSuite()));
             }
             throw e;
         }

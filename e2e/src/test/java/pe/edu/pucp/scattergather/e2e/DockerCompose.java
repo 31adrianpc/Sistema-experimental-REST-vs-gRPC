@@ -3,6 +3,7 @@ package pe.edu.pucp.scattergather.e2e;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -24,6 +25,23 @@ final class DockerCompose {
             System.getProperty("e2e.compose", "../deploy/docker-compose.rest.yml");
 
     private DockerCompose() {
+    }
+
+    /**
+     * Ruta absoluta del archivo de Compose con el que se invocó la suite, para los mensajes
+     * que indican cómo arrancar el despliegue. La propiedad se resuelve desde el directorio
+     * del módulo e2e, que es donde failsafe ejecuta las pruebas; la ruta absoluta sirve desde
+     * cualquier directorio.
+     */
+    static String rutaDelArchivo() {
+        return Path.of(ARCHIVO).toAbsolutePath().normalize().toString();
+    }
+
+    /** Comando para volver a ejecutar la suite contra el mismo archivo de Compose. */
+    static String comandoDeLaSuite() {
+        return System.getProperty("e2e.compose") == null
+                ? "mvn -B -Pe2e verify"
+                : "mvn -B -Pe2e verify -De2e.compose=" + ARCHIVO;
     }
 
     static void detener(String servicio) {
