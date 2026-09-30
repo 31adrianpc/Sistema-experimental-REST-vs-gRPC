@@ -157,10 +157,13 @@ es la única prueba que compara respuestas contra la referencia común. Los tres
 determinismo son condición previa —sin generación reproducible la equivalencia no es ni
 esperable— pero no la comprueban. Es una concentración que conviene tener presente.
 
-**Y hoy solo se sostiene a medias.** Con una única versión implementada, esa prueba confirma
-que la versión REST reproduce su propia referencia, lo que es una defensa contra regresiones.
-La equivalencia *entre versiones* no queda verificada hasta ejecutarla contra el despliegue
-gRPC en WP 2.4. Hasta entonces, la cláusula B está preparada, no demostrada.
+**Demostrada en WP 2.4.** Con una sola versión implementada, esa prueba solo confirmaba que la
+versión REST reproducía su propia referencia, y la cláusula B figuraba aquí como preparada, no
+demostrada. Ya no lo está. En la tarea 2.4.1, la misma prueba, sin cambios, se ejecutó contra el
+despliegue gRPC sobre `1061a27` y reprodujo campo por campo las diez respuestas de la
+referencia, generada desde REST y nunca regenerada. Como evidencia complementaria, el JSON de
+salida de las dos versiones fue idéntico byte a byte para los diez identificadores
+(`reporte-pruebas-funcionales-grpc.md`, §5).
 
 **Evidencia adelantada (tarea 2.3.4).** La comprobación de humo de la versión gRPC la demuestra
 por adelantado. Con los cuatro servicios gRPC en marcha, las respuestas del orquestador para
@@ -168,8 +171,8 @@ los identificadores 1, 42 y `Long.MAX_VALUE` coincidieron en sus nueve campos co
 de referencia, y fueron idénticas byte a byte al JSON del orquestador REST: 231, 231 y 250
 bytes. Incluye el caso de `productId` 42, cuyo `discount` 0,0 no viaja por la red gRPC —un
 campo en su valor cero no se transmite— y aun así reaparece igual. Son tres identificadores
-de diez y fuera de contenedores; WP 2.4 lo cierra con la suite completa contra el despliegue
-gRPC. Sirve al redactar R2.
+de diez y fuera de contenedores. WP 2.4 lo cerró con la suite completa contra el despliegue
+gRPC, como se describe en el párrafo anterior.
 
 **El paralelismo depende de una sola prueba, y es frágil por dos motivos distintos.**
 `elFanOutEsParalelo` es la única evidencia de que las tres consultas se solapan. Lleva escrito

@@ -305,11 +305,11 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 
 ## 9. Estado
 
-Versión REST implementada y verificada funcionalmente: WP 2.1 y WP 2.2 cerrados. La
-verificación consta en `docs/reporte-pruebas-funcionales-rest.md`, que consigna la
-revisión `f29dee0`.
+Las dos versiones están implementadas y verificadas funcionalmente sobre la misma revisión,
+`1061a27`: WP 2.1 a WP 2.4 cerrados. La verificación consta en
+`docs/reporte-pruebas-funcionales-rest.md` y `docs/reporte-pruebas-funcionales-grpc.md`, y la
+equivalencia funcional entre ellas, en el segundo. Queda la actividad V2.1.
 
-Versión gRPC implementada: WP 2.3 cerrado. Se despliega con
-`deploy/docker-compose.grpc.yml`; su verificación funcional es WP 2.4, pendiente. Solo uno
-de los dos despliegues puede estar levantado a la vez, porque publican los mismos puertos.
+Cada versión se despliega con su archivo de `deploy/`. Solo uno de los dos despliegues puede
+estar levantado a la vez, porque publican los mismos puertos.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.

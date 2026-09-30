@@ -123,7 +123,49 @@ sobre el camino feliz, están en el reporte REST, §4.
 
 ---
 
-## 5. Observaciones
+## 5. Equivalencia funcional con la versión REST
+
+### 5.1 Evidencia formal: el conjunto de respuestas de referencia
+
+Archivo: `e2e/src/test/resources/reference/product-summary-reference.json`, diez respuestas.
+Se generó desde la versión REST en la tarea 2.2.2 y **no se regeneró**: su último cambio en el
+historial es de esa tarea, y el árbol quedó limpio tras la corrida. La versión gRPC lo reprodujo
+campo por campo en los diez identificadores, que cubren de uno a diecinueve dígitos, los tres
+valores de `discount` y la rama de truncamiento de `Long.MAX_VALUE` (reporte REST, §5).
+
+Es la prueba que sostiene la **cláusula B del IOV**, equivalencia de respuestas entre
+versiones, que queda demostrada con esta ejecución.
+
+### 5.2 Evidencia complementaria: el JSON de salida, byte a byte
+
+Con los dos despliegues construidos sobre `1061a27`, el cuerpo de la respuesta del orquestador
+para cada uno de los diez identificadores del conjunto de referencia se capturó de cada versión
+y se comparó como secuencia de bytes:
+
+| `productId` | Bytes | ¿Idéntico entre versiones? |
+|---|---|---|
+| 1 | 231 | Sí |
+| 8 | 229 | Sí |
+| 42 | 231 | Sí |
+| 999 | 232 | Sí |
+| 1 001 | 233 | Sí |
+| 65 536 | 237 | Sí |
+| 1 000 000 | 238 | Sí |
+| 123 456 789 | 240 | Sí |
+| 123 456 789 012 | 243 | Sí |
+| 9 223 372 036 854 775 807 | 250 | Sí |
+
+Los diez son idénticos: 2 364 bytes en total. Es una comparación más estricta que la formal,
+que compara campos y no texto (D-146): fija además el orden de los campos y la representación
+de los números. Incluye los identificadores cuyo `discount` es 0,0, que en la red gRPC no viaja
+—un campo en su valor cero no se transmite— y aun así reaparece igual en la salida.
+
+Amplía la comprobación de humo de la tarea 2.3.4, que cubrió tres identificadores con los
+servicios fuera de contenedores.
+
+---
+
+## 6. Observaciones
 
 1. **El caso 3 recorre un camino distinto en cada versión, y los dos terminan en 502.** Con el
    worker detenido, la solicitud falló en unos 30 ms en gRPC y esperó el timeout completo, unos

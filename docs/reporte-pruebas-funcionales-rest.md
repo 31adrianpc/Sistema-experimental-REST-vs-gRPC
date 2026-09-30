@@ -171,7 +171,8 @@ predicción paralela. El fan-out es paralelo. La corrida del 28 sep midió 10 01
 
 Archivo: `e2e/src/test/resources/reference/product-summary-reference.json`, diez respuestas.
 Ubicación neutral respecto al protocolo: la versión gRPC se validó contra este mismo
-archivo en WP 2.4, con la misma prueba y sin modificarla, y lo reprodujo campo por campo.
+archivo en WP 2.4, con la misma prueba y sin modificarla, y lo reprodujo campo por campo (ver
+`reporte-pruebas-funcionales-grpc.md`, §5).
 
 | `productId` | Dígitos | `discount` | `category` | `warehouse` |
 |---|---|---|---|---|
