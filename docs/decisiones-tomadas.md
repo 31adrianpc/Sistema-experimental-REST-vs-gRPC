@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-221`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-225`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -268,7 +268,7 @@ Rutas abreviadas: las pruebas de `domain` están en
 | D-126 | Cliente HTTP de la JDK, sin dependencia adicional | `DeployedSystem#CLIENTE` | Iniciativa | *pendiente* |
 | D-127 | Jackson en scope test para deserializar las respuestas | `e2e/pom.xml`, dependencia `jackson-databind` | Iniciativa | *pendiente* |
 | D-128 | `e2e` depende de `domain` en scope test, para deserializar al record `ProductSummaryDTO` | `e2e/pom.xml`, dependencia `domain` | Iniciativa | *pendiente* |
-| D-129 | URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC. **Corrección (tarea 2.4.1):** la suite no servía sin cambios para gRPC. Se supuso al escribirla y no se comprobó: `latenciaDeReferenciaDelCaminoFeliz` llamaba a los workers por HTTP/JSON, y falló contra el despliegue gRPC. Es cierto desde el segundo commit de la tarea 2.4.1 (D-219), y lo comprueba la corrida de la suite contra gRPC de esa tarea | `DeployedSystem#BASE_URL`, `DockerCompose#ARCHIVO` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
+| D-129 | URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC. **Corrección (tarea 2.4.1):** la suite no servía sin cambios para gRPC. Se supuso al escribirla y no se comprobó: `latenciaDeReferenciaDelCaminoFeliz` llamaba a los workers por HTTP/JSON, y falló contra el despliegue gRPC. Es cierto desde el segundo commit de la tarea 2.4.1 (D-219), y lo comprobó la corrida de la suite contra gRPC sobre `1061a27`: BUILD SUCCESS con las mismas pruebas, sin cambios | `DeployedSystem#BASE_URL`, `DockerCompose#ARCHIVO` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
 | D-130 | ⚠ Timeout del cliente de pruebas de 40 s, por encima de los 10 s del orquestador | `DeployedSystem#TIMEOUT_CLIENTE` | Iniciativa | *pendiente* |
 | D-131 | ⚠ Cliente de pruebas fijado en HTTP/1.1 | `DeployedSystem#CLIENTE`, `.version(HttpClient.Version.HTTP_1_1)` | Iniciativa | *pendiente* |
 | D-132 | ⚠ Espera de disponibilidad por sondeo cada 500 ms tras restaurar un servicio | `DeployedSystem#esperarDisponible` | Iniciativa | *pendiente* |
@@ -533,3 +533,20 @@ bajado, invocando la suite con cada archivo de Compose. D-221 se comprobó con e
 gRPC en marcha: invocada con el archivo gRPC, la prueba pasa; invocada con el REST, falla con
 «Encontrado: scattergather-grpc/orchestrator-service» y «Esperado:
 scattergather-rest/orchestrator-service».
+
+## 16. Ejecución y equivalencia funcional (tareas 2.4.1 y 2.4.2)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-222 | Corrida oficial contra gRPC sobre un despliegue bajado, reconstruido y levantado de cero, con el REST bajado, y con el registro de solicitudes vaciado antes, para que su primera línea sea la de esa corrida. Las corridas exploratorias previas no se citan | `docs/reporte-pruebas-funcionales-grpc.md`, §1 y §3 | Prompt 2.4.1 fija el procedimiento; levantar de cero y vaciar el registro son Iniciativa | *pendiente* |
+| D-223 | Verificación de la versión REST sobre la misma revisión, inmediatamente después de la gRPC, con las cuatro imágenes reconstruidas. Sustituye a la corrida del 28 sep sobre `f29dee0` | `docs/reporte-pruebas-funcionales-rest.md`, §1 | Prompt 2.4.1 | *pendiente* |
+| D-225 | La tasa de error de los reportes de R2 se llama **tasa de error funcional**, con su definición y la remisión a la entrada 25, para distinguirla de la de R6 | `docs/reporte-pruebas-funcionales-rest.md` y `docs/reporte-pruebas-funcionales-grpc.md`, §3 | Prompt 2.4.1 pide un nombre distinguible; el nombre es Iniciativa | Ver entrada 25 |
+
+**Resultado.** Las dos versiones pasaron la suite completa sobre `1061a27`: 45 pruebas
+unitarias y 8 de extremo a extremo, 7 ejecutadas y 1 omitida, con 97 solicitudes, 15
+verificadas y 0 inesperadas en cada corrida. La versión gRPC reprodujo el conjunto de
+referencia. No apareció ningún defecto en la versión gRPC, de modo que la tarea 2.4.3 no tuvo
+nada que corregir.
+
+**Caso 3, medido en las dos versiones con el mismo método.** Ver la entrada 30 de
+`decisiones-pendientes.md`, escenario C, y la corrección C4.

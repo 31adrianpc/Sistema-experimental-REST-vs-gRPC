@@ -126,9 +126,11 @@ docker compose -f deploy/docker-compose.rest.yml down
 docker compose -f deploy/docker-compose.grpc.yml up -d --build
 ```
 
-Tras el caso que detiene un worker, la versión gRPC tarda más que la REST en volver a responder,
-por la espera de reconexión de sus canales. La espera de disponibilidad de la suite lo cubre;
-el detalle está en la entrada 30 de `decisiones-pendientes.md`.
+El caso que detiene un worker no recorre el mismo camino en las dos versiones: en la corrida
+sobre `1061a27`, la solicitud falló en unos 30 ms en gRPC y esperó el timeout de 10 s en REST, y
+la prueba completa duró 2,8 s y 12,5 s. Las dos terminan en el 502 que la prueba exige, y la
+espera de disponibilidad de la suite cubre la recuperación en ambas. El detalle está en la
+entrada 30 de `decisiones-pendientes.md`, escenario C.
 
 **El conjunto de respuestas de referencia no se regenera nunca desde la versión gRPC.** Se
 generó desde la versión REST, que se construye y verifica primero según el orden de trabajo

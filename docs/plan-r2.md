@@ -17,7 +17,7 @@ versión solo se modifique la capa de comunicación y no la lógica de negocio.
 | WP 2.1 | Implementar versión REST | 14 | 24 – 30 ago 2026 | Cerrado |
 | WP 2.2 | Verificar funcionalidad REST | 8 | 31 ago – 6 sep 2026 | Cerrado |
 | WP 2.3 | Implementar versión gRPC | 9 | 7 – 13 sep 2026 | Cerrado |
-| WP 2.4 | Verificar funcionalidad gRPC | 5.5 | 14 – 20 sep 2026 | Pendiente |
+| WP 2.4 | Verificar funcionalidad gRPC | 5.5 | 14 – 20 sep 2026 | En curso |
 
 Los desgloses y la actividad V2.1 reproducen literalmente los identificadores y los nombres
 de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
@@ -56,11 +56,11 @@ terceros prevista originalmente. El cambio está reflejado en la sección D.6.2 
 La confirmación empírica al compilar, lo único que quedaba de esta tarea, se hizo en las
 tareas 2.3.3 y 2.3.4, que añadieron los starters (entrada 1).
 
-## Desglose de WP 2.4 (pendiente)
+## Desglose de WP 2.4 (en curso)
 
 | ID | Tarea | Estado |
 |---|---|---|
-| 2.4.1 | Ejecutar pruebas funcionales sobre versión gRPC | Pendiente |
+| 2.4.1 | Ejecutar pruebas funcionales sobre versión gRPC | Cerrada |
 | 2.4.2 | Verificar equivalencia funcional entre versiones REST y gRPC | Pendiente |
 | 2.4.3 | Corregir errores detectados en versión gRPC | Pendiente |
 

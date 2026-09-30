@@ -10,25 +10,26 @@ de la suite; los números no están redactados de memoria.
 | | |
 |---|---|
 | Versión del sistema | REST |
-| Revisión del repositorio | `f29dee0` |
-| Fecha de la ejecución | 28 sep 2026 |
-| Despliegue | `docker compose -f deploy/docker-compose.rest.yml build`, y después `up -d` |
+| Revisión del repositorio | `1061a27` |
+| Fecha de la ejecución | 29 sep 2026 |
+| Despliegue | `docker compose -f deploy/docker-compose.rest.yml build`, y después `up -d`, con el despliegue gRPC bajado |
 | JVM de los contenedores | Eclipse Temurin 21.0.12+8 |
 | Comando de la suite | `mvn -B -Pe2e verify` |
 | Resultado global | **BUILD SUCCESS** |
 
-**Revisión.** La suite se ejecutó sobre `f29dee0`, con el árbol de trabajo limpio. Esa
-revisión contiene todo lo que intervino en la ejecución: el código de los servicios, los
-`Dockerfile` desde los que se reconstruyeron las cuatro imágenes y la propia suite. Es el pase
-que exige la entrada 28 de `decisiones-pendientes.md`, porque la tarea 2.3.2 modificó los
-`Dockerfile` REST.
+**Revisión.** La suite se ejecutó sobre `1061a27`, con el árbol de trabajo limpio, y con las
+cuatro imágenes reconstruidas desde esa revisión: la etapa Maven de cada `Dockerfile` se
+ejecutó de nuevo. Esa revisión contiene todo lo que intervino en la ejecución: el código de los
+servicios, los `Dockerfile` y la propia suite. **Es la misma revisión sobre la que se verificó
+la versión gRPC**, en la corrida inmediatamente anterior (ver
+`reporte-pruebas-funcionales-grpc.md`): las dos versiones se verificaron sobre la misma
+revisión del repositorio.
 
-**Cambios posteriores en `rest/`.** Después de `f29dee0`, `rest/` cambió solo en comentarios.
-La tarea 2.3.3 añadió al Javadoc de `ProductSummaryController` una nota recíproca que remite a
-su copia en la versión gRPC. La tarea 2.3.5 reescribió el comentario de cabecera de los cuatro
-`Dockerfile`, y el que acompaña a `-pl … -am`, para que sean comunes a los ocho del sistema; no
-cambió ninguna instrucción. Ninguno de los dos cambios tiene efecto sobre el comportamiento, y la
-próxima reconstrucción de las imágenes REST los recoge.
+Esta corrida sustituye a la del 28 sep 2026 sobre `f29dee0`, y con ella queda saldado el
+rastro que venía de `63bef62`. Entre las dos, `rest/` cambió solo en comentarios —la nota
+recíproca del Javadoc de `ProductSummaryController` (tarea 2.3.3) y el encabezado común de los
+`Dockerfile` (tarea 2.3.5)—, y la suite cambió en la tarea 2.4.1: dejó de medir los workers por
+separado (D-219) y comprueba el despliegue que verifica (D-221).
 
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
@@ -53,35 +54,60 @@ está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontain
 |---|---|---|---|
 | 1 | Camino feliz: 200 con los nueve campos | ✅ | Los nueve campos presentes para `productId` 42 |
 | 1b | `finalPrice` llega calculado desde pricing | ✅ | Coincide con `basePrice × (1 − discount)` tras dos fronteras de serialización |
-| 2 | Fan-out paralelo | ✅ | **10 015 ms** con los tres workers congelados |
-| 3 | Worker detenido → 502 | ✅ | 502 con la conexión rechazada |
-| 4 | Worker congelado → 502 por timeout | ✅ | Cortó a los **10 011 ms** |
+| 2 | Fan-out paralelo | ✅ | **10 013 ms** con los tres workers congelados |
+| 3 | Worker detenido → 502 | ✅ | 502 tras esperar el timeout: la prueba completa, con la restauración del worker, duró **12,5 s** |
+| 4 | Worker congelado → 502 por timeout | ✅ | Cortó a los **10 013 ms** |
 | 7 | Sistema contra el conjunto de referencia | ✅ | Las diez respuestas coinciden campo por campo |
+| — | Latencia del orquestador en el camino feliz | ✅ | Mediana de 50 repeticiones: 5,170 ms, bajo la cota de humo de 100 ms |
 | — | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true` |
 
 **Total de extremo a extremo: 8 pruebas, 7 ejecutadas, 1 omitida, 0 fallos.**
 
+**Caso 3: no hay conexión rechazada en contenedores.** La corrida del 28 sep registró «502 con
+la conexión rechazada», y no se había medido. Medido ahora: con el worker detenido, la
+solicitud espera el timeout completo, unos 10 s, antes del 502. El contenedor detenido deja su
+dirección sin nadie que responda, y el intento de conexión queda colgado. El caso sigue
+verificando lo que declara —un worker caído produce 502, sin respuesta parcial—, pero en esta
+versión llega a ese 502 por el mismo camino que el caso 4. Ver la entrada 30 de
+`decisiones-pendientes.md`, escenario C.
+
 ---
 
-## 3. Tasa de error
+## 3. Tasa de error funcional
 
-La suite emitió **307 solicitudes HTTP**. De ellas, **15 declararon un código de estado
+Es la **tasa de error funcional** de R2: resultados distintos del declarado entre las
+solicitudes que declaran un resultado esperado. No es la tasa de error de las corridas de carga
+de R6, que se calcula sobre todas las solicitudes y con otro umbral; la entrada 25 de
+`decisiones-pendientes.md` explica por qué no pueden compararse.
+
+La suite emitió **97 solicitudes HTTP**. De ellas, **15 declararon un código de estado
 esperado** y son las que constituyen la verificación; el resto son calentamiento, medición de
 latencia y sondeos de disponibilidad entre casos, que no comparan su resultado con nada y por
 tanto no pueden aportar ni acierto ni error.
 
 | | |
 |---|---|
-| Solicitudes emitidas | 307 |
+| Solicitudes emitidas | 97 |
 | Solicitudes con expectativa declarada | 15 |
 | Resultados distintos del esperado | **0** |
-| **Tasa de error** | **0,00 %** |
+| **Tasa de error funcional** | **0,00 %** |
+
+Las cifras son la segunda línea de `e2e/target/e2e-ledger.txt`, que se escribe en modo
+anexado; la primera corresponde a la corrida gRPC que la precedió.
+
+**Por qué 97 y no 307, como en la corrida del 28 sep.** No desapareció ninguna prueba ni
+ninguna verificación: son las mismas 8 pruebas de extremo a extremo y las mismas 15 solicitudes
+con resultado esperado. Las 210 solicitudes de diferencia son exactamente las llamadas directas
+a los workers de la medición de diagnóstico que la suite retiró en la tarea 2.4.1 (D-219): 20 de
+calentamiento y 50 de medición para cada uno de los tres workers. Ninguna de ellas declaraba un
+resultado esperado, de modo que no formaban parte del denominador de la tasa de error funcional
+y su retiro no reduce la cobertura.
 
 Los 502 de los casos 3 y 4 **no cuentan como errores**: son el comportamiento correcto del
 sistema ante un worker caído o colgado, y las pruebas los declaran como el resultado
 esperado. Un 200 en cualquiera de esos dos casos sí habría sido un error.
 
-Se cumple el criterio de cierre de WP 2.2: tasa de error del 0 %.
+Se cumple el criterio de cierre de WP 2.2: tasa de error funcional del 0 %.
 
 ---
 
@@ -134,18 +160,18 @@ configurado, 10 s:
 |---|---|
 | Predicción si las tres llamadas se solapan | ~10 000 ms (una sola espera) |
 | Predicción si se ejecutan encadenadas | ~30 000 ms (tres esperas) |
-| **Medición** | **10 015 ms** |
+| **Medición** | **10 013 ms** |
 
-La solicitud completa costó **una** vez el timeout, con 15 ms de desviación sobre la
-predicción paralela. El fan-out es paralelo.
+La solicitud completa costó **una** vez el timeout, con 13 ms de desviación sobre la
+predicción paralela. El fan-out es paralelo. La corrida del 28 sep midió 10 015 ms.
 
 ---
 
 ## 5. Conjunto de respuestas de referencia
 
 Archivo: `e2e/src/test/resources/reference/product-summary-reference.json`, diez respuestas.
-Ubicación neutral respecto al protocolo: la versión gRPC se validará contra este mismo
-archivo en WP 2.4, con la misma prueba y sin modificarla.
+Ubicación neutral respecto al protocolo: la versión gRPC se validó contra este mismo
+archivo en WP 2.4, con la misma prueba y sin modificarla, y lo reprodujo campo por campo.
 
 | `productId` | Dígitos | `discount` | `category` | `warehouse` |
 |---|---|---|---|---|
@@ -169,14 +195,15 @@ está en el código, en `ReferenceSet.IDENTIFICADORES`.
 ## 6. Observaciones para R2 y R6
 
 1. **El sobrecoste del orquestador domina sobre el coste de red a esta escala.** Con
-   respuestas de 64 a 133 bytes y workers cuya mediana no llega a 1,1 ms, el orquestador
-   añade unos 5 ms propios. Al interpretar las mediciones de R6 hay que tener
+   respuestas de 64 a 133 bytes y workers cuya mediana no llegaba a 1,1 ms en la medición de
+   diagnóstico del §4.1, el orquestador añadía unos 5 ms propios. Al interpretar las mediciones de R6 hay que tener
    presente que una parte grande del tiempo de respuesta no es atribuible al protocolo.
    Refuerza la anotación de la entrada 12 del registro de decisiones pendientes.
 
 2. **El timeout de 10 s se comporta como está declarado.** Los casos 2 y 4 lo midieron de
-   forma independiente y dieron 10 015 ms y 10 011 ms.
+   forma independiente y dieron 10 013 ms y 10 013 ms.
 
-3. **El sistema degradado falla limpiamente en los dos modos.** Conexión rechazada (caso 3)
-   y conexión colgada (caso 4) producen el mismo 502 sin cuerpo, sin reintentos y sin
-   respuestas parciales.
+3. **El sistema degradado falla limpiamente.** Worker detenido (caso 3) y worker colgado (caso
+   4) producen el mismo 502 sin cuerpo, sin reintentos y sin respuestas parciales. En
+   contenedores, los dos llegan al 502 por el timeout; la conexión rechazada que registraba la
+   corrida anterior no se había medido y no ocurre.

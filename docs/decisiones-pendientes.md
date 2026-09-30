@@ -560,6 +560,12 @@ documento. Dos consecuencias:
 publicados, no desde dentro de la red de Compose. Sirven para establecer el orden de
 magnitud del fenómeno, no como valor definitivo del sobrecoste.
 
+**Mediana del orquestador en las corridas de la tarea 2.4.1, sobre `1061a27`.** 5,170 ms en REST
+y 4,633 ms en gRPC, una corrida de cada versión, con el mismo método y el mismo día. No son una
+comparación entre protocolos: una sola corrida por versión, tomada desde el host, con la
+variación del 72 % entre corridas que registra esta misma entrada. Se anotan como puntos
+adicionales de la serie, no como resultado.
+
 ---
 
 ## 13. Ubicación del generador de carga
@@ -687,6 +693,15 @@ en la entrada 15, junto con la semántica del timeout de lectura del mismo clien
 resto de errores, y tratar como no válida —o reportar aparte— toda corrida que contenga
 alguno. Con un timeout de 10 s frente a latencias de milisegundos, un timeout indica
 saturación patológica, de modo que la exclusión tiene un costo prácticamente nulo.
+
+**Argumento adicional para la mitigación (tarea 2.4.1).** Con un worker detenido dentro de la
+red de Compose, una solicitud le cuesta a REST el timeout completo —unos 10 s durante los que
+retiene un hilo virtual y una conexión— y a gRPC unos 30 ms (entrada 30, escenario C). Es lo
+contrario de lo que este registro afirmaba hasta la tarea 2.3.3, cuya medición se tomó en otro
+escenario. Refuerza la mitigación: una corrida con timeouts no solo mide otra cosa que el
+régimen normal, sino que mide otra cosa **distinta en cada versión**, porque el mismo fallo
+retiene recursos durante 10 s en una y durante milisegundos en la otra. Es un motivo más para
+contar los timeouts aparte y excluir, o reportar por separado, las corridas que los contengan.
 
 **Nota adicional:** el timeout de conexión solo se paga al abrir conexiones nuevas, es decir,
 durante la rampa inicial de cada escenario. Es una razón más a favor de la fase de
@@ -1049,6 +1064,11 @@ se aplicaran cruzadas.
 confundirse ni compararse entre sí. Un lector que vea «tasa de error 0 %» en R2 y «tasa de
 error 0,4 %» en R6 no debe concluir que el sistema empeoró.
 
+**Aplicado en los reportes de R2 (tarea 2.4.1).** Los dos reportes de pruebas funcionales la
+llaman **tasa de error funcional** y remiten a esta entrada. El nombre de la de R6 sigue sin
+fijar; «tasa de error bajo carga» mantendría la simetría. La decisión de nomenclatura sigue
+correspondiendo a R3, y los reportes se ajustarán si cambia.
+
 ---
 
 ## 26. La prueba de paralelismo lleva escrito el valor del timeout
@@ -1234,7 +1254,8 @@ conexión rechazada: la primera solicitud falló en 0,16 s, intentando conectar,
 en 0,003 s, sin intentarlo.
 
 La versión REST no tiene equivalente: el cliente de la JDK intenta abrir una conexión en cada
-solicitud que no encuentra una disponible.
+solicitud que no encuentra una disponible. (Escenario de la tarea 2.3.3; en contenedores, con el
+worker detenido, ver el escenario C más abajo.)
 
 **No es un mecanismo de resiliencia de los que prohíbe CLAUDE.md §2.** No repite ninguna
 llamada, no enmascara ningún error y, mientras el worker está caído, no cambia el desenlace de
@@ -1298,31 +1319,69 @@ versiones fallan desde la caché de la JVM sin tocar la red. El primer fallo cos
 138 ms en las dos, y los siguientes lo que tarda el propio sondeo.
 
 **Escenario C — worker reiniciado que vuelve con la misma IP, como en el caso 3 de la suite
-(tarea 2.4.1).** Con el sistema en marcha y los canales ya conectados, se detuvo
-`catalog-service` con `docker compose stop`, se le enviaron solicitudes durante el corte y se
-volvió a arrancar. En las cinco corridas el contenedor volvió con la misma dirección IP. Primera
-respuesta correcta en gRPC, contada desde que el worker quedó listo:
+(tarea 2.4.1).** Con el sistema en marcha y la conexión con los workers ya establecida, se
+detuvo `catalog-service` con `docker compose stop`, se enviaron solicitudes secuenciales
+durante el corte y se volvió a arrancar. En todas las corridas el contenedor volvió con la misma
+dirección IP. Las corridas gRPC son cinco sobre `5ebdd01` y seis sobre `1061a27`, con las mismas
+imágenes; las REST, seis sobre `1061a27`.
 
-- Corte de ~1 s, como el de la prueba: 0,30 – 0,55 s, en tres corridas.
-- Corte de 12 s: entre 2,15 y 6,70 s, en dos corridas. **Es un rango, no un valor.** La
-  dispersión es coherente con que la recuperación dependa de cuándo caiga el regreso del worker
-  respecto del calendario de reintentos, cuyos intervalos, tras 12 s de corte, ya son de
-  varios segundos. Dos corridas no fijan un valor: es el mismo aprendizaje de la entrada 12.
+| | gRPC | REST |
+|---|---|---|
+| Solicitud enviada durante el corte | 502 en 23 – 33 ms | 502 tras el timeout: 10 021 – 10 025 ms |
+| Primer 200 tras quedar listo el worker, corte corto | 0,13 – 0,59 s (6 corridas) | 0,00 – 0,04 s (3 corridas) |
+| Primer 200 tras quedar listo el worker, corte de 12 s | 2,15 – 6,83 s (5 corridas) | 0,02 – 6,98 s (3 corridas) |
 
-En este escenario el canal reconecta a la dirección que ya tenía resuelta, sin volver a
-consultar el DNS. Se deduce de las cifras: durante el corte el nombre no resuelve, de modo que
-con la caché negativa de 10 s ninguna resolución nueva habría podido tener éxito antes de 10 s
-desde el corte, y la recuperación llegó a menos de 2 s. Durante el corte, cada solicitud falló
-con 502 en 25 a 33 ms.
+**Los rangos son rangos, no valores.** En gRPC, cuatro de las cinco corridas de 12 s cayeron
+entre 6,66 y 6,83 s y una en 2,15 s; en REST, dos en 6,91 y 6,98 s y una en 0,02 s. La dispersión
+es coherente con que la recuperación dependa de cuándo caiga el regreso del worker respecto de
+un calendario que el sistema no controla. Pocas corridas no fijan un valor: es el mismo
+aprendizaje de la entrada 12.
 
-El lado REST de este escenario se mide con el mismo método en la corrida oficial de la tarea
-2.4.1.
+**Limitación del método, que afecta a REST.** El corte dura hasta que vuelve la solicitud en
+curso. En REST esa solicitud tarda 10 s, de modo que el corte «corto» fue en realidad de unos
+10 s, no de 1 s como en gRPC. Las dos columnas no son comparables fila a fila en la duración del
+corte, sino solo en lo que ocurre a partir de que el worker vuelve.
+
+**Qué está medido y qué es inferencia:**
+
+- *Medido:* en REST no hay conexión rechazada. Con el worker detenido su nombre no resuelve
+  (`getent`), y un intento de conexión TCP desde el orquestador a la dirección que tenía se
+  queda colgado; un segundo intento falla con «No route to host». La solicitud REST espera
+  por eso el timeout completo. En el corte de 12 s, tras esa primera espera, las siguientes
+  solicitudes REST fallaron deprisa.
+- *Inferencia:* que el cliente REST intente conectar a la dirección anterior, pese a que el
+  nombre ya no resuelve, apunta a que usa una resolución guardada.
+- *Inferencia:* que gRPC reconecte a la dirección que ya tenía resuelta, sin volver a consultar
+  el DNS, se deduce de las cifras. Durante el corte el nombre no resuelve, de modo que con la
+  caché negativa de 10 s ninguna resolución nueva habría podido tener éxito antes de 10 s
+  desde el corte, y tras un corte corto la primera respuesta correcta llegó entre 2,5 y 2,9 s
+  después de detener el worker.
+- *No establecido:* por qué gRPC falla en unos 30 ms, sin esperar el deadline, mientras REST
+  espera el timeout. **Hipótesis a comprobar:** en grpc-java las llamadas son por defecto
+  *fail-fast*, es decir, sin *wait-for-ready* (`CallOptions.withWaitForReady()` no está
+  activado). Una llamada sobre un canal en fallo transitorio (`TRANSIENT_FAILURE`) falla de
+  inmediato con estado `UNAVAILABLE` en lugar de encolarse hasta que el canal esté listo o
+  venza el deadline. Si es eso, es una decisión de diseño del framework, no del transporte ni
+  de la serialización, y cae en la parte «framework» de la variable agrupada de la entrada 7.
+  Comprobación corta: registrar, en una corrida de diagnóstico, el estado gRPC con que falla
+  la llamada durante el corte —`UNAVAILABLE` frente a `DEADLINE_EXCEEDED`—, o repetir el
+  escenario con *wait-for-ready* activado y ver si la solicitud pasa a esperar el deadline.
+- *No establecido:* a qué se debe la espera de unos 7 s tras el corte de 12 s. En ese corte,
+  las dos versiones dieron la primera respuesta correcta a unos 20 s de detener el worker
+  —19,98 a 20,04 s en gRPC, en las tres corridas de `1061a27`; 20,44 y 20,45 s en REST, en dos
+  de tres—. La coincidencia sugiere un mecanismo común a las dos, quizá la caché negativa de
+  DNS de la JVM, pero no se ha comprobado.
+
+**Consecuencia para el costo de fallar.** En este escenario la asimetría se invierte respecto
+de la tarea 2.3.3: una solicitud que encuentra el worker detenido cuesta unos 30 ms en gRPC y
+10 s en REST. La suite no lo distingue, porque el caso 3 solo exige el 502; pero en REST ese
+caso llega al 502 por el mismo camino que el caso 4, el del timeout.
 
 **Corrección (tarea 2.4.1).** La redacción anterior de esta entrada extendía el escenario B al
 caso 3 de la suite y predecía que gRPC tardaría más que REST en recuperarse. Era una
 inferencia no marcada como tal, y resultó falsa: el caso 3 es el escenario C, con otro
-mecanismo. La prueba del caso 3 duró 2,7 s en total contra el despliegue gRPC, restauración
-incluida.
+mecanismo. En las corridas oficiales de la suite sobre `1061a27`, la prueba del caso 3 duró
+2,8 s en gRPC y 12,5 s en REST, restauración incluida.
 
 **Para la decisión de R5, son dos mecanismos y solo uno es propio de gRPC.** La caché negativa
 de DNS, que solo decide en el escenario B, es un valor por defecto de la JVM, común a las dos
@@ -1341,7 +1400,7 @@ Lecciones que no son decisiones ni correcciones de un texto concreto, sino de c�
 
 - **Una afirmación sobre el comportamiento del sistema vale para el escenario en que se
   midió.** Extenderla a otro escenario es una inferencia, y debe marcarse como tal hasta que se
-  compruebe. Tres entradas se han corregido por no hacerlo:
+  compruebe. Cuatro afirmaciones se han corregido por no hacerlo:
   - El grupo de hilos de Netty del cliente gRPC (entrada 19, corregida en la tarea 2.3.4). Se
     afirmó que arrancaba completo con la primera llamada; lo que arranca los hilos es el
     reparto de los temporizadores de deadline entre sus bucles.
@@ -1352,6 +1411,12 @@ Lecciones que no son decisiones ni correcciones de un texto concreto, sino de c�
   - La neutralidad de la suite de extremo a extremo (D-129 y el inventario de pruebas,
     corregidos en la tarea 2.4.1). Se afirmó que servía sin cambios para la versión gRPC
     antes de ejecutarla contra ella; una de sus pruebas llamaba a los workers por HTTP/JSON.
+  - El costo de fallar ante un worker caído (entradas 30 y 16, corregidas en la tarea 2.4.1).
+    La medición de la tarea 2.3.3 se tomó fuera de contenedores, contra un puerto local
+    cerrado, donde el sistema operativo rechaza la conexión al instante: REST fallaba deprisa
+    y gRPC, tras el primer intento, más deprisa aún. En la red de Compose, un servicio detenido
+    deja de resolver y su IP anterior queda inalcanzable, de modo que el intento REST se cuelga
+    hasta el timeout y la asimetría se invierte. La medición no era mala: el escenario era otro.
 
 ---
 
@@ -1424,6 +1489,23 @@ Ubuntu y el contenedor usa Eclipse Temurin.
 Como las mediciones se obtienen de los contenedores, el entorno experimental que debe
 declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
+### C4. El comentario del caso 3 habla de conexión rechazada
+
+**Estado:** abierta; se aplica en V2.1.
+
+`DegradedSystemIT#workerDetenido` comenta «Conexión rechazada», y el comentario de
+`workerCongelado` describe el caso 3 como «un rechazo inmediato». El reporte REST de la corrida
+del 28 sep lo registró como evidencia medida, y no se había medido. En contenedores no ocurre:
+con el worker detenido, la versión REST espera el timeout completo antes del 502, y la gRPC
+falla en unos 30 ms sin que se haya establecido por qué (entrada 30, escenario C). El reporte
+REST ya está corregido; el comentario de la prueba no, porque es código de la suite y cambiarlo
+después de la corrida verificada es una decisión aparte. No afecta al resultado: la prueba solo
+exige el 502.
+
+**Se corrige en V2.1**, la actividad que revisa el repositorio para dejarlo reproducible y
+coherente con la versión final. Esperar hasta entonces permite que los dos reportes sigan
+afirmando, sin nota al pie, que ambas versiones se verificaron sobre `1061a27`.
+
 ---
 
 ## Resumen por momento del cronograma
@@ -1439,9 +1521,9 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
 | WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (abierta), C1 (resuelta) |
-| WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C) |
+| WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (abierta: se aplica en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta, ampliada), 23 (abierta, ampliada), 25 (abierta) |
+| R3, definición de métricas | 16 (parcialmente cerrada, ampliada), **18** (abierta, ampliada), 23 (abierta, ampliada), 25 (abierta, ampliada: nombre aplicado en R2) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta, ampliada) |
