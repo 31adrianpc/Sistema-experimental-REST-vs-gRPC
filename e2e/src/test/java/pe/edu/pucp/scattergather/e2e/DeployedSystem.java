@@ -60,10 +60,11 @@ final class DeployedSystem {
     }
 
     /**
-     * Comprueba que el sistema responde antes de ejecutar ninguna prueba.
+     * Comprueba que el sistema responde antes de ejecutar ninguna prueba, y que quien responde
+     * es el despliegue del archivo de Compose con el que se invocó la suite.
      *
      * <p>Falla con instrucciones concretas en lugar de dejar que cada prueba se rompa por su
-     * cuenta con una excepción de conexión.
+     * cuenta con una excepción de conexión, o que pase contra la versión equivocada.
      */
     static void exigirSistemaLevantado() {
         try {
@@ -89,6 +90,7 @@ final class DeployedSystem {
             }
             throw e;
         }
+        DockerCompose.exigirQueElOrquestadorSeaDelDespliegue(URI.create(BASE_URL).getPort());
     }
 
     /**
@@ -138,18 +140,6 @@ final class DeployedSystem {
     static HttpResponse<String> enviar(long productId) {
         HttpRequest peticion = HttpRequest.newBuilder()
                 .uri(URI.create(BASE_URL + RUTA_RESUMEN))
-                .timeout(TIMEOUT_CLIENTE)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"productId\": " + productId + "}"))
-                .build();
-        return ejecutar(peticion);
-    }
-
-    /** Llamada directa a un worker, usada solo para medir la latencia de cada rama. */
-    static HttpResponse<String> llamarWorker(String servicio, int puerto, long productId) {
-        HttpRequest peticion = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + puerto + "/api/" + servicio + "/info"))
                 .timeout(TIMEOUT_CLIENTE)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")

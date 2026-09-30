@@ -92,6 +92,16 @@ directo no sirve a la escala de este sistema.
 
 ### 4.1 Por qué no vale medir sobre el camino feliz
 
+#### Medición de diagnóstico del 28 sep 2026, sobre `f29dee0`
+
+**Estas medianas no las produce la suite actual.** Las tomó una medición de diagnóstico que
+llamaba a cada worker directamente, desde el host, por HTTP/JSON. Se retiró de la suite en la
+tarea 2.4.1 porque no podía aplicarse a la versión gRPC, cuyos workers no hablan HTTP/JSON
+(D-219). Se conservan porque son el material que explica por qué la prueba de paralelismo
+necesita congelar los workers. Una corrida posterior de la suite no las reproduce, y eso no
+indica que algo se haya roto. Temporizar cada rama del fan-out pasa al punto de medición
+interno de la entrada 23 de `decisiones-pendientes.md`.
+
 Medianas de 50 repeticiones, en milisegundos:
 
 | Medida | Mediana |

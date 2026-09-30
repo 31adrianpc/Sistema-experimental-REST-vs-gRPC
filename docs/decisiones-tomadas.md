@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-217`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-221`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -268,7 +268,7 @@ Rutas abreviadas: las pruebas de `domain` están en
 | D-126 | Cliente HTTP de la JDK, sin dependencia adicional | `DeployedSystem#CLIENTE` | Iniciativa | *pendiente* |
 | D-127 | Jackson en scope test para deserializar las respuestas | `e2e/pom.xml`, dependencia `jackson-databind` | Iniciativa | *pendiente* |
 | D-128 | `e2e` depende de `domain` en scope test, para deserializar al record `ProductSummaryDTO` | `e2e/pom.xml`, dependencia `domain` | Iniciativa | *pendiente* |
-| D-129 | URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC | `DeployedSystem#BASE_URL`, `DockerCompose#ARCHIVO` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
+| D-129 | URL base y archivo de Compose configurables por propiedad del sistema, para reutilizar la suite con la versión gRPC. **Corrección (tarea 2.4.1):** la suite no servía sin cambios para gRPC. Se supuso al escribirla y no se comprobó: `latenciaDeReferenciaDelCaminoFeliz` llamaba a los workers por HTTP/JSON, y falló contra el despliegue gRPC. Es cierto desde el segundo commit de la tarea 2.4.1 (D-219), y lo comprueba la corrida de la suite contra gRPC de esa tarea | `DeployedSystem#BASE_URL`, `DockerCompose#ARCHIVO` | Iniciativa; el Prompt 2.2.2 exige que la suite sirva sin cambios para gRPC | *pendiente* |
 | D-130 | ⚠ Timeout del cliente de pruebas de 40 s, por encima de los 10 s del orquestador | `DeployedSystem#TIMEOUT_CLIENTE` | Iniciativa | *pendiente* |
 | D-131 | ⚠ Cliente de pruebas fijado en HTTP/1.1 | `DeployedSystem#CLIENTE`, `.version(HttpClient.Version.HTTP_1_1)` | Iniciativa | *pendiente* |
 | D-132 | ⚠ Espera de disponibilidad por sondeo cada 500 ms tras restaurar un servicio | `DeployedSystem#esperarDisponible` | Iniciativa | *pendiente* |
@@ -278,7 +278,7 @@ Rutas abreviadas: las pruebas de `domain` están en
 | D-136 | Paralelismo demostrado congelando los tres workers —una espera frente a tres— en lugar de medir sobre el camino feliz | `FanOutParallelismIT#elFanOutEsParalelo` | Iniciativa; sustituye al método del Prompt 2.2.2, que no distinguía paralelo de secuencial | *pendiente* |
 | D-137 | ⚠ Umbrales de la prueba de paralelismo: cota superior 18 s, inferior 8 s | `FanOutParallelismIT#COTA_SUPERIOR_MS`, `FanOutParallelismIT#COTA_INFERIOR_MS` | Iniciativa | *pendiente* |
 | D-138 | Valor del timeout escrito como constante en la prueba de paralelismo | `FanOutParallelismIT#TIMEOUT_POR_LLAMADA_MS` | Iniciativa | Ver entrada 26 |
-| D-139 | Medición del camino feliz conservada en la suite —mediana de 50 repeticiones—, sin aserción de paralelismo y con una cota de humo de 100 ms | `FanOutParallelismIT#latenciaDeReferenciaDelCaminoFeliz` | Iniciativa | Ver entrada 12 |
+| D-139 | Medición del camino feliz conservada en la suite —mediana de 50 repeticiones—, sin aserción de paralelismo y con una cota de humo de 100 ms. *Modificada en la tarea 2.4.1:* ya no mide los workers por separado (D-219), y el método se renombró (D-220) | `FanOutParallelismIT#latenciaDelOrquestadorEnElCaminoFeliz` | Iniciativa | Ver entrada 12 |
 | D-140 | ⚠ Calentamiento de 20 solicitudes antes de medir | `FanOutParallelismIT#CALENTAMIENTO` | Iniciativa | *pendiente* |
 | D-141 | Diez identificadores del conjunto de referencia: de 1 a 19 dígitos, los tres descuentos y la rama de truncamiento | `ReferenceSet#IDENTIFICADORES` | Prompt 2.2.2 fija diez y el rango de magnitudes; la cobertura de descuentos y del truncamiento es Iniciativa | *pendiente* |
 | D-142 | `Long.MAX_VALUE` conservado en el conjunto pese a no ser exacto en JavaScript | `ReferenceSet#IDENTIFICADORES`, último elemento | Iniciativa | Ver entrada 24 |
@@ -511,3 +511,25 @@ interviene. Con el sistema caído a medias sí interviene; ver la entrada 30.
 componentes del conjunto de referencia sin diferencias, y un JSON idéntico byte a byte al del
 despliegue REST. Se cumple el criterio de cierre de WP 2.3. La suite de extremo a extremo no se
 ejecutó: es la tarea 2.4.1.
+
+---
+
+# WP 2.4 — Verificación funcional de la versión gRPC
+
+Rutas abreviadas: las pruebas de extremo a extremo están en
+`e2e/src/test/java/pe/edu/pucp/scattergather/e2e/`.
+
+## 15. Preparación de la suite para la versión gRPC (tarea 2.4.1)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-218 | Los mensajes que indican cómo arrancar el despliegue usan el archivo de Compose con el que se invocó la suite, con su ruta absoluta, y el comando para repetir la suite incluye `-De2e.compose` si se pasó | `DockerCompose#rutaDelArchivo`, `DockerCompose#comandoDeLaSuite`, `DeployedSystem#exigirSistemaLevantado` | Prompt 2.4.1; la ruta absoluta es Iniciativa, porque la propiedad se resuelve desde el directorio del módulo `e2e` y el mensaje se lee desde la raíz | *pendiente* |
+| D-219 | La suite deja de medir cada worker por separado. La medición llamaba a los workers por HTTP/JSON y no podía aplicarse a la versión gRPC. Las medianas ya obtenidas se conservan en el reporte REST y en la entrada 12, rotuladas con su fecha y revisión, y la necesidad de temporizar cada rama pasa al punto de medición interno de la entrada 23 | `FanOutParallelismIT#latenciaDelOrquestadorEnElCaminoFeliz`; `DeployedSystem`, sin el método `llamarWorker` | Decisión del autor en la tarea 2.4.1, entre tres opciones | Ver entradas 12 y 23 |
+| D-220 | La prueba que queda mide solo la mediana del orquestador, con su calentamiento de 20 solicitudes (D-140) y su cota de humo de 100 ms, idéntica en las dos versiones, y se renombra a `latenciaDelOrquestadorEnElCaminoFeliz` | `FanOutParallelismIT#latenciaDelOrquestadorEnElCaminoFeliz` | Decisión del autor en la tarea 2.4.1; el nombre es Iniciativa | *pendiente* |
+| D-221 | Antes de ejecutar ninguna prueba, la suite comprueba que el contenedor que publica el puerto del orquestador pertenece al despliegue del archivo de Compose con que se invocó, y si no, falla diciendo qué despliegue encontró y cuál esperaba. El despliegue se identifica por las etiquetas de Compose del contenedor —proyecto y servicio—, y el proyecto esperado por la clave `name` del archivo, leída con `docker compose config` | `DockerCompose#exigirQueElOrquestadorSeaDelDespliegue`, llamado desde `DeployedSystem#exigirSistemaLevantado` | Propuesta del asistente, aprobada por el autor en la tarea 2.4.1; el mecanismo de identificación es Iniciativa | *pendiente* |
+
+**Comprobaciones de la preparación.** Los mensajes de D-218 se comprobaron con el sistema
+bajado, invocando la suite con cada archivo de Compose. D-221 se comprobó con el despliegue
+gRPC en marcha: invocada con el archivo gRPC, la prueba pasa; invocada con el REST, falla con
+«Encontrado: scattergather-grpc/orchestrator-service» y «Esperado:
+scattergather-rest/orchestrator-service».

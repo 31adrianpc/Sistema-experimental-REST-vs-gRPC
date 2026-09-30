@@ -26,8 +26,9 @@ import org.junit.jupiter.api.Test;
  * varias veces mayor que la señal que se busca, de modo que la diferencia entre ejecutar las
  * tres llamadas solapadas o una detrás de otra —unos 2 ms— queda sepultada. Medido así, el
  * orquestador resulta más lento que las tres llamadas en secuencia, y la comparación no
- * distingue un fan-out paralelo de uno secuencial. El método
- * {@link #latenciaDeReferenciaDelCaminoFeliz()} deja registradas esas medianas.
+ * distingue un fan-out paralelo de uno secuencial. Las medianas que lo mostraron están en el
+ * reporte de pruebas funcionales de la versión REST; la suite ya no mide los workers por
+ * separado (ver {@link #latenciaDelOrquestadorEnElCaminoFeliz()}).
  *
  * <p><b>Cómo se demuestra entonces.</b> Se aplica la misma comparación, pero forzando una
  * latencia por llamada que sea grande y conocida en lugar de la del camino feliz.
@@ -100,37 +101,33 @@ class FanOutParallelismIT {
                         + "encadenadas y no con tres solapadas: el fan-out no es paralelo." + medida);
     }
 
+    /**
+     * Mediana del orquestador en el camino feliz, con una cota de humo.
+     *
+     * <p>No demuestra paralelismo, por lo explicado en la documentación de la clase. Mide solo
+     * el orquestador, a través de la interfaz externa, que es HTTP/REST en las dos versiones:
+     * la prueba es la misma para las dos.
+     *
+     * <p>Hasta la tarea 2.4.1 medía además cada worker por separado, llamándolo por HTTP/JSON.
+     * Esa parte se retiró porque no podía ser neutral: en la versión gRPC los workers no
+     * hablan HTTP/JSON. Temporizar cada rama del fan-out corresponde al punto de medición
+     * interno del orquestador, que la entrada 23 de docs/decisiones-pendientes.md deja por
+     * definir.
+     */
     @Test
-    @DisplayName("Latencia de referencia del camino feliz, para el reporte")
-    void latenciaDeReferenciaDelCaminoFeliz() {
-        // No demuestra paralelismo, por lo explicado en la documentación de la clase. Queda
-        // en la suite porque las medianas son el material que sostiene esa explicación y
-        // porque documentan el sobrecoste propio del orquestador, que hay que tener presente
-        // al interpretar las mediciones de R6: a esta escala domina sobre el coste de red.
+    @DisplayName("Latencia del orquestador en el camino feliz, con cota de humo")
+    void latenciaDelOrquestadorEnElCaminoFeliz() {
         for (int i = 0; i < CALENTAMIENTO; i++) {
             DeployedSystem.enviar(42L);
-            DeployedSystem.llamarWorker("catalog", 8081, 42L);
-            DeployedSystem.llamarWorker("inventory", 8082, 42L);
-            DeployedSystem.llamarWorker("pricing", 8083, 42L);
         }
 
         double orquestador = medianaMs(() -> DeployedSystem.enviar(42L));
-        double catalogo = medianaMs(() -> DeployedSystem.llamarWorker("catalog", 8081, 42L));
-        double inventario = medianaMs(() -> DeployedSystem.llamarWorker("inventory", 8082, 42L));
-        double precio = medianaMs(() -> DeployedSystem.llamarWorker("pricing", 8083, 42L));
-        double suma = catalogo + inventario + precio;
 
         System.out.printf("""
 
-                Medianas de %d repeticiones en el camino feliz, en milisegundos:
-                  catalog            %.3f
-                  inventory          %.3f
-                  pricing            %.3f
-                  suma secuencial    %.3f
+                Mediana de %d repeticiones en el camino feliz, en milisegundos:
                   orquestador        %.3f
-                  sobrecoste propio  %.3f   (orquestador menos la llamada mas lenta)
-                %n""", REPETICIONES, catalogo, inventario, precio, suma, orquestador,
-                orquestador - Math.max(catalogo, Math.max(inventario, precio)));
+                %n""", REPETICIONES, orquestador);
 
         // Cota de humo, no de paralelismo: detecta una regresión gruesa de latencia sin
         // afirmar nada sobre el solapamiento de las llamadas.

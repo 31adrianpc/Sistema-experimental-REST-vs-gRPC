@@ -526,6 +526,13 @@ línea de Maven de los cuatro `Dockerfile`, que pasó a activar el perfil `rest`
 
 El sobrecoste propio es la mediana del orquestador menos la de la llamada más lenta.
 
+**Procedencia de las medianas por worker.** Las filas de `catalog-service`, `inventory-service`
+y `pricing-service`, y las dos que se derivan de ellas, las produjo una medición de diagnóstico
+que la suite ya no realiza: llamaba a cada worker directamente por HTTP/JSON, y se retiró en la
+tarea 2.4.1 porque no podía aplicarse a la versión gRPC (entrada 23). **No se pueden reproducir
+con la suite actual**, y que no aparezcan en una corrida posterior no indica que algo se haya
+roto. La mediana del orquestador sí se sigue midiendo, en las dos versiones.
+
 El dato que importa para la discusión: **el sobrecoste fijo del orquestador es del mismo
 orden que la latencia de las tres llamadas internas juntas, o mayor.** Recepción en Tomcat,
 dos conversiones de Jackson y la propia pila de cliente HTTP cuestan tanto como todo el
@@ -980,6 +987,16 @@ pero se tomaron desde el host y atraviesan el salto host-contenedor, que no form
 camino interno. Sirven para afirmar que el fenómeno es relevante, no para cuantificarlo. La
 cuantificación depende precisamente del punto de medición que esta entrada deja por definir.
 
+**Necesidad sin cubrir desde la tarea 2.4.1: temporizar cada rama del fan-out.** Hasta esa tarea,
+una prueba de la suite medía cada worker por separado, llamándolo desde el host por HTTP/JSON,
+y esas medianas alimentaban la entrada 12. Se retiró porque no podía ser neutral: en la versión
+gRPC los workers no hablan HTTP/JSON. La medición no desaparece, cambia de sitio: temporizar
+cada una de las tres ramas del fan-out por separado es una necesidad que ahora queda sin cubrir,
+y debe satisfacerla el punto de medición interno que esta entrada deja por definir, idéntico
+en ambas versiones. Es su lugar correcto: un punto de medición dentro del orquestador, que ve
+cada rama como la ve el sistema, y no un cliente externo apuntando a un worker, que atraviesa
+el salto host-contenedor y solo existe en una de las dos versiones.
+
 ---
 
 ## 24. Rango de identificadores utilizable por k6
@@ -1203,8 +1220,8 @@ reproducibilidad que verifica la actividad V2.1.
 ## 30. Reconexión con espera creciente en los canales gRPC
 
 **Estado:** no decidido
-**Momento:** R5, junto con la mitigación de la entrada 16. WP 2.4 la vigila por si afecta a la
-espera de disponibilidad tras el caso 3.
+**Momento:** R5, junto con la mitigación de la entrada 16. WP 2.4 comprobó el caso 3, que es
+el escenario C.
 
 Cuando la conexión con un worker falla, el canal gRPC no vuelve a intentarla en cada llamada.
 Queda en fallo transitorio, las llamadas fallan de inmediato sin tocar la red, y la conexión
@@ -1212,8 +1229,9 @@ se reintenta con una espera exponencial: 1 s la primera vez, multiplicada por 1,
 fallo, hasta 2 min, con una variación aleatoria del 20 %. Son los valores por defecto de
 grpc-java, y el soporte de Spring Boot no ofrece propiedades para cambiarlos.
 
-Comprobado en la tarea 2.3.3, con los tres workers inaccesibles: la primera solicitud falló en
-0,16 s, intentando conectar, y las siguientes en 0,003 s, sin intentarlo.
+Comprobado en la tarea 2.3.3, fuera de contenedores y con los tres workers inaccesibles por
+conexión rechazada: la primera solicitud falló en 0,16 s, intentando conectar, y las siguientes
+en 0,003 s, sin intentarlo.
 
 La versión REST no tiene equivalente: el cliente de la JDK intenta abrir una conexión en cada
 solicitud que no encuentra una disponible.
@@ -1231,60 +1249,109 @@ las llamadas y rechaza llamadas por política, aunque el destino esté disponibl
 estado lo fija el último intento de conexión: mientras la conexión existe, el canal no rechaza
 ninguna llamada.
 
-La única ventana en que el desenlace sí difiere es la recuperación: tras restaurar un worker,
-la versión gRPC sigue fallando hasta el siguiente intento de conexión, cuando REST ya
-respondería, y esa espera crece con la duración del corte. Afecta a los casos de la suite que
+La única ventana en que el desenlace puede diferir es la recuperación: tras restaurar un
+worker, la versión gRPC sigue fallando hasta el siguiente intento de conexión, y esa espera
+crece con la duración del corte. Cuánto tarda REST en el mismo trance depende del escenario;
+ver las mediciones por escenario más abajo. Afecta a los casos de la suite que
 detienen un worker (D-134), cuya espera de disponibilidad (D-132) admite hasta 90 s: holgado
 para un corte de segundos, no para uno de minutos.
 
 Ninguna corrida válida lo activa: solo aparece con un worker inaccesible.
 
-**Medición en el despliegue (tarea 2.3.5).** Dos situaciones, con tres corridas alternadas de
-cada versión y el orquestador sondeado cada 50 ms:
+**Cada medición vale para su escenario.** Las cifras que siguen no describen un
+comportamiento general de gRPC: cada una declara el escenario del que salió, y extenderla a
+otro es una inferencia que hay que marcar como tal (ver «Aprendizajes de método»). Hay tres
+escenarios medidos en contenedores, además del de la tarea 2.3.3, que fue fuera de ellos y con
+la conexión rechazada. Método común: el orquestador sondeado cada 50 ms desde el host, y la
+disponibilidad de cada servicio tomada de la línea de arranque de su log.
 
-- **Arranque normal con `up -d`: no interviene.** En las dos versiones los workers quedan
-  listos antes que el orquestador, ninguna solicitud encuentra un worker ausente, y la primera
-  respuesta correcta llega a los 3,10 – 3,17 s en REST y a los 3,18 – 3,21 s en gRPC.
-- **Workers ausentes mientras el orquestador atiende: sí interviene.** Se arrancó solo el
-  orquestador, se le enviaron solicitudes durante 5 s con los workers sin arrancar, y después
-  se arrancaron. Desde el primer fallo hasta la primera respuesta correcta pasaron 10,11 –
-  10,16 s en REST y 16,27 – 16,76 s en gRPC. Contado desde que el último worker quedó listo,
-  unos 2,9 s en REST y 9,3 – 9,9 s en gRPC, con 36 o 37 solicitudes fallidas en ese intervalo
-  en REST y de 106 a 114 en gRPC.
+**Escenario A — arranque normal con `up -d` (tarea 2.3.5): no interviene.** En las dos
+versiones los workers quedan listos antes que el orquestador, ninguna solicitud encuentra un
+worker ausente, y la primera respuesta correcta llega a los 3,10 – 3,17 s en REST y a los
+3,18 – 3,21 s en gRPC. Tres corridas alternadas de cada versión.
 
-**En contenedores, lo que falla es la resolución del nombre, no la conexión.** Mientras el
-contenedor de un worker no corre, su nombre no resuelve en la red de Compose. Se comprobó con
-`getent` también para un worker detenido con `docker compose stop`, que es lo que hace el caso 3
-de la suite. La JVM guarda las resoluciones fallidas durante 10 s
-(`networkaddress.cache.negative.ttl=10`, en la configuración de seguridad de la imagen, entrada
-22), y las dos versiones resuelven a través de ella:
+**Escenario B — arranque en frío con los workers ausentes: el canal nunca resolvió el nombre
+(tarea 2.3.5).** Se arrancó solo el orquestador, se le enviaron solicitudes durante 5 s con los
+workers sin arrancar, y después se arrancaron. Tres corridas alternadas de cada versión:
+
+- Desde el primer fallo hasta la primera respuesta correcta: 10,11 – 10,16 s en REST y
+  16,27 – 16,76 s en gRPC.
+- Desde que el último worker quedó listo: unos 2,9 s en REST y 9,3 – 9,9 s en gRPC, con 36 o
+  37 solicitudes fallidas en ese intervalo en REST y de 106 a 114 en gRPC.
+
+En este escenario manda la resolución del nombre. Mientras el contenedor de un worker no
+corre, su nombre no resuelve en la red de Compose (comprobado con `getent`), y la JVM guarda
+las resoluciones fallidas durante 10 s (`networkaddress.cache.negative.ttl=10`, en la
+configuración de seguridad de la imagen, entrada 22). Las dos versiones resuelven a través de
+ella:
 
 - REST vuelve a consultar en la primera solicitud posterior al vencimiento de la caché, y se
   recupera a los 10 s del primer fallo aunque el worker haya vuelto antes.
-- En gRPC, la resolución fallida deja el canal en espera con la misma política de esta
-  entrada: 1 s, multiplicado por 1,6, con un 20 % de variación. Los reintentos que caen dentro
-  de los 10 s de la caché fallan sin consultar, y el primero posterior llega hacia los 16 s. Hay
-  un canal por worker, cada uno con su propia secuencia, y la solicitud solo se completa cuando
-  se han recuperado los tres. Es la explicación consistente con las cifras; los intentos no se
-  trazaron uno a uno.
+- En gRPC, la resolución fallida deja el canal en espera con la política de esta entrada. Los
+  reintentos que caen dentro de los 10 s de la caché fallan sin consultar, y el primero
+  posterior llega hacia los 16 s. Hay un canal por worker, cada uno con su propia secuencia, y
+  la solicitud solo se completa cuando se han recuperado los tres. Es la explicación
+  consistente con las cifras; los intentos no se trazaron uno a uno.
 
-La asimetría en el costo de fallar, medida en 2.3.3 con la conexión rechazada, no aparece cuando
-el nombre no resuelve: las dos versiones fallan desde la caché de la JVM sin tocar la red. El
-primer fallo costó de 133 a 138 ms en las dos, y los siguientes lo que tarda el propio sondeo.
+En este escenario tampoco aparece la asimetría en el costo de fallar de la tarea 2.3.3: las dos
+versiones fallan desde la caché de la JVM sin tocar la red. El primer fallo costó de 133 a
+138 ms en las dos, y los siguientes lo que tarda el propio sondeo.
 
-**Consecuencia para WP 2.4.** El caso 3 detiene `catalog-service` y lo vuelve a arrancar, de modo
-que reproduce esta situación con un solo canal: la versión gRPC tardará más que la REST en
-volver a responder. La espera de disponibilidad de D-132, de hasta 90 s, cubre con holgura las
-cifras medidas aquí; la espera crece con la duración del corte, como se dice arriba.
+**Escenario C — worker reiniciado que vuelve con la misma IP, como en el caso 3 de la suite
+(tarea 2.4.1).** Con el sistema en marcha y los canales ya conectados, se detuvo
+`catalog-service` con `docker compose stop`, se le enviaron solicitudes durante el corte y se
+volvió a arrancar. En las cinco corridas el contenedor volvió con la misma dirección IP. Primera
+respuesta correcta en gRPC, contada desde que el worker quedó listo:
+
+- Corte de ~1 s, como el de la prueba: 0,30 – 0,55 s, en tres corridas.
+- Corte de 12 s: entre 2,15 y 6,70 s, en dos corridas. **Es un rango, no un valor.** La
+  dispersión es coherente con que la recuperación dependa de cuándo caiga el regreso del worker
+  respecto del calendario de reintentos, cuyos intervalos, tras 12 s de corte, ya son de
+  varios segundos. Dos corridas no fijan un valor: es el mismo aprendizaje de la entrada 12.
+
+En este escenario el canal reconecta a la dirección que ya tenía resuelta, sin volver a
+consultar el DNS. Se deduce de las cifras: durante el corte el nombre no resuelve, de modo que
+con la caché negativa de 10 s ninguna resolución nueva habría podido tener éxito antes de 10 s
+desde el corte, y la recuperación llegó a menos de 2 s. Durante el corte, cada solicitud falló
+con 502 en 25 a 33 ms.
+
+El lado REST de este escenario se mide con el mismo método en la corrida oficial de la tarea
+2.4.1.
+
+**Corrección (tarea 2.4.1).** La redacción anterior de esta entrada extendía el escenario B al
+caso 3 de la suite y predecía que gRPC tardaría más que REST en recuperarse. Era una
+inferencia no marcada como tal, y resultó falsa: el caso 3 es el escenario C, con otro
+mecanismo. La prueba del caso 3 duró 2,7 s en total contra el despliegue gRPC, restauración
+incluida.
 
 **Para la decisión de R5, son dos mecanismos y solo uno es propio de gRPC.** La caché negativa
-de DNS es un valor por defecto de la JVM, común a las dos versiones, que fija la imagen y que no
-está declarado en la configuración, la misma situación que la entrada 17 describe para los
+de DNS, que solo decide en el escenario B, es un valor por defecto de la JVM, común a las dos
+versiones, que fija la imagen y que no está declarado en la configuración, la misma situación que la entrada 17 describe para los
 valores por defecto de las bibliotecas. La espera creciente es de grpc-java. La decisión tiene
 que abarcar los dos.
 
 **A decidir en R5,** junto con la mitigación de la entrada 16: si se acepta como
 comportamiento propio de la biblioteca y se declara, o si se ajusta.
+
+---
+
+## Aprendizajes de método
+
+Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
+
+- **Una afirmación sobre el comportamiento del sistema vale para el escenario en que se
+  midió.** Extenderla a otro escenario es una inferencia, y debe marcarse como tal hasta que se
+  compruebe. Tres entradas se han corregido por no hacerlo:
+  - El grupo de hilos de Netty del cliente gRPC (entrada 19, corregida en la tarea 2.3.4). Se
+    afirmó que arrancaba completo con la primera llamada; lo que arranca los hilos es el
+    reparto de los temporizadores de deadline entre sus bucles.
+  - El mecanismo del DNS en la recuperación de un worker (entrada 30, corregida en la tarea
+    2.4.1). Medido en un arranque en frío, en el que el canal nunca había resuelto el nombre,
+    se extendió al caso 3 de la suite, en el que el canal reconecta a una dirección ya
+    resuelta.
+  - La neutralidad de la suite de extremo a extremo (D-129 y el inventario de pruebas,
+    corregidos en la tarea 2.4.1). Se afirmó que servía sin cambios para la versión gRPC
+    antes de ejecutarla contra ella; una de sus pruebas llamaba a los workers por HTTP/JSON.
 
 ---
 
@@ -1372,9 +1439,9 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
 | WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (abierta), C1 (resuelta) |
-| WP 2.4 (14–20 sep) | 30 (abierta, ampliada: a vigilar tras el caso 3) |
+| WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta, ampliada), 23 (abierta), 25 (abierta) |
+| R3, definición de métricas | 16 (parcialmente cerrada), **18** (abierta, ampliada), 23 (abierta, ampliada), 25 (abierta) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta, ampliada) |

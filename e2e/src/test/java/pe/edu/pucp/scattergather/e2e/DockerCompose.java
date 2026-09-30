@@ -44,6 +44,52 @@ final class DockerCompose {
                 : "mvn -B -Pe2e verify -De2e.compose=" + ARCHIVO;
     }
 
+    /**
+     * Comprueba que el contenedor que publica el puerto del orquestador pertenece al
+     * despliegue del archivo de Compose con el que se invocó la suite.
+     *
+     * <p>Sin esta comprobación, la suite podría verificar la versión equivocada sin
+     * advertirlo: con el despliegue REST en marcha y la suite invocada con el archivo de gRPC,
+     * las pruebas que solo consultan al orquestador pasarían contra REST. Los dos despliegues
+     * publican el mismo puerto, de modo que la respuesta del orquestador no basta para saber
+     * cuál contesta.
+     *
+     * <p>Se identifica el despliegue por las etiquetas que Compose pone a cada contenedor: el
+     * nombre de proyecto y el nombre de servicio.
+     */
+    static void exigirQueElOrquestadorSeaDelDespliegue(int puerto) {
+        String proyecto = proyectoDelArchivo();
+        String esperado = proyecto + "/orchestrator-service";
+        String encontrado = salidaDe(List.of("docker", "ps", "--filter", "publish=" + puerto,
+                "--format",
+                "{{.Label \"com.docker.compose.project\"}}/{{.Label \"com.docker.compose.service\"}}"))
+                .strip();
+        if (!encontrado.equals(esperado)) {
+            fail("""
+                    El orquestador que responde en el puerto %d no pertenece al despliegue con el
+                    que se invocó la suite.
+                      Encontrado: %s
+                      Esperado:   %s, del archivo %s
+
+                    Baja el despliegue en marcha y levanta el de ese archivo:
+                      %s
+                      docker compose -f %s up -d --build
+                    """.formatted(puerto,
+                    encontrado.isEmpty() ? "ningún contenedor de Compose publica ese puerto" : encontrado,
+                    esperado, rutaDelArchivo(),
+                    encontrado.isEmpty() ? "(libera el puerto)"
+                            : "docker compose -p " + encontrado.substring(0, encontrado.indexOf('/')) + " down",
+                    rutaDelArchivo()));
+        }
+    }
+
+    /** Nombre de proyecto que declara el archivo de Compose, en su clave {@code name}. */
+    private static String proyectoDelArchivo() {
+        String configuracion = salidaDe(
+                List.of("docker", "compose", "-f", ARCHIVO, "config", "--format", "json"));
+        return DeployedSystem.json().readTree(configuracion).get("name").asString();
+    }
+
     static void detener(String servicio) {
         ejecutar("stop", servicio);
     }
@@ -75,23 +121,29 @@ final class DockerCompose {
     private static void ejecutar(String... argumentos) {
         List<String> comando = new ArrayList<>(List.of("docker", "compose", "-f", ARCHIVO));
         comando.addAll(List.of(argumentos));
+        salidaDe(comando);
+    }
+
+    /** Ejecuta el comando y devuelve su salida estándar; falla si el comando falla. */
+    private static String salidaDe(List<String> comando) {
         try {
-            Process proceso = new ProcessBuilder(comando)
-                    .redirectErrorStream(true)
-                    .start();
+            Process proceso = new ProcessBuilder(comando).start();
             String salida = new String(proceso.getInputStream().readAllBytes());
+            String errores = new String(proceso.getErrorStream().readAllBytes());
             if (!proceso.waitFor(60, TimeUnit.SECONDS)) {
                 proceso.destroyForcibly();
                 fail("Se agotó el tiempo ejecutando: " + String.join(" ", comando));
             }
             if (proceso.exitValue() != 0) {
-                fail("Falló " + String.join(" ", comando) + System.lineSeparator() + salida);
+                fail("Falló " + String.join(" ", comando) + System.lineSeparator() + salida + errores);
             }
+            return salida;
         } catch (IOException e) {
-            fail("No se pudo invocar docker compose. ¿Está docker en el PATH? " + e.getMessage());
+            fail("No se pudo invocar docker. ¿Está en el PATH? " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             fail("Interrumpido ejecutando: " + String.join(" ", comando));
         }
+        throw new IllegalStateException("inalcanzable: fail() siempre lanza");
     }
 }

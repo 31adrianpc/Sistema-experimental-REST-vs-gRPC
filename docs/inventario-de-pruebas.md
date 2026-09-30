@@ -95,8 +95,13 @@ Grupo **Casos de fallo**:
 
 ## Extremo a extremo
 
-Todas contra el sistema desplegado en contenedores. Neutrales respecto al protocolo: las
-mismas verifican la versión gRPC en WP 2.4.
+Todas contra el sistema desplegado en contenedores, y todas a través de la interfaz externa,
+que es HTTP/REST en las dos versiones. **La neutralidad respecto al protocolo se comprobó en la
+tarea 2.4.1; antes se había supuesto.** Al escribir la suite se afirmó que las mismas pruebas
+verificarían la versión gRPC sin cambios, y no era cierto: la prueba de latencia llamaba a cada
+worker por HTTP/JSON, y falló contra el despliegue gRPC. Esa medición se retiró de la suite
+(D-219), y desde entonces las mismas pruebas, sin cambios, se ejecutan contra las dos
+versiones.
 
 ### `ProductSummaryEndpointIT` — extremo a extremo
 
@@ -116,7 +121,7 @@ mismas verifican la versión gRPC en WP 2.4.
 | Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
 |---|---|---|---|---|
 | `elFanOutEsParalelo` | 1 | Con los tres servicios congelados, la solicitud cuesta una sola espera y no tres seguidas | **Las tres consultas dejaron de hacerse a la vez.** Es la única prueba de todo el inventario que lo demuestra: las del orquestador usan servicios simulados y no dicen nada sobre concurrencia real | **A** |
-| `latenciaDeReferenciaDelCaminoFeliz` | 1 | Mide y publica cuánto tarda cada pieza, y avisa si el sistema se vuelve groseramente lento | Nada del IOV. Produce el material que explica por qué la prueba anterior necesita congelar los servicios, y deja constancia del coste propio del orquestador para interpretar las mediciones de R6 | Ninguna |
+| `latenciaDelOrquestadorEnElCaminoFeliz` | 1 | Mide y publica la mediana del orquestador en el camino feliz, y avisa si el sistema se vuelve groseramente lento | Nada del IOV. Deja constancia del tiempo de una solicitud completa en cada versión. Se llamaba `latenciaDeReferenciaDelCaminoFeliz` y medía además cada worker por separado; esa parte se retiró en la tarea 2.4.1 (D-219) | Ninguna |
 
 ### `DegradedSystemIT` — extremo a extremo
 

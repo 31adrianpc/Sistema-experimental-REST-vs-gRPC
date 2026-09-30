@@ -94,6 +94,12 @@ vida de los contenedores por su cuenta —Testcontainers o equivalente— levant
 despliegue propio, con su configuración y sus tiempos, y la verificación dejaría de
 referirse al sistema medido. Por eso no se usa ninguna.
 
+Tampoco basta con que algo responda en el puerto 8080. Antes de ejecutar ninguna prueba, la
+suite comprueba que el orquestador en marcha pertenece al despliegue del archivo de Compose con
+el que se invocó, y si no, falla diciendo qué despliegue encontró y cuál esperaba. Los dos
+despliegues publican el mismo puerto, de modo que sin esta comprobación la suite podría
+verificar la versión equivocada sin advertirlo.
+
 ---
 
 ## Verificación de la versión gRPC
