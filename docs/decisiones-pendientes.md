@@ -753,6 +753,22 @@ línea, el grafo de dependencias entre módulos y la lista de dependencias efect
 versión —ambos generables con Maven— demuestran que las flechas apuntan hacia `domain` y que
 el otro protocolo no está en el classpath.
 
+**Evidencia de R2 publicada (actividad V2.1).** Las tres piezas están en
+`verificacion-v2.1.md`, cada una con el comando que la reproduce: el grafo de módulos, las
+dependencias efectivas de cada versión y la del artefacto `domain`. Esta última no es la suma
+del jar sino la de su contenido. Cada imagen compila `domain` por su cuenta (D-093), y como
+ningún POM fija `project.build.outputTimestamp`, los ocho jars tienen sumas distintas, porque
+el zip guarda la fecha de cada compilación. Su contenido es idéntico: la misma suma en las
+dieciséis copias examinadas, las de las corridas oficiales sobre `1061a27` y las de un clon
+limpio.
+
+**`project.build.outputTimestamp` se fija antes de la campaña de R6,** junto con la regla de
+congelar `domain`. Con la fecha fijada, el jar sale idéntico byte a byte en cada compilación,
+y una sola suma basta para que un tercero verifique el artefacto de la campaña. No se fijó en
+V2.1 porque cambia la build: habría obligado a repetir la verificación de las dos versiones y
+a dejar de citar `1061a27`. Las dos formas de la evidencia sirven a momentos distintos: la del
+contenido, a R2; la del jar, a la campaña.
+
 ---
 
 ## 18. Qué se mide como «uso de memoria»
@@ -1217,7 +1233,7 @@ precede a `<modules>` como el que precede al perfil `e2e`.
 
 ## 29. Versión de Maven para construir la versión gRPC fuera de Docker
 
-**Estado:** no decidido
+**Estado:** resuelta en la actividad V2.1: Maven Wrapper fijado a 3.9.16
 **Momento:** WP 2.3, antes de las tareas 2.3.3 y 2.3.4, que añaden los módulos gRPC que
 habrá que compilar.
 
@@ -1234,6 +1250,16 @@ ninguno activa el perfil `grpc`.
 en el host; añadir Maven Wrapper fijado a 3.9.16, la misma versión que las imágenes; o
 declarar que la versión gRPC solo se construye en contenedor. La elección afecta a la
 reproducibilidad que verifica la actividad V2.1.
+
+**Decisión (actividad V2.1): Maven Wrapper fijado a Maven 3.9.16**, la misma versión de las
+imágenes de construcción. El repositorio incluye `mvnw`, `mvnw.cmd` y
+`.mvn/wrapper/maven-wrapper.properties`, del tipo que no necesita jar
+(`distributionType=only-script`), con la suma SHA-256 de la distribución declarada. Un tercero
+necesita solo JDK 21 y Docker, y la suite se ejecuta con la misma versión de Maven que las
+imágenes, en lugar de con la que tenga el host. Comprobado en un clon limpio, con un directorio
+de usuario de Maven vacío: `./mvnw -Pgrpc clean install` compila en el host, incluida la
+generación de código, y una suma alterada hace que el wrapper se niegue a ejecutarse
+(`verificacion-v2.1.md`, §1.3).
 
 ---
 
@@ -1491,7 +1517,7 @@ declararse en el documento es **Eclipse Temurin 21.0.12+8**.
 
 ### C4. El comentario del caso 3 habla de conexión rechazada
 
-**Estado:** abierta; se aplica en V2.1.
+**Estado:** resuelta en la actividad V2.1.
 
 `DegradedSystemIT#workerDetenido` comenta «Conexión rechazada», y el comentario de
 `workerCongelado` describe el caso 3 como «un rechazo inmediato». El reporte REST de la corrida
@@ -1502,8 +1528,10 @@ REST ya está corregido; el comentario de la prueba no, porque es código de la 
 después de la corrida verificada es una decisión aparte. No afecta al resultado: la prueba solo
 exige el 502.
 
-**Se corrige en V2.1**, la actividad que revisa el repositorio para dejarlo reproducible y
-coherente con la versión final. Esperar hasta entonces permite que los dos reportes sigan
+**Corregida en V2.1**, la actividad que revisa el repositorio para dejarlo reproducible y
+coherente con la versión final. Los comentarios de `workerDetenido` y `workerCongelado` dicen
+ahora lo medido, y los dos reportes dejan constancia de que la suite cambió solo en eso
+después de `1061a27`. Esperar hasta entonces permite que los dos reportes sigan
 afirmando, sin nota al pie, que ambas versiones se verificaron sobre `1061a27`.
 
 ---
@@ -1520,12 +1548,12 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Momento | Entradas |
 |---|---|
 | WP 2.2 — tarea 2.2.1 | 6 (resuelta) |
-| WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (abierta), C1 (resuelta) |
-| WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (abierta: se aplica en V2.1) |
+| WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (resuelta en V2.1: Maven Wrapper), C1 (resuelta) |
+| WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas | 16 (parcialmente cerrada, ampliada), **18** (abierta, ampliada), 23 (abierta, ampliada), 25 (abierta, ampliada: nombre aplicado en R2) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta, ampliada) |
-| Antes de la campaña R6 | 17 (abierta) |
+| Antes de la campaña R6 | 17 (abierta, ampliada: evidencia de R2 publicada; `outputTimestamp` antes de R6) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (abierta) |

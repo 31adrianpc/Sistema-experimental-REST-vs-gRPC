@@ -35,6 +35,17 @@ workers por HTTP/JSON y no podía aplicarse a esta versión (D-219). Y añadió 
 despliegue verificado (D-221). Una corrida exploratoria anterior, sobre `5ebdd01`, falló en esa
 medición y no se cita en este reporte.
 
+**Cambios posteriores a `1061a27`.** La suite cambió en dos puntos, ninguno de comportamiento.
+La actividad V2.1 corrigió en `DegradedSystemIT` el comentario que atribuía al caso 3 una
+conexión rechazada, que la medición de esta corrida desmintió (corrección C4 de
+`decisiones-pendientes.md`). Y el mensaje que indica cómo repetir la suite cuando el sistema no
+está desplegado propone ahora `./mvnw -B -Pe2e verify` en lugar de `mvn -B -Pe2e verify`, para
+que la instrucción sea ejecutable con solo JDK 21 y Docker (D-233). Ninguno de los dos cambia lo
+que la suite verifica ni el sistema medido, y por eso no se repitió la corrida. La suite se lanzó con el Maven 3.8.7 del
+host; desde V2.1 el proceso usa Maven Wrapper, `./mvnw`, fijado a 3.9.16, y la suite pasa también
+con él (`verificacion-v2.1.md`, §1.3). Las dos versiones se reconstruyeron y verificaron además
+desde un clon limpio del repositorio en V2.1 (misma referencia, §1.2).
+
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
 
@@ -174,7 +185,7 @@ servicios fuera de contenedores.
    deprisa no está establecido. El detalle y las cifras están en la entrada 30 de
    `decisiones-pendientes.md`, escenario C. La prueba solo exige el 502, de modo que pasa en
    las dos; pero su comentario, que habla de conexión rechazada, no describe lo que ocurre en
-   contenedores. Se corrige en V2.1 (corrección C4 de `decisiones-pendientes.md`).
+   contenedores. Se corrigió en V2.1 (corrección C4 de `decisiones-pendientes.md`).
 
 2. **La recuperación tras el caso 3 fue rápida.** La prueba completa duró 2,8 s, restauración
    incluida, dentro de la espera de disponibilidad de hasta 90 s (D-132).

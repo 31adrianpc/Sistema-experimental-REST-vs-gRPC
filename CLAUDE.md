@@ -94,6 +94,7 @@ tesis-rest-vs-grpc/
 │   ├── catalog-grpc/
 │   ├── inventory-grpc/
 │   └── pricing-grpc/
+├── e2e/                     Suite de extremo a extremo, común a las dos versiones
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
@@ -102,7 +103,10 @@ tesis-rest-vs-grpc/
 ### Contenido de `domain`
 
 Este módulo es el núcleo del argumento metodológico: contiene todo lo que debe ser
-idéntico entre versiones, compilado una sola vez.
+idéntico entre versiones. Cada imagen compila `domain` por su cuenta, y el contenido
+resultante es idéntico en todas: las mismas clases, byte a byte, en las ocho imágenes de las
+dos versiones. La evidencia, con el comando que la reproduce, está en
+`docs/verificacion-v2.1.md`.
 
 ```
 domain/src/main/java/pe/edu/pucp/scattergather/domain/
@@ -308,7 +312,11 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 Las dos versiones están implementadas y verificadas funcionalmente sobre la misma revisión,
 `1061a27`: WP 2.1 a WP 2.4 cerrados. La verificación consta en
 `docs/reporte-pruebas-funcionales-rest.md` y `docs/reporte-pruebas-funcionales-grpc.md`, y la
-equivalencia funcional entre ellas, en el segundo. Queda la actividad V2.1.
+equivalencia funcional entre ellas, en el segundo. La actividad V2.1 comprobó que las dos se
+reconstruyen y verifican desde un clon limpio, y publicó la evidencia de equivalencia en
+`docs/verificacion-v2.1.md`. R2 está completo.
+
+Maven se ejecuta con el wrapper, `./mvnw`, fijado a 3.9.16.
 
 Cada versión se despliega con su archivo de `deploy/`. Solo uno de los dos despliegues puede
 estar levantado a la vez, porque publican los mismos puertos.

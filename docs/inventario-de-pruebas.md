@@ -1,7 +1,8 @@
 # Inventario de pruebas
 
-Un método por fila. Cubre las pruebas existentes tras WP 2.2: **32 métodos** que producen
-**53 ejecuciones**.
+Un método por fila. Cubre las pruebas existentes tras WP 2.4: **32 métodos** que producen
+**53 ejecuciones**. Son las mismas que tras WP 2.2: la tarea 2.4.1 renombró un método y retiró
+de él la medición directa de los workers (D-219), sin añadir ni quitar ninguno.
 
 Agrupado por clase y ordenado de menor a mayor alcance: generadores, orquestador y extremo
 a extremo.

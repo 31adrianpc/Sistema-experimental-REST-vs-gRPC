@@ -31,6 +31,17 @@ recíproca del Javadoc de `ProductSummaryController` (tarea 2.3.3) y el encabeza
 `Dockerfile` (tarea 2.3.5)—, y la suite cambió en la tarea 2.4.1: dejó de medir los workers por
 separado (D-219) y comprueba el despliegue que verifica (D-221).
 
+**Cambios posteriores a `1061a27`.** La suite cambió en dos puntos, ninguno de comportamiento.
+La actividad V2.1 corrigió en `DegradedSystemIT` el comentario que atribuía al caso 3 una
+conexión rechazada, que la medición de esta corrida desmintió (corrección C4 de
+`decisiones-pendientes.md`). Y el mensaje que indica cómo repetir la suite cuando el sistema no
+está desplegado propone ahora `./mvnw -B -Pe2e verify` en lugar de `mvn -B -Pe2e verify`, para
+que la instrucción sea ejecutable con solo JDK 21 y Docker (D-233). Ninguno de los dos cambia lo
+que la suite verifica ni el sistema medido, y por eso no se repitió la corrida. La suite se lanzó con el Maven 3.8.7 del
+host; desde V2.1 el proceso usa Maven Wrapper, `./mvnw`, fijado a 3.9.16, y la suite pasa también
+con él (`verificacion-v2.1.md`, §1.3). Las dos versiones se reconstruyeron y verificaron además
+desde un clon limpio del repositorio en V2.1 (misma referencia, §1.2).
+
 Las pruebas de extremo a extremo golpean el sistema ya desplegado. No lo levantan: si no
 está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontainers.
 

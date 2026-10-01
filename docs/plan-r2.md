@@ -75,7 +75,7 @@ V2.1 es una actividad de verificación del curso y no pertenece a ningún paquet
 
 | ID | Actividad | Estado |
 |---|---|---|
-| V2.1 | Revisar reporte de pruebas funcionales y verificar que el repositorio es reproducible y refleja la versión final | Pendiente |
+| V2.1 | Revisar reporte de pruebas funcionales y verificar que el repositorio es reproducible y refleja la versión final | Cerrada |
 
 ## Criterios de cierre
 

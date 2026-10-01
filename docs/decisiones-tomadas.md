@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-225`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-233`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -523,7 +523,7 @@ Rutas abreviadas: las pruebas de extremo a extremo están en
 
 | ID | Decisión | Dónde | Origen | Justificación |
 |---|---|---|---|---|
-| D-218 | Los mensajes que indican cómo arrancar el despliegue usan el archivo de Compose con el que se invocó la suite, con su ruta absoluta, y el comando para repetir la suite incluye `-De2e.compose` si se pasó | `DockerCompose#rutaDelArchivo`, `DockerCompose#comandoDeLaSuite`, `DeployedSystem#exigirSistemaLevantado` | Prompt 2.4.1; la ruta absoluta es Iniciativa, porque la propiedad se resuelve desde el directorio del módulo `e2e` y el mensaje se lee desde la raíz | *pendiente* |
+| D-218 | Los mensajes que indican cómo arrancar el despliegue usan el archivo de Compose con el que se invocó la suite, con su ruta absoluta, y el comando para repetir la suite incluye `-De2e.compose` si se pasó. *Desde V2.1 ese comando usa `./mvnw` (D-233)* | `DockerCompose#rutaDelArchivo`, `DockerCompose#comandoDeLaSuite`, `DeployedSystem#exigirSistemaLevantado` | Prompt 2.4.1; la ruta absoluta es Iniciativa, porque la propiedad se resuelve desde el directorio del módulo `e2e` y el mensaje se lee desde la raíz | *pendiente* |
 | D-219 | La suite deja de medir cada worker por separado. La medición llamaba a los workers por HTTP/JSON y no podía aplicarse a la versión gRPC. Las medianas ya obtenidas se conservan en el reporte REST y en la entrada 12, rotuladas con su fecha y revisión, y la necesidad de temporizar cada rama pasa al punto de medición interno de la entrada 23 | `FanOutParallelismIT#latenciaDelOrquestadorEnElCaminoFeliz`; `DeployedSystem`, sin el método `llamarWorker` | Decisión del autor en la tarea 2.4.1, entre tres opciones | Ver entradas 12 y 23 |
 | D-220 | La prueba que queda mide solo la mediana del orquestador, con su calentamiento de 20 solicitudes (D-140) y su cota de humo de 100 ms, idéntica en las dos versiones, y se renombra a `latenciaDelOrquestadorEnElCaminoFeliz` | `FanOutParallelismIT#latenciaDelOrquestadorEnElCaminoFeliz` | Decisión del autor en la tarea 2.4.1; el nombre es Iniciativa | *pendiente* |
 | D-221 | Antes de ejecutar ninguna prueba, la suite comprueba que el contenedor que publica el puerto del orquestador pertenece al despliegue del archivo de Compose con que se invocó, y si no, falla diciendo qué despliegue encontró y cuál esperaba. El despliegue se identifica por las etiquetas de Compose del contenedor —proyecto y servicio—, y el proyecto esperado por la clave `name` del archivo, leída con `docker compose config` | `DockerCompose#exigirQueElOrquestadorSeaDelDespliegue`, llamado desde `DeployedSystem#exigirSistemaLevantado` | Propuesta del asistente, aprobada por el autor en la tarea 2.4.1; el mecanismo de identificación es Iniciativa | *pendiente* |
@@ -551,3 +551,20 @@ nada que corregir.
 
 **Caso 3, medido en las dos versiones con el mismo método.** Ver la entrada 30 de
 `decisiones-pendientes.md`, escenario C, y la corrección C4.
+
+---
+
+# V2.1 — Reproducibilidad y coherencia del repositorio
+
+## 17. Actividad V2.1
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-226 | Maven Wrapper fijado a Maven 3.9.16, la versión de las imágenes de construcción, del tipo que no necesita jar (`distributionType=only-script`). La suite y la construcción en el host se hacen con `./mvnw` | `mvnw`, `mvnw.cmd`, `.mvn/wrapper/maven-wrapper.properties`, `distributionUrl` | Decisión del autor en V2.1, entre las tres opciones de la entrada 29 | Ver entrada 29 |
+| D-227 | Suma SHA-256 de la distribución de Maven declarada en el wrapper, contrastada con la SHA-512 que publica Maven Central. El wrapper rechaza una distribución que no coincida | `.mvn/wrapper/maven-wrapper.properties`, `distributionSha256Sum` | Iniciativa | *pendiente* |
+| D-228 | Evidencia del artefacto `domain` como suma de su contenido, no del jar: suma de cada entrada, ordenadas con `LC_ALL=C`, resumidas en una sola suma. La del jar no sirve porque cada imagen compila `domain` y el zip guarda la fecha. `project.build.outputTimestamp` se fija antes de R6 | `docs/verificacion-v2.1.md`, §2 | Decisión del autor en V2.1 (opción A); la forma del comando es Iniciativa | Ver entrada 17 |
+| D-229 | Comprobación de reproducibilidad más estricta que el proceso: clon del remoto, imágenes con `--no-cache` y suite con un repositorio Maven local vacío | `docs/verificacion-v2.1.md`, §1 | Prompt V2.1 pide el clon limpio; `--no-cache` y el repositorio vacío son Iniciativa | *pendiente* |
+| D-230 | `docs/verificacion-v2.1.md` como fuente citable de R2 para la reproducibilidad y la evidencia de equivalencia, con cada salida junto a su comando | `docs/verificacion-v2.1.md` | Propuesta del asistente, aprobada por el autor | *pendiente* |
+| D-231 | `README.md` mínimo en la raíz: qué es, requisitos, cómo construir y verificar cada versión, y qué leer. Fuera del contexto de las imágenes, porque `.dockerignore` excluye `*.md` | `README.md` | Propuesta del asistente, aprobada por el autor | *pendiente* |
+| D-232 | La guía de implementación REST se rotula como instantánea de WP 2.1, con fecha y una nota de lo que cambió después, en lugar de reescribirse; no se redacta una guía gRPC | `docs/guia-implementacion-rest.md`, cabecera | Decisión del autor en V2.1 | *pendiente* |
+| D-233 | El mensaje de la suite que indica cómo repetirla propone `./mvnw -B -Pe2e verify`, no `mvn`: el README y el proceso afirman que basta con JDK 21 y Docker, y la instrucción tiene que poder ejecutarse con eso. Solo cambia el texto del mensaje; no se reconstruyeron imágenes ni se repitió la suite | `DockerCompose#comandoDeLaSuite` | Decisión del autor en V2.1 | *pendiente* |

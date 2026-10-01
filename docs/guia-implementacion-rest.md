@@ -1,10 +1,28 @@
 # Guía de implementación — versión REST
 
+> **Instantánea de WP 2.1, redactada el 7 sep 2026 (`9d7ba91`).** Describe la versión REST tal
+> como quedó al cerrar ese paquete. No se ha reescrito después; lo que cambió desde entonces
+> está en la nota al final de esta cabecera.
+
 Inventario factual de lo implementado en WP 2.1 (tareas 2.1.1 a 2.1.4). Describe qué hace
 el código, sin explicar los mecanismos que emplea.
 
-Estado del paquete: cerrado. Los cuatro servicios levantan con Docker Compose y el
-orquestador responde. La versión gRPC no existe todavía.
+Estado del paquete al redactar la guía: cerrado. Los cuatro servicios levantan con Docker
+Compose y el orquestador responde. La versión gRPC no existía todavía.
+
+**Qué cambió después, hasta la actividad V2.1:**
+
+- **La versión gRPC existe** (WP 2.3) y está verificada junto con la REST sobre la misma
+  revisión (WP 2.4). No tiene una guía equivalente a esta; su implementación está en las §11 a
+  §14 de `decisiones-tomadas.md`.
+- **El reactor de Maven** tiene solo `domain` por defecto; los módulos de cada versión están en
+  los perfiles `rest` y `grpc`, y la suite en `e2e` (entrada 28). El §1.1 lo recoge
+  parcialmente.
+- **`domain` no se compila «una sola vez»**, como dice el §1.2: cada imagen lo compila por su
+  cuenta, y el contenido resultante es idéntico (`verificacion-v2.1.md`, §2).
+- **Los `Dockerfile`** comparten desde la tarea 2.3.5 un encabezado común a los ocho del
+  sistema, y **`deploy/`** contiene también `docker-compose.grpc.yml`.
+- **El repositorio incluye Maven Wrapper** (`./mvnw`) y un `README.md` desde V2.1.
 
 Las referencias al código son simbólicas y no por número de línea: `Clase#miembro` para
 Java, la clave para la configuración y el `artifactId` para los POM. Así no se desplazan con

@@ -17,6 +17,24 @@ en marcha.
 
 ---
 
+## Requisitos
+
+Comprobados en la actividad V2.1, construyendo y verificando las dos versiones desde un clon
+limpio del repositorio:
+
+- **Docker** con **Compose v2** y **BuildKit**, que los `Dockerfile` necesitan para la caché de
+  Maven (`RUN --mount=type=cache`). Las versiones recientes de Docker lo traen activado.
+- **JDK 21** en el host, para ejecutar la suite.
+- **Maven: no hace falta instalarlo.** El repositorio incluye Maven Wrapper, `./mvnw`, fijado a
+  Maven 3.9.16, la misma versión de las imágenes de construcción, con la suma SHA-256 de la
+  distribución declarada en `.mvn/wrapper/maven-wrapper.properties`. La primera ejecución lo
+  descarga y lo verifica. Con un Maven propio, la versión gRPC exige 3.9.6 o posterior
+  (entrada 29 de `decisiones-pendientes.md`).
+- Los puertos **8080 a 8083** del host libres.
+- Acceso a **Maven Central** y a **Docker Hub**, para las dependencias y las imágenes base.
+
+---
+
 ## Los tres pasos
 
 Los comandos se muestran para la versión REST. Para la gRPC basta con cambiar el archivo por
@@ -53,7 +71,7 @@ contenedor: no hay forma de verificar por error una versión creyendo que se ver
 ### 3. Ejecutar la suite completa
 
 ```
-mvn -B -Pe2e verify
+./mvnw -B -Pe2e verify
 ```
 
 Abarca las pruebas unitarias del módulo `domain` y las de extremo a extremo contra el
@@ -71,9 +89,10 @@ perfil, `-Prest` o `-Pgrpc`, y cada `Dockerfile` activa el de su versión (entra
 - Los `Dockerfile` copian al contenedor de construcción solo `pom.xml`, `domain` y el árbol
   de su versión. Un módulo más en la lista por defecto haría fallar la construcción de las
   imágenes.
-- Es la forma estructural de esta misma regla. Un `mvn clean install` con el perfil de una
+- Es la forma estructural de esta misma regla. Un `./mvnw clean install` con el perfil de una
   versión compila y prueba esa versión sin tocar Docker; la verificación contra el
-  despliegue es un paso aparte, que se pide de forma explícita.
+  despliegue es un paso aparte, que se pide de forma explícita. Para la versión gRPC esto
+  requiere Maven 3.9.6 o posterior, que el wrapper garantiza.
 
 `e2e` solo depende de `domain`, de modo que `-Pe2e` no necesita activar el perfil de ninguna
 versión: la suite es la misma para las dos.
@@ -109,7 +128,7 @@ HTTP/REST en las dos versiones, conforme a la sección D.3.4 del Anexo D, de mod
 mismas pruebas verifican la versión gRPC apuntándolas a su despliegue:
 
 ```
-mvn -B -Pe2e verify -De2e.compose=../deploy/docker-compose.grpc.yml
+./mvnw -B -Pe2e verify -De2e.compose=../deploy/docker-compose.grpc.yml
 ```
 
 Los nombres de servicio son los del Anexo D y coinciden en ambos archivos de Compose, de modo
@@ -142,7 +161,7 @@ La regeneración, que solo debe ocurrir si cambia deliberadamente la lógica de 
 requiere pedirla de forma explícita:
 
 ```
-mvn -B -Pe2e verify -De2e.regenerate=true
+./mvnw -B -Pe2e verify -De2e.regenerate=true
 ```
 
 ---

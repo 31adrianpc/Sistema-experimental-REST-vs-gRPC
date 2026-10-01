@@ -44,7 +44,12 @@ class DegradedSystemIT {
     void workerDetenido() {
         DockerCompose.detener(WORKER);
 
-        // Conexión rechazada: el orquestador no puede completar el fan-out y falla entero.
+        // El orquestador no puede completar el fan-out y falla entero. No hay conexión
+        // rechazada: en la red de Compose, el nombre de un servicio detenido deja de
+        // resolver y su dirección anterior queda sin nadie que responda. Medido sobre
+        // 1061a27, la versión REST espera el timeout completo antes del 502 y la gRPC falla
+        // en unos 30 ms (entrada 30 de docs/decisiones-pendientes.md, escenario C). La
+        // prueba solo exige el 502, que es lo que las dos versiones deben producir.
         DeployedSystem.exigirEstado(42L, 502);
     }
 
@@ -53,7 +58,8 @@ class DegradedSystemIT {
     void workerCongelado() {
         // docker pause congela los procesos del contenedor, no su pila de red: la conexión
         // se establece y queda colgada sin respuesta. Es el escenario que ejercita el
-        // timeout de lectura, a diferencia del caso 3, que es un rechazo inmediato.
+        // timeout de lectura. En la versión REST, el caso 3 llega también al 502 por el
+        // timeout, pero porque la conexión no llega a establecerse; aquí se establece.
         DockerCompose.congelar(WORKER);
 
         long inicio = System.nanoTime();

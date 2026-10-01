@@ -40,8 +40,8 @@ final class DockerCompose {
     /** Comando para volver a ejecutar la suite contra el mismo archivo de Compose. */
     static String comandoDeLaSuite() {
         return System.getProperty("e2e.compose") == null
-                ? "mvn -B -Pe2e verify"
-                : "mvn -B -Pe2e verify -De2e.compose=" + ARCHIVO;
+                ? "./mvnw -B -Pe2e verify"
+                : "./mvnw -B -Pe2e verify -De2e.compose=" + ARCHIVO;
     }
 
     /**
