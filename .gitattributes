@@ -1,0 +1,4 @@
+# Finales de línea de los scripts de Maven Wrapper. mvnw se ejecuta en sistemas tipo Unix
+# y necesita LF; mvnw.cmd se ejecuta en Windows, donde un .cmd con LF puede fallar.
+mvnw text eol=lf
+*.cmd text eol=crlf
