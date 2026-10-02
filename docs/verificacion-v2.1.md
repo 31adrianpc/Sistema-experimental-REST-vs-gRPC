@@ -34,7 +34,9 @@ de Maven Central.
 
 **Limitación.** La caché de Maven que BuildKit monta dentro de las builds
 (`--mount=type=cache`, D-094) es compartida en el host, y `--no-cache` no la vacía. Aun así,
-las builds descargaron más de 800 artefactos.
+la salida de las builds muestra que Maven descargó dependencias de Maven Central durante la
+construcción: la caché no contenía todo lo necesario, y la construcción no se apoyó solo en
+ella.
 
 ### 1.2 Resultado
 

@@ -76,9 +76,18 @@ Son las mismas pruebas que en la versión REST: el módulo `domain` es común a 
 | 4 | Worker congelado → 502 por deadline | ✅ | Cortó a los **10 025 ms** |
 | 7 | Sistema contra el conjunto de referencia | ✅ | Las diez respuestas coinciden campo por campo |
 | — | Latencia del orquestador en el camino feliz | ✅ | Mediana de 50 repeticiones: 4,633 ms, bajo la cota de humo de 100 ms |
-| — | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true`, y nunca contra esta versión |
+| 5 | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true`, y nunca contra esta versión |
 
 **Total de extremo a extremo: 8 pruebas, 7 ejecutadas, 1 omitida, 0 fallos.**
+
+**Numeración de los casos de extremo a extremo.** Los números proceden de la lista numerada del
+enunciado de la tarea 2.2.2, que mezclaba casos de prueba y requisitos sobre el conjunto de
+referencia. Del 1 al 4 son casos: camino feliz, paralelismo, worker caído y timeout. El 5 pedía
+generar el conjunto de referencia, y es la prueba de regeneración, que aquí figura como
+omitida. El 6 pedía colocar ese archivo en una ubicación neutral respecto al protocolo: es un
+requisito de ubicación, no una prueba, y por eso no hay caso 6 (D-143). El 7 pedía validar el
+sistema contra el archivo, y es la prueba del conjunto de referencia. El caso 1b es el
+segundo método del caso 1.
 
 Las cotas de los casos 2 y 4 se calibraron contra la versión REST (D-135 y D-137). Las dos se
 cumplen con margen: 8 a 18 s para el caso 2 y 8 a 25 s para el caso 4.

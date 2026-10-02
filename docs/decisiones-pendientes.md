@@ -1426,7 +1426,7 @@ Lecciones que no son decisiones ni correcciones de un texto concreto, sino de c�
 
 - **Una afirmación sobre el comportamiento del sistema vale para el escenario en que se
   midió.** Extenderla a otro escenario es una inferencia, y debe marcarse como tal hasta que se
-  compruebe. Cuatro afirmaciones se han corregido por no hacerlo:
+  compruebe. Cinco afirmaciones se han corregido por no hacerlo:
   - El grupo de hilos de Netty del cliente gRPC (entrada 19, corregida en la tarea 2.3.4). Se
     afirmó que arrancaba completo con la primera llamada; lo que arranca los hilos es el
     reparto de los temporizadores de deadline entre sus bucles.
@@ -1443,6 +1443,14 @@ Lecciones que no son decisiones ni correcciones de un texto concreto, sino de c�
     y gRPC, tras el primer intento, más deprisa aún. En la red de Compose, un servicio detenido
     deja de resolver y su IP anterior queda inalcanzable, de modo que el intento REST se cuelga
     hasta el timeout y la asimetría se invierte. La medición no era mala: el escenario era otro.
+  - El número de artefactos descargados al construir desde un clon limpio
+    (`verificacion-v2.1.md`, corregido tras la actividad V2.1). Se escribió «más de 800» a
+    partir de contar las líneas de descarga del registro de la build, sin comprobar que Maven
+    escribe dos por cada archivo —una al empezar y otra al terminar—, de modo que la cifra
+    probablemente doblaba la real. No era un recuento, sino una cifra derivada presentada como
+    medida. Se sustituyó por la afirmación cualitativa que de verdad sostiene la evidencia —que
+    hubo descargas, luego la caché no lo contenía todo—, sin volver a construir para recuperar
+    el número.
 
 ---
 

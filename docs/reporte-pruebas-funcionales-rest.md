@@ -70,9 +70,18 @@ está en marcha, fallan con instrucciones para arrancarlo. No se usa Testcontain
 | 4 | Worker congelado → 502 por timeout | ✅ | Cortó a los **10 013 ms** |
 | 7 | Sistema contra el conjunto de referencia | ✅ | Las diez respuestas coinciden campo por campo |
 | — | Latencia del orquestador en el camino feliz | ✅ | Mediana de 50 repeticiones: 5,170 ms, bajo la cota de humo de 100 ms |
-| — | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true` |
+| 5 | Regeneración del conjunto de referencia | ⏭️ omitida | Solo se activa con `-De2e.regenerate=true` |
 
 **Total de extremo a extremo: 8 pruebas, 7 ejecutadas, 1 omitida, 0 fallos.**
+
+**Numeración de los casos de extremo a extremo.** Los números proceden de la lista numerada del
+enunciado de la tarea 2.2.2, que mezclaba casos de prueba y requisitos sobre el conjunto de
+referencia. Del 1 al 4 son casos: camino feliz, paralelismo, worker caído y timeout. El 5 pedía
+generar el conjunto de referencia, y es la prueba de regeneración, que aquí figura como
+omitida. El 6 pedía colocar ese archivo en una ubicación neutral respecto al protocolo: es un
+requisito de ubicación, no una prueba, y por eso no hay caso 6 (D-143). El 7 pedía validar el
+sistema contra el archivo, y es la prueba del conjunto de referencia. El caso 1b es el
+segundo método del caso 1.
 
 **Caso 3: no hay conexión rechazada en contenedores.** La corrida del 28 sep registró «502 con
 la conexión rechazada», y no se había medido. Medido ahora: con el worker detenido, la
