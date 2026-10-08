@@ -321,3 +321,7 @@ Maven se ejecuta con el wrapper, `./mvnw`, fijado a 3.9.16.
 Cada versión se despliega con su archivo de `deploy/`. Solo uno de los dos despliegues puede
 estar levantado a la vez, porque publican los mismos puertos.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.
+
+R3, la especificación del esquema de medición, está en curso. Su producto es un documento de
+la tesis, no código; el estado de sus tareas y lo que deja pendiente para R4 están en
+`docs/plan-r3.md`.

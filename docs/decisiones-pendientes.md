@@ -310,8 +310,9 @@ gRPC no tiene tope propio: respeta el que anuncia el servidor.
 
 ## 10. Calentamiento previo a la medición
 
-**Estado:** pendiente
-**Momento:** definición de escenarios de carga (WP 5.2).
+**Estado:** método decidido en R3 (5 oct 2026); duración pendiente (R4 y R5)
+**Momento:** R4, réplicas preliminares, para medir la duración del calentamiento; WP 5.2 para
+fijarla en los escenarios.
 
 El `DispatcherServlet` se inicializa de forma perezosa en la primera solicitud. Es un costo
 único, pero contamina las primeras observaciones de cada corrida. Definir una fase de
@@ -350,6 +351,13 @@ alternadas de cada una (tabla en la §14 de `decisiones-tomadas.md`). La primera
 cuesta algo más en gRPC: llegó unos 0,45 s después de quedar listo el orquestador, frente a unos
 0,3 s en REST, con la resolución de unos 60 ms que da el sondeo. Es el costo de la primera
 llamada de cada canal que ya describe esta entrada.
+
+**Decisión (R3, 5 oct 2026).** Las observaciones se guardan completas, calentamiento incluido,
+y la fase de cada una se determina en el análisis. La duración del calentamiento se fija con el
+método de eliminación de datos iniciales de Jain (1991, pp. 424–426) sobre las réplicas
+preliminares de R4, y se aplica igual en las dos versiones a partir de R5. Se descarta también
+el tramo final de cada corrida (p. 429). Jain presenta estos métodos para simulación; su uso
+sobre corridas medidas se declara como adaptación.
 
 ---
 
@@ -657,8 +665,10 @@ abre una nueva al restaurarlo.
 ## 16. No equivalencia entre el timeout REST y el deadline gRPC
 
 **Estado:** decidida con una condición; deadline aplicado en la tarea 2.3.3 y condición de los
-workers en la 2.3.4; verificación y mitigación pendientes
-**Momento:** R3 o R5 para la mitigación.
+workers en la 2.3.4; mitigación decidida en R3 (5 oct 2026); verificación del cliente REST
+pendiente (entrada 15)
+**Momento:** R3 para la mitigación, ya decidida; antes de las corridas de R6 para la
+verificación del cliente REST (entrada 15).
 
 `CLAUDE.md` exige timeouts idénticos en ambas versiones. Fijar el mismo número **no cumple
 ese requisito**, porque los mecanismos no son equivalentes.
@@ -729,6 +739,13 @@ deadline del cliente vence, el worker termina igualmente su trabajo, y grpc-java
 silencio la respuesta de una llamada unaria cancelada, sin lanzar ningún error. El
 comportamiento es el mismo que en REST, donde el worker no tiene forma de enterarse.
 
+**Mitigación decidida (R3, 5 oct 2026).** Toda corrida con al menos un timeout se invalida, se
+repite y queda registrada en el reporte de ejecución con su causa. Los timeouts se cuentan
+aparte del resto de fallos dentro del orquestador (entrada 23): el 502 sin cuerpo (D-057) no
+permite distinguirlos desde k6. La regla se fija antes de la campaña para que repetir corridas
+no introduzca un sesgo de selección; si una versión invalida más corridas que la otra, esa
+diferencia se reporta como resultado.
+
 ---
 
 ## 17. Deriva temporal del artefacto `domain`
@@ -769,11 +786,17 @@ V2.1 porque cambia la build: habría obligado a repetir la verificación de las 
 a dejar de citar `1061a27`. Las dos formas de la evidencia sirven a momentos distintos: la del
 contenido, a R2; la del jar, a la campaña.
 
+**Consecuencia de R3 (5 oct 2026).** El punto de medición interno de la entrada 23 se
+implementa en `domain`. Ese cambio se hace en R4, antes de congelar `domain`, y obliga a
+ejecutar de nuevo la suite de R2 en las dos versiones sobre la revisión resultante: la
+verificación de equivalencia que cita R2 corresponde a `1061a27`, que no contiene la
+instrumentación.
+
 ---
 
 ## 18. Qué se mide como «uso de memoria»
 
-**Estado:** no decidido
+**Estado:** decidido en R3 (5 oct 2026); comprobación bajo carga pendiente en R4
 **Momento:** R3, definición de métricas. **No es corregible después de las corridas.**
 
 El consumo de una JVM tiene dos componentes: el heap, y la memoria nativa fuera del heap
@@ -817,6 +840,21 @@ cada una reserva memoria —en fragmentos de 2 MiB, en el asignador que crea grp
 cuando algún hilo asigna en ella. Qué hilos asignan —los de E/S, y también los hilos virtuales
 que serializan los mensajes— no se ha medido. Cuánto suma en cada proceso es una medición de
 memoria nativa, a hacer en R4.
+
+**Decisión (R3, 5 oct 2026).** El uso de memoria de cada contenedor es la suma de `anon`,
+`kernel` y `sock` de `memory.stat`, tomados en una misma lectura: la memoria del proceso dentro
+y fuera del heap, las pilas y estructuras del kernel por sus hilos y los buffers de red del
+kernel. Se excluye `file`, la caché de archivos, porque no es una propiedad del protocolo
+(`verificacion-cgroups-r3.md`, §6). Se reporta por contenedor y como total de los cuatro, con la
+media temporal y el máximo muestreado de la fase de medición. El heap del orquestador es un dato
+auxiliar.
+
+Se descarta medir heap y memoria nativa por separado: separar la nativa exige Native Memory
+Tracking, un flag de JVM activo durante la medición, y leerlo requiere `jcmd`, que la imagen no
+incluye (entrada 22).
+
+**Pendiente para R4:** comprobar bajo carga que `anon + file + kernel + sock` sigue igualando a
+`memory.current`. Si la supera, `sock` está contenido en `kernel` y se contaría dos veces.
 
 ---
 
@@ -898,8 +936,8 @@ definitivos, en el orquestador y en los workers.
 
 ## 20. Recolección de los contadores de estrangulamiento de CPU
 
-**Estado:** no decidido
-**Momento:** WP 4.1, junto con los límites de recursos.
+**Estado:** captura decidida en R3 (5 oct 2026); el límite de CPU sigue abierto en la entrada 5
+**Momento:** R3 para la captura; WP 4.1 para el límite de CPU.
 
 El límite de CPU de un contenedor no es un tope de velocidad sino una cuota por ventana de
 tiempo: agotada la cuota, el contenedor queda congelado hasta el siguiente periodo. El
@@ -913,11 +951,21 @@ Los cgroups exponen contadores de cuántas veces y cuánto tiempo estrangularon.
 permite atribuir o descartar un percentil alto anómalo, y sin ellos esa duda no se puede
 zanjar a posteriori.
 
+**Decisión (R3, 5 oct 2026).** Se captura `cpu.stat` completo de cada contenedor, incluidos
+`nr_periods`, `nr_throttled` y `throttled_usec`, con la misma frecuencia que el resto de
+contadores del cgroup. Se leen desde el host sin privilegios (`verificacion-cgroups-r3.md`).
+Sin cuota de CPU los tres valen cero; tendrán valores cuando WP 4.1 la fije.
+
+**Uso en el análisis (R3, 5 oct 2026).** Ninguna corrida atípica se excluye de forma
+automática: se investiga con estos contadores y con los registros de validez. Si se encuentra un
+error experimental, la corrida se invalida y se repite; si no, se conserva y el análisis se
+reporta con ella y sin ella (Jain, 1991, p. 265).
+
 ---
 
 ## 21. Orden de las corridas y deriva de frecuencia
 
-**Estado:** no decidido
+**Estado:** decidido en R3 (5 oct 2026); se aplica en WP 5.2
 **Momento:** WP 5.2, definición de escenarios de carga.
 
 Un procesador de escritorio ajusta su frecuencia según carga y temperatura. En una campaña
@@ -946,6 +994,13 @@ Alternar o aleatorizar el orden obliga a bajar un despliegue y levantar el otro 
 y cada cambio tiene un costo de arranque en frío que se suma a lo que trata la entrada 10 sobre
 el calentamiento. Lo pagan las dos versiones por igual, en cada cambio. Las imágenes sí se
 conservan a la vez, de modo que alternar no obliga a reconstruir.
+
+**Decisión (R3, 5 oct 2026).** El orden de las corridas es completamente aleatorio sobre el
+total del diseño, con las dos versiones mezcladas. Cada corrida registra su posición en el
+orden de ejecución, y el análisis comprueba la deriva con un gráfico de residuos frente a esa
+posición (Jain, 1991, p. 302). Como cada corrida arranca con contenedores nuevos, aleatorizar no
+añade arranques en frío a los que ya habría. Una corrida inválida se repite en una posición
+aleatoria nueva, de modo que todas las combinaciones conserven el mismo número de réplicas.
 
 ---
 
@@ -992,7 +1047,7 @@ y con ella la caché negativa de DNS de 10 s que interviene en la recuperación 
 
 ## 23. Punto de medición interno del fan-out
 
-**Estado:** no decidido
+**Estado:** decidido en R3 (5 oct 2026); se implementa en R4
 **Momento:** R3, definición de métricas.
 
 Lo que k6 cronometra es la solicitud completa: entrada por la interfaz REST, deserialización,
@@ -1028,6 +1083,25 @@ en ambas versiones. Es su lugar correcto: un punto de medición dentro del orque
 cada rama como la ve el sistema, y no un cliente externo apuntando a un worker, que atraviesa
 el salto host-contenedor y solo existe en una de las dos versiones.
 
+**Decisión (R3, 5 oct 2026).** Se mide, dentro del orquestador e idéntico en ambas versiones,
+el tiempo del fan-out completo y el de cada una de sus tres ramas. No es una quinta métrica: es
+el tiempo de respuesta medido en un segundo punto.
+
+- **Fan-out:** en `ScatterGatherOrchestrator#aggregate`, desde antes de emitir la primera
+  llamada hasta que vuelve `awaitAll`.
+- **Cada rama:** dentro de su tarea, desde que empieza a ejecutarse hasta que termina. Excluye
+  la espera hasta que el executor la pone en marcha, que depende del executor —el mismo en
+  ambas versiones— y no del protocolo; el tiempo del fan-out sí la incluye.
+- **Mecanismo:** el reloj se lee en `domain`, de modo que la lectura es idéntica por
+  construcción en las dos versiones. El valor se entrega a una interfaz que `domain` define sin
+  dependencias nuevas, y cada orquestador lo registra con Micrometer. Sin dependencias nuevas
+  en `domain`, el classpath de los workers no cambia (C1).
+- **Fallos por causa:** se clasifican donde `awaitAll` traduce las excepciones (D-033), y
+  alimentan el recuento de timeouts de la entrada 16.
+
+La restricción de esta entrada se mantiene: el registro acumula en memoria, sin escritura por
+solicitud en la ruta caliente. El cambio afecta a `domain`: ver la entrada 17.
+
 ---
 
 ## 24. Rango de identificadores utilizable por k6
@@ -1058,7 +1132,7 @@ rama de truncamiento de `PayloadSizePolicy` y no interviene en las corridas de c
 
 ## 25. Las dos tasas de error no son la misma
 
-**Estado:** no decidido — requiere fijar nomenclatura
+**Estado:** decidido (R3, 5 oct 2026)
 **Momento:** R3, definición de métricas. Se aplica al redactar R2 y R6.
 
 El documento va a contener dos cantidades llamadas «tasa de error» que se calculan sobre
@@ -1084,6 +1158,11 @@ error 0,4 %» en R6 no debe concluir que el sistema empeoró.
 llaman **tasa de error funcional** y remiten a esta entrada. El nombre de la de R6 sigue sin
 fijar; «tasa de error bajo carga» mantendría la simetría. La decisión de nomenclatura sigue
 correspondiendo a R3, y los reportes se ajustarán si cambia.
+
+**Decisión (R3, 5 oct 2026).** La tasa de las corridas de carga se llama **tasa de error bajo
+carga**. El indicador de R6 del capítulo 1, que la llamaba «tasa de error del sistema bajo
+prueba», se corrige en el documento de tesis. Los reportes de R2 no cambian: usan «tasa de error
+funcional».
 
 ---
 
@@ -1559,9 +1638,9 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (resuelta en V2.1: Maven Wrapper), C1 (resuelta) |
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | 16 (parcialmente cerrada, ampliada), **18** (abierta, ampliada), 23 (abierta, ampliada), 25 (abierta, ampliada: nombre aplicado en R2) |
-| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
-| Validación de R4 | 9 (abierta, ampliada), 14 (abierta, ampliada), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (abierta, ampliada), 11 (a documentar, ampliada), 21 (abierta, ampliada), 24 (abierta), 30 (abierta, ampliada) |
-| Antes de la campaña R6 | 17 (abierta, ampliada: evidencia de R2 publicada; `outputTimestamp` antes de R6) |
-| Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (abierta) |
+| R3, definición de métricas | 16 (parcialmente cerrada, ampliada: mitigación decidida), 18 (a documentar, ampliada), 20 (a aplicar en cuanto a la captura, ampliada), 23 (a aplicar, ampliada), 25 (a documentar, ampliada) |
+| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
+| Validación de R4 | 9 (abierta, ampliada), 10 (abierta en cuanto a medir la duración del calentamiento), 14 (abierta, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
+| Antes de la campaña R6 | 17 (abierta, ampliada: evidencia de R2 publicada; `outputTimestamp` antes de R6; suite de R2 tras instrumentar `domain`) |
+| Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada) |
