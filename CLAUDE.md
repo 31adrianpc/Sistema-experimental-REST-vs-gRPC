@@ -322,6 +322,8 @@ Cada versión se despliega con su archivo de `deploy/`. Solo uno de los dos desp
 estar levantado a la vez, porque publican los mismos puertos.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.
 
-R3, la especificación del esquema de medición, está en curso. Su producto es un documento de
-la tesis, no código; el estado de sus tareas y lo que deja pendiente para R4 están en
-`docs/plan-r3.md`.
+R3, la especificación del esquema de medición, está cerrado (6 oct 2026). Su producto es el
+anexo H del documento de tesis, que la sección 5.2.1 resume, y no código; el estado de sus
+tareas y las comprobaciones que traslada a R4 están en `docs/plan-r3.md`. El siguiente resultado
+es R4, la infraestructura de medición, que aún no tiene plan en `docs/`. El capítulo 5 de la
+tesis cubre R3 y R4, y sigue abierto hasta el cierre de R4.

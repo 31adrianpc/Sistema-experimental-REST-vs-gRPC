@@ -665,8 +665,8 @@ abre una nueva al restaurarlo.
 ## 16. No equivalencia entre el timeout REST y el deadline gRPC
 
 **Estado:** decidida con una condición; deadline aplicado en la tarea 2.3.3 y condición de los
-workers en la 2.3.4; mitigación decidida en R3 (5 oct 2026); verificación del cliente REST
-pendiente (entrada 15)
+workers en la 2.3.4; mitigación decidida en R3 (5 oct 2026) y documentada en el anexo H;
+verificación del cliente REST pendiente (entrada 15)
 **Momento:** R3 para la mitigación, ya decidida; antes de las corridas de R6 para la
 verificación del cliente REST (entrada 15).
 
@@ -796,7 +796,8 @@ instrumentación.
 
 ## 18. Qué se mide como «uso de memoria»
 
-**Estado:** decidido en R3 (5 oct 2026); comprobación bajo carga pendiente en R4
+**Estado:** decidido en R3 (5 oct 2026) y documentado en el anexo H y en la sección 5.2.1;
+comprobación bajo carga pendiente en R4
 **Momento:** R3, definición de métricas. **No es corregible después de las corridas.**
 
 El consumo de una JVM tiene dos componentes: el heap, y la memoria nativa fuera del heap
@@ -965,7 +966,8 @@ reporta con ella y sin ella (Jain, 1991, p. 265).
 
 ## 21. Orden de las corridas y deriva de frecuencia
 
-**Estado:** decidido en R3 (5 oct 2026); se aplica en WP 5.2
+**Estado:** decidido en R3 (5 oct 2026) y reflejado en el procedimiento de R6 del capítulo 1;
+se aplica en WP 5.2
 **Momento:** WP 5.2, definición de escenarios de carga.
 
 Un procesador de escritorio ajusta su frecuencia según carga y temperatura. En una campaña
@@ -1132,7 +1134,8 @@ rama de truncamiento de `PayloadSizePolicy` y no interviene en las corridas de c
 
 ## 25. Las dos tasas de error no son la misma
 
-**Estado:** decidido (R3, 5 oct 2026)
+**Estado:** decidido (R3, 5 oct 2026); aplicado en el capítulo 4 y en el indicador de R6 del
+documento de tesis; se aplica de nuevo al redactar el capítulo de R6
 **Momento:** R3, definición de métricas. Se aplica al redactar R2 y R6.
 
 El documento va a contener dos cantidades llamadas «tasa de error» que se calculan sobre
@@ -1638,9 +1641,9 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.3 (7–13 sep) | 1 (resuelta), 2 (resuelta en cuanto a la confirmación, ampliada), 4 (a documentar, ampliada), 11 (resuelta en cuanto al tipo Protobuf de `productId`: `int64`), 16 (parcialmente cerrada, ampliada), 27 (resuelta en WP 2.3, ampliada), 28 (resuelta), 29 (resuelta en V2.1: Maven Wrapper), C1 (resuelta) |
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
-| R3, definición de métricas | 16 (parcialmente cerrada, ampliada: mitigación decidida), 18 (a documentar, ampliada), 20 (a aplicar en cuanto a la captura, ampliada), 23 (a aplicar, ampliada), 25 (a documentar, ampliada) |
+| R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
 | WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 9 (abierta, ampliada), 10 (abierta en cuanto a medir la duración del calentamiento), 14 (abierta, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 17 (abierta, ampliada: evidencia de R2 publicada; `outputTimestamp` antes de R6; suite de R2 tras instrumentar `domain`) |
-| Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada) |
+| Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

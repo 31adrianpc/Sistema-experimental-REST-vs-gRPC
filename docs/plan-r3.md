@@ -16,42 +16,47 @@ repositorio registra su estado y la evidencia que las sostiene.
 
 | ID | Paquete | Horas | Ventana | Estado |
 |---|---|---|---|---|
-| WP 3.1 | Definir métricas y herramientas de captura | 10.5 | 14 – 27 sep 2026 | En curso |
-| WP 3.2 | Definir puntos de medición y frecuencia | 3 | 28 sep – 4 oct 2026 | En curso |
-| WP 3.3 | Especificar método de análisis estadístico | 9 | 5 – 18 oct 2026 | En curso |
+| WP 3.1 | Definir métricas y herramientas de captura | 10.5 | 14 – 27 sep 2026 | Cerrado |
+| WP 3.2 | Definir puntos de medición y frecuencia | 3 | 28 sep – 4 oct 2026 | Cerrado |
+| WP 3.3 | Especificar método de análisis estadístico | 9 | 5 – 18 oct 2026 | Cerrado |
 
 Los desgloses y la actividad V3.1 reproducen literalmente los identificadores y los nombres
 de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 
-## Desglose de WP 3.1 (en curso)
+## Desglose de WP 3.1 (cerrado)
 
 | ID | Tarea | Estado |
 |---|---|---|
 | 3.1.1 | Solicitar préstamo, identificar capítulos relevantes, escanear y leer secciones del libro de Jain (1991) | Cerrada, sin commit propio |
-| 3.1.2 | Definir y redactar las 4 métricas con unidades e interpretación en el contexto scatter-gather | En curso |
-| 3.1.3 | Identificar, justificar y redactar herramientas de captura por métrica | En curso |
+| 3.1.2 | Definir y redactar las 4 métricas con unidades e interpretación en el contexto scatter-gather | Cerrada, sin commit propio |
+| 3.1.3 | Identificar, justificar y redactar herramientas de captura por métrica | Cerrada, sin commit propio |
 
 **La tarea 3.1.1 está cerrada sin commit propio; no es una tarea omitida.** Su producto son
 los escaneos del libro, que no se versionan en este repositorio. Se leyeron los capítulos 2, 3,
 7, 12, 13, 16, 20, 22, 23 y 33, y las secciones 15.4–15.5, 18.7–18.8 y 25.3–25.5.
 
-## Desglose de WP 3.2 (en curso)
+## Desglose de WP 3.2 (cerrado)
 
 | ID | Tarea | Estado |
 |---|---|---|
-| 3.2.1 | Determinar y redactar puntos de medición en el flujo scatter-gather | En curso |
-| 3.2.2 | Definir y redactar frecuencia de recolección y formato de almacenamiento | En curso |
+| 3.2.1 | Determinar y redactar puntos de medición en el flujo scatter-gather | Cerrada, sin commit propio |
+| 3.2.2 | Definir y redactar frecuencia de recolección y formato de almacenamiento | Cerrada, sin commit propio |
 
-## Desglose de WP 3.3 (en curso)
+## Desglose de WP 3.3 (cerrado)
 
 | ID | Tarea | Estado |
 |---|---|---|
 | 3.3.1 | Repasar conceptos base y de análisis descriptivo y pruebas de hipótesis | Cerrada, sin commit propio |
-| 3.3.2 | Seleccionar y justificar pruebas estadísticas a aplicar (normalidad, t-test o Mann-Whitney) | En curso |
-| 3.3.3 | Redactar especificación del método de análisis estadístico | Pendiente |
+| 3.3.2 | Seleccionar y justificar pruebas estadísticas a aplicar (normalidad, t-test o Mann-Whitney) | Cerrada, sin commit propio |
+| 3.3.3 | Redactar especificación del método de análisis estadístico | Cerrada, sin commit propio |
 
 **La tarea 3.3.1 está cerrada sin commit propio; no es una tarea omitida.** El repaso se hizo
 sobre los capítulos de Jain (1991) listados en la tarea 3.1.1.
+
+**Las tareas de definir y redactar están cerradas sin commit propio; no son tareas omitidas.**
+Su producto es texto del anexo H del documento de tesis, que no se versiona en este
+repositorio. Las decisiones con efecto sobre el sistema o sobre su medición quedaron registradas
+en `decisiones-pendientes.md` en el commit `5d8c194`, y la redacción se verificó el 6 oct 2026.
 
 ## Actividad de verificación del curso
 
@@ -59,7 +64,12 @@ V3.1 es una actividad de verificación del curso y no pertenece a ningún paquet
 
 | ID | Actividad | Estado |
 |---|---|---|
-| V3.1 | Autorevisión del documento de especificación del esquema de medición | Pendiente |
+| V3.1 | Autorevisión del documento de especificación del esquema de medición | Cerrada |
+
+**V3.1 se cerró con el registro del cierre de R3.** La autorrevisión se hizo el 6 oct 2026
+sobre el anexo H y la sección 5.2.1 del documento de tesis: cada afirmación atribuida a Jain
+(1991) se contrastó con la página citada, y se comprobó la coherencia de ambos con el capítulo 1
+tras los ajustes listados en «Particularidades de R3».
 
 ## Criterios de cierre
 
@@ -85,9 +95,12 @@ inicio del mensaje:
 Única sección que no forma parte del esqueleto común de los planes. Recoge lo que distingue a
 este resultado.
 
-**Estados de tarea.** Además de «Cerrada» y «Cerrada, sin commit propio», este plan usa
-«Pendiente» para las tareas no iniciadas y «En curso» para las de definir y redactar cuya
-definición está validada en el chat de R3 y cuya redacción en el anexo H falta.
+**Estados de tarea.** Durante el trabajo, este plan usó «Pendiente» para las tareas no
+iniciadas y «En curso» para las de definir y redactar cuya definición estaba validada en el chat
+de R3 y cuya redacción faltaba. Al cierre, las ocho tareas están cerradas sin commit propio,
+porque ninguna produce archivos de este repositorio: su producto es texto del anexo H o material
+que no se versiona, como los escaneos del libro. La actividad V3.1 se cierra con el commit que
+registra el cierre de R3.
 
 **El nombre de la tarea 3.3.2 no describe el método adoptado.** Se reproduce literalmente del
 Anexo A. El método seleccionado no usa la prueba de Mann-Whitney ni una prueba formal de
@@ -99,17 +112,20 @@ redactado en el chat de R3. Las decisiones con efecto sobre el sistema o sobre s
 tienen su estado en `decisiones-pendientes.md`, entradas 10, 16, 17, 18, 20, 21, 23 y 25. La
 evidencia empírica de R3 está en `verificacion-cgroups-r3.md`.
 
-**Ajustes pendientes al capítulo 1 del documento de tesis.**
+**Ajustes al capítulo 1 del documento de tesis (aplicados).**
 
 1. Indicador de R3 y columna «Resultado» de la Tabla 2: añadir el método de análisis
    estadístico.
 2. Sexto paso del procedimiento de R3: sustituir la elección entre t de Student y Mann-Whitney
    por el método adoptado.
 3. Indicador de R6: «tasa de error del sistema bajo prueba» pasa a «tasa de error bajo carga».
-4. Procedimiento de R6, pasos segundo y tercero: hoy ejecutan todas las corridas REST y
-   después todas las gRPC, que es la confusión con la deriva que describe la entrada 21.
-5. Procedimiento de R4, primer paso, y fila de Micrometer de la Tabla 4: hoy atribuyen a
-   Micrometer la CPU y la memoria, que pasan a leerse de los cgroups.
+4. Procedimiento de R6, pasos segundo y tercero: ejecutaban todas las corridas REST y después
+   todas las gRPC, que es la confusión con la deriva que describe la entrada 21. Ahora siguen
+   un orden aleatorio.
+5. Procedimiento de R4, primer paso, y fila de Micrometer de la Tabla 4: atribuían a
+   Micrometer la CPU y la memoria, que ahora se leen de los cgroups.
+
+Los cinco ajustes se aplicaron en el documento de tesis y se verificaron el 6 oct 2026.
 
 **Comprobaciones trasladadas a R4.**
 
@@ -120,3 +136,9 @@ evidencia empírica de R3 está en `verificacion-cgroups-r3.md`.
 - Que añadir Micrometer a los orquestadores no active la observación de Spring MVC en una sola
   versión (entrada 27).
 - Registrar la versión del kernel del host en los metadatos de cada corrida.
+- Instrumentar el punto de medición del fan-out en `domain` (entrada 23) y volver a ejecutar
+  la suite de R2 sobre la revisión instrumentada (entrada 17).
+
+**El cierre de R3 no cierra el capítulo 5.** El capítulo 5 del documento de tesis corresponde
+al objetivo específico 2, que comprende R3 y R4. Su introducción ya presenta ambos resultados;
+la sección de R4 y la parte de la discusión que le corresponde se redactan al cerrar R4.
