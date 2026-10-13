@@ -133,11 +133,17 @@ Los cinco ajustes se aplicaron en el documento de tesis y se verificaron el 6 oc
 - Qué intervalo de tiempo reporta k6 por solicitud y por iteración.
 - Si el procesamiento de red del kernel se carga al cgroup del contenedor.
 - Sobrecarga de la captura: lector de cgroups y Prometheus.
-- Que añadir Micrometer a los orquestadores no active la observación de Spring MVC en una sola
-  versión (entrada 27).
+- Que agregar las dependencias de medición a los orquestadores no active, como efecto
+  secundario, ninguna instrumentación por solicitud en ninguna de las dos versiones, y que ambos
+  orquestadores expongan el mismo conjunto de medidores (entrada 27).
 - Registrar la versión del kernel del host en los metadatos de cada corrida.
-- Instrumentar el punto de medición del fan-out en `domain` (entrada 23) y volver a ejecutar
-  la suite de R2 sobre la revisión instrumentada (entrada 17).
+- Instrumentar el punto de medición del fan-out en `domain` (entrada 23) y volver a ejecutar la
+  suite de R2 sobre la revisión instrumentada, como prueba de regresión. La verificación de
+  equivalencia que respalde la campaña se hace sobre la revisión que se congele para ella,
+  después de la tarea 5.2.2 (entrada 17).
+
+Las viñetas quinta y séptima se precisaron al iniciar R4 (13 oct 2026), en concordancia con las
+secciones H.3 y H.4 del anexo H.
 
 **El cierre de R3 no cierra el capítulo 5.** El capítulo 5 del documento de tesis corresponde
 al objetivo específico 2, que comprende R3 y R4. Su introducción ya presenta ambos resultados;

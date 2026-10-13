@@ -264,7 +264,8 @@ siguientes, 4.
 ## 9. Verificar el tope de conexiones del cliente HTTP
 
 **Estado:** pendiente
-**Momento:** antes de las corridas de R6, idealmente durante la validación de R4.
+**Momento:** antes de las corridas de R6. El plan de R4 (13 oct 2026) no la incluye en la
+validación de R4.
 
 HTTP/1.1 no multiplexa, por lo que la concurrencia exige abrir varias conexiones
 simultáneas. Esa es una propiedad legítima del protocolo y debe reflejarse en los
@@ -597,7 +598,8 @@ Cualquiera sea la elección, debe ser idéntica en ambas versiones y quedar decl
 ## 14. Fijación de hilos virtuales en la ruta caliente
 
 **Estado:** pendiente de verificación
-**Momento:** antes de las corridas de R6, idealmente durante la validación de R4.
+**Momento:** antes de las corridas de R6. El plan de R4 (13 oct 2026) no la incluye en la
+validación de R4.
 
 Un hilo virtual que se bloquea dentro de un bloque `synchronized` no puede desmontarse de su
 portador. El portador queda inutilizado durante toda la espera, y el conjunto de portadores
@@ -750,8 +752,10 @@ diferencia se reporta como resultado.
 
 ## 17. Deriva temporal del artefacto `domain`
 
-**Estado:** no decidido — requiere una regla operativa
-**Momento:** antes del inicio de la campaña de medición (R6).
+**Estado:** parcialmente decidido: `outputTimestamp` se fija en R4 (13 oct 2026); la regla de
+congelar `domain` sigue abierta
+**Momento:** tarea 4.1.10 para `outputTimestamp`; antes del inicio de la campaña de medición
+(R6) para congelar `domain` y verificar la equivalencia sobre la revisión congelada.
 
 La afirmación de equivalencia no es «existe un módulo compartido» sino «ambas versiones
 ejecutaron el mismo artefacto compilado». Como las corridas REST y las corridas gRPC ocurren
@@ -784,13 +788,23 @@ congelar `domain`. Con la fecha fijada, el jar sale idéntico byte a byte en cad
 y una sola suma basta para que un tercero verifique el artefacto de la campaña. No se fijó en
 V2.1 porque cambia la build: habría obligado a repetir la verificación de las dos versiones y
 a dejar de citar `1061a27`. Las dos formas de la evidencia sirven a momentos distintos: la del
-contenido, a R2; la del jar, a la campaña.
+contenido, a R2; la del jar, a la campaña. *Sustituido en R4: ver la decisión al final de esta
+entrada.*
 
 **Consecuencia de R3 (5 oct 2026).** El punto de medición interno de la entrada 23 se
 implementa en `domain`. Ese cambio se hace en R4, antes de congelar `domain`, y obliga a
 ejecutar de nuevo la suite de R2 en las dos versiones sobre la revisión resultante: la
 verificación de equivalencia que cita R2 corresponde a `1061a27`, que no contiene la
 instrumentación.
+
+**Decisión (R4, 13 oct 2026).** `project.build.outputTimestamp` se fija en R4, en la tarea
+4.1.10, y no antes de la campaña: la suite de R2 se ejecuta de todos modos sobre la revisión
+instrumentada, y así la prueba preliminar valida `suma_domain` con la misma forma que usará la
+campaña. Antes de usarla se verifica que el jar de `domain` sale idéntico byte a byte en las
+ocho imágenes. La ejecución de la suite en R4 es una prueba de regresión de la instrumentación;
+la verificación de equivalencia que respalde la campaña se hace sobre la revisión que se congele
+después de la tarea 5.2.2, porque el mecanismo de variación del payload también modifica
+`domain`.
 
 ---
 
@@ -1109,7 +1123,8 @@ solicitud en la ruta caliente. El cambio afecta a `domain`: ver la entrada 17.
 ## 24. Rango de identificadores utilizable por k6
 
 **Estado:** no decidido
-**Momento:** WP 5.2, definición de escenarios de carga.
+**Momento:** WP 5.2, definición de escenarios de carga, para la decisión definitiva; tarea
+4.1.9, para una regla provisional que necesita el script de R4.
 
 k6 se programa en JavaScript, y en JavaScript los enteros por encima de 2^53 no se
 representan de forma exacta. Un `productId` que supere ese umbral puede alterarse al
@@ -1642,8 +1657,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (21 sep – 11 oct) | 5 (abierta, ampliada), 13 (abierta), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 27 (a aplicar, ampliada), C3 (resuelta) |
-| Validación de R4 | 9 (abierta, ampliada), 10 (abierta en cuanto a medir la duración del calentamiento), 14 (abierta, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp`, a aplicar en la tarea 4.1.10), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (a aplicar en la tarea 4.1.10, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (a aplicar, ampliada), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
-| Antes de la campaña R6 | 17 (abierta, ampliada: evidencia de R2 publicada; `outputTimestamp` antes de R6; suite de R2 tras instrumentar `domain`) |
+| Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

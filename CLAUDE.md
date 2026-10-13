@@ -325,5 +325,6 @@ El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-
 R3, la especificación del esquema de medición, está cerrado (6 oct 2026). Su producto es el
 anexo H del documento de tesis, que la sección 5.2.1 resume, y no código; el estado de sus
 tareas y las comprobaciones que traslada a R4 están en `docs/plan-r3.md`. El siguiente resultado
-es R4, la infraestructura de medición, que aún no tiene plan en `docs/`. El capítulo 5 de la
-tesis cubre R3 y R4, y sigue abierto hasta el cierre de R4.
+es R4, la infraestructura de medición, en curso; su desglose de tareas, su estado y sus criterios
+de cierre están en `docs/plan-r4.md`. El capítulo 5 de la tesis cubre R3 y R4, y sigue abierto
+hasta el cierre de R4.
