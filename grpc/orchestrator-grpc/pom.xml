@@ -24,8 +24,9 @@
         Espejo de orchestrator-rest. La interfaz externa es HTTP/REST en las dos versiones,
         de modo que el starter web es el mismo; solo cambia el cliente de los workers: el
         starter de cliente gRPC del soporte oficial de Spring Boot en lugar de RestClient, y
-        el módulo del contrato con los stubs y la conversión. Las versiones las gestiona el
-        BOM del padre.
+        el módulo del contrato con los stubs y la conversión. orchestrator-metrics es el mismo
+        en las dos versiones, y solo lo tienen los orquestadores. Las versiones las gestiona
+        el BOM del padre.
     -->
     <dependencies>
         <dependency>
@@ -43,6 +44,10 @@
         <dependency>
             <groupId>pe.edu.pucp.scattergather</groupId>
             <artifactId>proto-grpc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>orchestrator-metrics</artifactId>
         </dependency>
     </dependencies>
 

@@ -31,17 +31,21 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | ID | Tarea | Estado |
 |---|---|---|
 | 4.1.1 | Aprender k6: documentación, ejemplos y pruebas de concepto aisladas | Pendiente |
-| 4.1.2 | Aprender Micrometer y su integración con Spring Boot | Pendiente |
+| 4.1.2 | Aprender Micrometer y su integración con Spring Boot | Cerrada, sin commit propio |
 | 4.1.3 | Aprender Prometheus: configuración básica y scraping de métricas | Pendiente |
 | 4.1.4 | Aprender Grafana: conexión a Prometheus y creación de paneles | Pendiente |
 | 4.1.5 | Analizar interacción de contenedores Docker con procesos del sistema operativo y fijar parámetros del sistema: límites de CPU y memoria, flags de la JVM, imagen base y ubicación del generador de carga (mitigación riesgo 2) | Pendiente |
-| 4.1.6 | Configurar Micrometer en el orquestador de ambas versiones del sistema y verificar exposición de métricas | Pendiente |
+| 4.1.6 | Configurar Micrometer en el orquestador de ambas versiones del sistema y verificar exposición de métricas | Cerrada |
 | 4.1.7 | Configurar Prometheus y verificar recolección y exportación de métricas a CSV | Pendiente |
 | 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Pendiente |
 | 4.1.9 | Configurar k6 con script que envía solicitudes al orquestador y registra cada una en CSV | Pendiente |
 | 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | En curso |
 | 4.1.11 | Implementar y verificar el lector de cgroups | Pendiente |
 | 4.1.12 | Implementar el registro de ejecución de las corridas | Pendiente |
+
+**La tarea 4.1.2 está cerrada sin commit propio; no es una tarea omitida.** El aprendizaje de
+Micrometer y de su integración con Spring Boot se hizo en el chat de R4, al diseñar el punto de
+medición P2 y la tarea 4.1.6, que lo aplica.
 
 ## Desglose de WP 4.2
 

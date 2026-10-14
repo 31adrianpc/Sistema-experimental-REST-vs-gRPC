@@ -83,6 +83,7 @@ tesis-rest-vs-grpc/
 ├── CLAUDE.md
 ├── docs/                    Anexo D (diseño aprobado), decisiones pendientes, diagramas
 ├── domain/                  Lógica compartida. NO depende de Spring Web ni de gRPC.
+├── orchestrator-metrics/    Medidas del fan-out con Micrometer. Solo lo usan los orquestadores.
 ├── rest/
 │   ├── orchestrator-rest/
 │   ├── catalog-rest/

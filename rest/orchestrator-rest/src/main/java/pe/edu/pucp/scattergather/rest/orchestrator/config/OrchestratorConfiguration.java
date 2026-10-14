@@ -9,6 +9,7 @@ import java.util.concurrent.Executors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -17,6 +18,7 @@ import pe.edu.pucp.scattergather.domain.client.InventoryClient;
 import pe.edu.pucp.scattergather.domain.client.PricingClient;
 import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherOrchestrator;
 import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherRecorder;
+import pe.edu.pucp.scattergather.metrics.MetricsConfiguration;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestCatalogClient;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestInventoryClient;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestPricingClient;
@@ -37,9 +39,13 @@ import pe.edu.pucp.scattergather.rest.orchestrator.client.RestTimeoutDetector;
  * conexiones ociosas, del tiempo de vida de las conexiones persistentes y del
  * comportamiento de reutilización. Las decisiones tomadas están documentadas junto a cada
  * método.
+ *
+ * <p>Importa {@link MetricsConfiguration}, la misma en las dos versiones, que registra las
+ * medidas del punto de medición del fan-out y las expone en {@code GET /metrics}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(OrchestratorProperties.class)
+@Import(MetricsConfiguration.class)
 public class OrchestratorConfiguration {
 
     /**
@@ -82,7 +88,8 @@ public class OrchestratorConfiguration {
      * framework sin renunciar a la inyección de dependencias.
      *
      * <p>Recibe además lo que necesita el punto de medición del fan-out: el registrador de
-     * las medidas y la función que reconoce un vencimiento de plazo, que en esta versión es
+     * las medidas, que define {@link MetricsConfiguration} igual para las dos versiones, y la
+     * función que reconoce un vencimiento de plazo, que en esta versión es
      * {@link RestTimeoutDetector#isTimeout}.
      */
     @Bean
@@ -90,13 +97,12 @@ public class OrchestratorConfiguration {
             CatalogClient catalogClient,
             InventoryClient inventoryClient,
             PricingClient pricingClient,
-            ExecutorService scatterGatherExecutor) {
+            ExecutorService scatterGatherExecutor,
+            ScatterGatherRecorder scatterGatherRecorder) {
 
-        // El registrador vacío es provisional: lo sustituye la tarea 4.1.6 por el que
-        // registra las medidas con Micrometer.
         return new ScatterGatherOrchestrator(
                 catalogClient, inventoryClient, pricingClient, scatterGatherExecutor,
-                ScatterGatherRecorder.NO_OP, RestTimeoutDetector::isTimeout);
+                scatterGatherRecorder, RestTimeoutDetector::isTimeout);
     }
 
     /**

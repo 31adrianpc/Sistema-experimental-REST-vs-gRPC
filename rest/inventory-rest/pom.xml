@@ -18,10 +18,11 @@
     <description>Worker de inventario: retorna cantidad disponible y almacén.</description>
 
     <!--
-        Las dependencias de los cuatro módulos REST son deliberadamente idénticas: solo
-        el starter web y el módulo domain. Cualquier dependencia que se agregue a uno
-        debe agregarse a los cuatro, y su equivalente a los módulos gRPC, o se rompe la
-        simetría entre versiones.
+        Las dependencias de los tres workers REST son deliberadamente idénticas: solo el
+        starter web y el módulo domain. El orquestador tiene las mismas y añade
+        orchestrator-metrics. Cualquier dependencia que se agregue a uno debe agregarse a
+        los cuatro, y su equivalente a los módulos gRPC, o se rompe la simetría entre
+        versiones.
     -->
     <dependencies>
         <dependency>

@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-247`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-262`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -591,3 +591,23 @@ nada que corregir.
 | D-245 | Los detectores son clases de utilidad públicas, finales y con constructor privado. Públicas porque `OrchestratorConfiguration` está en otro paquete | `RestTimeoutDetector`, `GrpcTimeoutDetector` | Iniciativa | *pendiente* |
 | D-246 | Protección contra cadenas de causas cíclicas con un conjunto de causas visitadas, comparadas por identidad. Solo existe en REST: en gRPC el recorrido lo hace `Status.fromThrowable`, que no la tiene | `RestTimeoutDetector#isTimeout`, `visited` | Prompt 4.1.10 pide la protección; el mecanismo es Iniciativa | *pendiente* |
 | D-247 | Pruebas del punto de medición con un registrador escrito a mano y un orquestador aparte del de las pruebas existentes. El cliente lento espera contra `System.nanoTime` hasta cumplir los 20 ms, en lugar de confiar en una sola pausa | `ScatterGatherOrchestratorTest.PuntoDeMedicion`, `RegistradorDePrueba` y `#laDuracionDeLaRamaCubreLoQueTardaSuCliente` | Prompt 4.1.10 fija los casos; lo demás es Iniciativa | *pendiente* |
+
+## 19. Medidas de P2 con Micrometer (tarea 4.1.6)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-248 | Única dependencia nueva: `micrometer-registry-prometheus`, con la versión que gestiona el padre (1.17.1). Sin `spring-boot-starter-actuator` ni módulos de autoconfiguración de métricas u observación de Spring Boot | `orchestrator-metrics/pom.xml`, `micrometer-registry-prometheus` | Decisión del autor (chat de R4) | Ver entrada 27 |
+| D-249 | Módulo `orchestrator-metrics` en la raíz, compartido por los dos orquestadores: en los perfiles `rest` y `grpc` y en el `dependencyManagement` del padre. Los workers no dependen de él | `pom.xml`, `<modules>` de los perfiles `rest` y `grpc`, y `<dependencyManagement>`; `orchestrator-metrics` | Prompt 4.1.6 | Ver entrada 27 |
+| D-250 | Exactamente seis medidores, registrados en el constructor del recorder, antes de la primera solicitud: `scattergather.fanout`, `scattergather.branch` por `branch`, `scattergather.failures` por `branch` y `cause`, `scattergather.rejected` y los dos indicadores del heap. 24 series, sin histogramas, percentiles ni etiquetas comunes | `MicrometerScatterGatherRecorder`, constructor | Prompt 4.1.6 | Ver entrada 23 |
+| D-251 | Ningún bean `ObservationRegistry` | `MetricsConfiguration` | Prompt 4.1.6 | Ver entrada 27 |
+| D-252 | El `PrometheusMeterRegistry` no es un bean: `MetricsConfiguration` lo crea y lo entrega al recorder y al controlador sin publicarlo en el contexto. Con un bean `MeterRegistry`, `TomcatMetricsAutoConfiguration` añadiría sus medidores de sesiones en las dos versiones | `MetricsConfiguration#registry` | Decisión del autor (14 oct 2026), a propuesta del asistente | Ver entrada 27 |
+| D-253 | `GET /metrics` en el puerto del orquestador, 8080, con el texto de `PrometheusMeterRegistry` en el formato de texto de Prometheus | `MetricsController#metrics` | Prompt 4.1.6 | Ver entrada 27 |
+| D-254 | `MetricsConfiguration` importada de forma explícita en las dos configuraciones de orquestador, sin escaneo de componentes; el bean `scatterGatherOrchestrator` recibe el recorder del contexto en lugar de `NO_OP` | `OrchestratorConfiguration`, `@Import`, y `OrchestratorConfiguration#scatterGatherOrchestrator`, en las dos versiones | Prompt 4.1.6 | Ver entrada 23 |
+| D-255 | Los ocho Dockerfile copian `orchestrator-metrics` en la etapa de construcción. En los workers lo exige el reactor, aunque no dependan de él; su imagen de ejecución y sus dependencias efectivas no cambian | Dockerfile, `COPY orchestrator-metrics` de la etapa de compilación | Prompt 4.1.6, condicionado a que lo exija el reactor | Ver entrada 28 |
+| D-256 | Dependencias de Spring del módulo: `spring-context` y `spring-web`, en scope de compilación. Las dos están ya en los orquestadores, de modo que no añaden nada a su classpath | `orchestrator-metrics/pom.xml`, `spring-context` y `spring-web` | Prompt 4.1.6 pide «lo mínimo»; la elección es Iniciativa | *pendiente* |
+| D-257 | Formato de texto 0.0.4 de Prometheus: el mismo tipo de contenido se pasa a `scrape(String)` y se declara en `produces`, de modo que el formato escrito y el declarado coinciden por construcción. Se escribe como constante porque la clase que lo define llega solo en scope runtime | `MetricsController#CONTENT_TYPE` | Iniciativa | *pendiente* |
+| D-258 | Nombres de Prometheus derivados por Micrometer: sufijo `_seconds` en los temporizadores, `_total` en los contadores y `_bytes` en los indicadores del heap, que declaran `BaseUnits.BYTES` | `MicrometerScatterGatherRecorder`, `.baseUnit(BaseUnits.BYTES)` | Iniciativa | *pendiente* |
+| D-259 | Indicadores del heap con referencia fuerte al `MemoryMXBean`, en lugar de la débil que Micrometer usa por defecto | `MicrometerScatterGatherRecorder`, `.strongReference(true)` | Iniciativa | *pendiente* |
+| D-260 | Temporizadores y contadores en tablas indexadas por ordinal, llenas en el constructor y sin cambios después; el valor de cada etiqueta es el nombre de la constante en minúsculas | `MicrometerScatterGatherRecorder#branchTimers`, `#failureCounters` y `#tagValue` | Iniciativa | *pendiente* |
+| D-261 | Descripción en español en cada medidor, que aparece en las líneas `# HELP` de la exposición | `MicrometerScatterGatherRecorder`, `.description(...)` | Iniciativa | *pendiente* |
+| D-262 | Pruebas de la exposición: comprueban diferencias entre dos lecturas, nunca valores absolutos; normalizan cada serie con sus etiquetas ordenadas; congelan `inventory-service` y detienen `pricing-service`, distintos del worker de `DegradedSystemIT`; no cuentan las lecturas de `/metrics` en `RequestLedger`; e imprimen la causa observada con el worker detenido | `MetricsEndpointIT` | Prompt 4.1.6 fija los casos; lo demás es Iniciativa | *pendiente* |

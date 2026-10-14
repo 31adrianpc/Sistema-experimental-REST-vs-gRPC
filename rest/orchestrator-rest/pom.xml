@@ -18,10 +18,12 @@
     <description>Orquestador: recibe la solicitud del generador de carga, emite las tres peticiones concurrentes a los workers y agrega las respuestas.</description>
 
     <!--
-        Las dependencias de los cuatro módulos REST son deliberadamente idénticas: solo
-        el starter web y el módulo domain. Cualquier dependencia que se agregue a uno
-        debe agregarse a los cuatro, y su equivalente a los módulos gRPC, o se rompe la
-        simetría entre versiones.
+        Las dependencias de los cuatro módulos REST son deliberadamente idénticas: el
+        starter web y el módulo domain. La única excepción es orchestrator-metrics, que
+        solo tienen los orquestadores, el de esta versión y el de la gRPC, porque el punto
+        de medición interno del fan-out solo existe en el orquestador. Cualquier otra
+        dependencia que se agregue a uno debe agregarse a los cuatro, y su equivalente a
+        los módulos gRPC, o se rompe la simetría entre versiones.
     -->
     <dependencies>
         <dependency>
@@ -31,6 +33,10 @@
         <dependency>
             <groupId>pe.edu.pucp.scattergather</groupId>
             <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>orchestrator-metrics</artifactId>
         </dependency>
     </dependencies>
 

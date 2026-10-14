@@ -1242,7 +1242,8 @@ obligaría a mirar. Se registra para que, cuando eso ocurra, la causa esté ya d
 ## 27. Valores por defecto del soporte gRPC a neutralizar en WP 2.3
 
 **Estado:** decidida; aplicada y comprobada en WP 2.3, el lado cliente en la tarea 2.3.3 y el
-servidor en la 2.3.4; a revisar de nuevo en R4
+servidor en la 2.3.4; revisada al montar la infraestructura de medición, aplicada y comprobada
+en la tarea 4.1.6 (14 oct 2026)
 **Momento:** WP 2.3; de nuevo al montar la infraestructura de medición de R4.
 
 El soporte gRPC de Spring Boot trae activados por defecto componentes sin equivalente en la
@@ -1319,6 +1320,62 @@ por solicitud.
 - **Interceptor que sí queda en cada llamada.** El soporte registra un interceptor global de
   manejo de excepciones. No es instrumentación y no registra nada en el camino normal; es el
   equivalente del manejo de excepciones de Spring MVC en REST. Se conserva (D-207).
+
+**Aplicación (R4, tarea 4.1.6).** Decisiones validadas en el chat de R4 (14 oct 2026):
+
+- **Sin `spring-boot-starter-actuator`.** La única dependencia nueva, acordada por el autor, es
+  `micrometer-registry-prometheus`, con la versión que gestiona el padre (1.17.1). La
+  autoconfiguración de métricas y de observación de Spring Boot crearía un registro de
+  observación que activa la instrumentación por solicitud que esta entrada prohíbe, y decenas
+  de medidores automáticos que la regla de registros esperados de H.5.4 tendría que verificar
+  uno por uno.
+- **Ningún bean `ObservationRegistry`.** Su ausencia, junto con la propiedad de D-186, mantiene
+  apagado el interceptor de observación del cliente gRPC.
+- **Un módulo compartido, `orchestrator-metrics`,** que usan los dos orquestadores, de modo que
+  la instrumentación es el mismo código compilado en ambas versiones. Los workers no dependen
+  de él. Expone las medidas en `GET /metrics`, en el mismo puerto del orquestador.
+- **Exactamente seis medidores, registrados al arrancar:** el temporizador del fan-out, el de
+  las ramas por `branch`, el contador de fallos por `branch` y `cause`, el de rechazos y los
+  indicadores del heap en uso y reservado. Son 24 series en Prometheus, sin histogramas, sin
+  percentiles, sin etiquetas comunes y sin ningún medidor de la JVM, de Tomcat ni del proceso.
+- **El registro de medidores no es un bean** (decisión del autor, 14 oct 2026, sobre un hallazgo
+  de la tarea). `TomcatMetricsAutoConfiguration`, que viene en `spring-boot-tomcat` y no en
+  actuator, está en el classpath de los dos orquestadores y añade sus medidores de sesiones a
+  cualquier bean `MeterRegistry` en cuanto llega `micrometer-core`. El registro se crea dentro
+  de la configuración y se entrega al recorder y al controlador sin publicarlo en el contexto:
+  sin ese bean no se activa ninguna autoconfiguración que dependa de él, tampoco una que llegue
+  con una versión futura de Spring Boot.
+
+Resultado de las comprobaciones:
+
+- **Dependencias efectivas.** Los dos orquestadores ganan exactamente los mismos diez
+  artefactos: `orchestrator-metrics`, `micrometer-registry-prometheus`, `micrometer-core`,
+  `HdrHistogram` y seis módulos del cliente de Prometheus 1.7.0 (`core`, `model`, `config`,
+  `tracer-common`, `exposition-formats` y `exposition-textformats`). Ninguno es actuator ni un
+  módulo de autoconfiguración de métricas o de observación. Las de los seis workers no
+  cambian.
+- **Informe de condiciones** de los dos orquestadores. `WebMvcObservationAutoConfiguration` no
+  se activa en ninguno, porque falta la clase `ObservationProperties`.
+  `TomcatMetricsAutoConfiguration` cumple su condición de clase en los dos, pero su único bean,
+  `tomcatMetricsBinder`, no se crea, porque no hay ningún bean `MeterRegistry`. En gRPC,
+  `GrpcClientObservationAutoConfiguration` **cumple ya su condición de clase**, porque
+  `micrometer-core` trae el interceptor de observación, y solo la apaga la propiedad
+  `spring.grpc.client.observation.enabled=false`. La propiedad de D-186 deja de ser redundante:
+  desde esta tarea es la que sostiene la regla de esta entrada en el cliente gRPC.
+- **Búsqueda exhaustiva en el informe de condiciones.** En el de los dos orquestadores se
+  buscaron todas las autoconfiguraciones condicionadas a `MeterRegistry` o a
+  `ObservationRegistry`, o que mencionan Micrometer u observación. Solo aparecen las tres
+  anteriores, y ninguna crea beans. La única otra línea que menciona Micrometer,
+  `TaskExecutorConfigurations.TaskExecutorContextPropagationConfiguration`, no depende de
+  ningún registro: no se activa porque falta la clase `io.micrometer.context.ContextSnapshot`.
+
+Desde esta tarea, la propiedad de D-186 y la ausencia de un bean `ObservationRegistry` son las
+dos barreras que mantienen apagada la observación del cliente gRPC. El informe de condiciones
+de los dos orquestadores se revisa de nuevo cada vez que cambien sus dependencias.
+- **Series expuestas.** Con cada despliegue recién levantado y antes de ninguna solicitud,
+  `/metrics` expone las 24 series, con los contadores y los recuentos en 0; solo los dos
+  indicadores del heap tienen valor. Las listas de nombres y etiquetas de las dos versiones
+  son idénticas.
 
 ---
 
@@ -1689,7 +1746,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado en la tarea 4.1.10; comparación en las ocho imágenes al cerrarla), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (parte de `domain` aplicada en la tarea 4.1.10; registro en la 4.1.6, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (a aplicar, ampliada), C3 (resuelta) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado en la tarea 4.1.10; comparación en las ocho imágenes al cerrarla), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (parte de `domain` aplicada en la tarea 4.1.10; registro en la 4.1.6, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |

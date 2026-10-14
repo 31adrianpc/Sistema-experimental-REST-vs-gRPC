@@ -52,10 +52,14 @@
         El reactor por defecto contiene solo domain. Los módulos de cada versión se
         declaran en un perfil propio, rest o grpc, y cada Dockerfile activa el de su
         versión (entrada 28 de docs/decisiones-pendientes.md). El motivo: los Dockerfile
-        copian al contenedor de construcción solo pom.xml, domain y el árbol de su propia
-        versión, y Maven lee la lista completa de módulos activos antes de aplicar -pl, de
-        modo que un módulo listado cuyo directorio no se copió aborta la construcción de
-        la imagen con «child module does not exist».
+        copian al contenedor de construcción solo pom.xml, domain, orchestrator-metrics y
+        el árbol de su propia versión, y Maven lee la lista completa de módulos activos
+        antes de aplicar -pl, de modo que un módulo listado cuyo directorio no se copió
+        aborta la construcción de la imagen con «child module does not exist».
+
+        orchestrator-metrics está en los dos perfiles porque lo usan los dos orquestadores:
+        es el mismo código de medición compilado en ambas versiones. Por la misma razón de
+        arriba, los ocho Dockerfile lo copian, aunque solo los orquestadores dependen de él.
 
         Los módulos se declaran por ruta directa, sin POM agregador intermedio en rest/
         ni en grpc/, para que el árbol del repositorio coincida con el documentado en
@@ -70,6 +74,7 @@
         <profile>
             <id>rest</id>
             <modules>
+                <module>orchestrator-metrics</module>
                 <module>rest/orchestrator-rest</module>
                 <module>rest/catalog-rest</module>
                 <module>rest/inventory-rest</module>
@@ -81,6 +86,7 @@
         <profile>
             <id>grpc</id>
             <modules>
+                <module>orchestrator-metrics</module>
                 <module>grpc/proto</module>
                 <module>grpc/orchestrator-grpc</module>
                 <module>grpc/catalog-grpc</module>
@@ -93,11 +99,11 @@
             El módulo e2e tampoco forma parte del reactor por defecto. Se activa con -Pe2e.
 
             Dos razones. Primera: los Dockerfile copian al contenedor de construcción solo
-            pom.xml, domain y el árbol de su versión, de modo que un módulo más en la lista
-            por defecto haría fallar la construcción de las imágenes, por el mismo motivo
-            que llevó a los módulos de cada versión a su perfil. Segunda, y más importante:
-            e2e contiene pruebas que golpean el sistema ya desplegado, no código del
-            sistema. Separarlas del reactor por defecto es la forma estructural de la regla
+            pom.xml, domain, orchestrator-metrics y el árbol de su versión, de modo que un
+            módulo más en la lista por defecto haría fallar la construcción de las imágenes,
+            por el mismo motivo que llevó a los módulos de cada versión a su perfil. Segunda,
+            y más importante: e2e contiene pruebas que golpean el sistema ya desplegado, no
+            código del sistema. Separarlas del reactor por defecto es la forma estructural de la regla
             de proceso documentada en docs/proceso-de-verificacion.md: las imágenes se
             construyen sin pruebas, y la suite se ejecuta después contra los contenedores
             en marcha.
@@ -117,7 +123,9 @@
         Versión única del módulo domain para todos los módulos de protocolo. Garantiza
         que la versión REST y la versión gRPC se compilen contra el mismo artefacto de
         lógica compartida. El módulo del contrato gRPC se gestiona igual, para que el
-        orquestador y los tres workers usen una sola copia de los stubs y la conversión.
+        orquestador y los tres workers usen una sola copia de los stubs y la conversión, y
+        también orchestrator-metrics, para que los dos orquestadores registren sus medidas
+        con el mismo artefacto.
     -->
     <dependencyManagement>
         <dependencies>
@@ -129,6 +137,11 @@
             <dependency>
                 <groupId>pe.edu.pucp.scattergather</groupId>
                 <artifactId>proto-grpc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>pe.edu.pucp.scattergather</groupId>
+                <artifactId>orchestrator-metrics</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

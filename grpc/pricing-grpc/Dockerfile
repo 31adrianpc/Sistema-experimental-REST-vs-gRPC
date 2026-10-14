@@ -17,10 +17,15 @@ FROM maven:3.9.16-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml ./
 COPY domain ./domain
+COPY orchestrator-metrics ./orchestrator-metrics
 COPY grpc ./grpc
 
-# -pl con -am construye el módulo y sus dependencias internas, y nada más: domain y, en
-# la versión gRPC, también el contrato de grpc/proto.
+# orchestrator-metrics se copia en las ocho imágenes aunque solo los orquestadores dependan
+# de él: está en el perfil de las dos versiones, y Maven aborta si un módulo listado no
+# está presente (entrada 28 de docs/decisiones-pendientes.md).
+# -pl con -am construye el módulo y sus dependencias internas, y nada más: domain; en los
+# orquestadores, también orchestrator-metrics, y en la versión gRPC, el contrato de
+# grpc/proto.
 # La caché de BuildKit evita que cada una de las cuatro imágenes vuelva a descargar el
 # árbol completo de dependencias. sharing=locked serializa el acceso, porque el
 # repositorio local de Maven no admite escritura concurrente de forma segura. Afecta

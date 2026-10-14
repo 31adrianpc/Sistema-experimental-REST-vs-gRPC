@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>orchestrator-metrics</artifactId>
+    <packaging>jar</packaging>
+
+    <name>orchestrator-metrics</name>
+    <description>
+        Registro con Micrometer de las medidas del punto de medición interno del fan-out
+        (P2) y su exposición en GET /metrics. Lo usan los dos orquestadores, de modo que la
+        instrumentación es el mismo código compilado en ambas versiones. Los workers no
+        dependen de él.
+    </description>
+
+    <!--
+        Dependencias mínimas, todas con la versión que gestiona el BOM del padre.
+
+        - domain: la interfaz ScatterGatherRecorder que este módulo implementa.
+        - micrometer-registry-prometheus: el registro de medidores y su formato de texto.
+          Es la única dependencia nueva del sistema en esta tarea, acordada por el autor.
+        - spring-context y spring-web: las anotaciones de la configuración y del
+          controlador. Las dos están ya en los orquestadores, que las traen con
+          spring-boot-starter-web, de modo que no añaden nada a su classpath.
+
+        Deliberadamente fuera: spring-boot-starter-actuator y los módulos de
+        autoconfiguración de métricas y de observación de Spring Boot. Crearían un registro
+        de observación que activa instrumentación por solicitud que nadie pidió (entrada 27
+        de docs/decisiones-pendientes.md), y decenas de medidores automáticos de la JVM, de
+        Tomcat y del proceso que la regla de registros esperados del anexo H tendría que
+        verificar uno por uno.
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+    </dependencies>
+
+</project>

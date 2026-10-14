@@ -86,9 +86,9 @@ perfil, `-Prest` o `-Pgrpc`, y cada `Dockerfile` activa el de su versión (entra
 `decisiones-pendientes.md`). `e2e` tampoco forma parte del reactor por defecto; se activa con
 `-Pe2e`. Dos motivos:
 
-- Los `Dockerfile` copian al contenedor de construcción solo `pom.xml`, `domain` y el árbol
-  de su versión. Un módulo más en la lista por defecto haría fallar la construcción de las
-  imágenes.
+- Los `Dockerfile` copian al contenedor de construcción solo `pom.xml`, `domain`,
+  `orchestrator-metrics` y el árbol de su versión. Un módulo más en la lista por defecto haría
+  fallar la construcción de las imágenes.
 - Es la forma estructural de esta misma regla. Un `./mvnw clean install` con el perfil de una
   versión compila y prueba esa versión sin tocar Docker; la verificación contra el
   despliegue es un paso aparte, que se pide de forma explícita. Para la versión gRPC esto

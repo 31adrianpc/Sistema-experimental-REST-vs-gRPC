@@ -10,6 +10,7 @@ import io.grpc.ManagedChannelBuilder;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.grpc.client.GrpcChannelBuilderCustomizer;
 import org.springframework.grpc.client.GrpcChannelFactory;
 
@@ -25,6 +26,7 @@ import pe.edu.pucp.scattergather.grpc.orchestrator.client.GrpcTimeoutDetector;
 import pe.edu.pucp.scattergather.grpc.proto.CatalogServiceGrpc;
 import pe.edu.pucp.scattergather.grpc.proto.InventoryServiceGrpc;
 import pe.edu.pucp.scattergather.grpc.proto.PricingServiceGrpc;
+import pe.edu.pucp.scattergather.metrics.MetricsConfiguration;
 
 /**
  * Cableado de la versión gRPC del orquestador.
@@ -41,8 +43,12 @@ import pe.edu.pucp.scattergather.grpc.proto.PricingServiceGrpc;
  * {@link #workerChannelCustomizer} cuando no la ofrece —executor, reintentos, compresión—.
  * La revisión no es exhaustiva: siguen rigiendo los valores por defecto de los tamaños
  * máximos de mensaje y de metadatos, y el user-agent de grpc-java.
+ *
+ * <p>Importa {@link MetricsConfiguration}, la misma en las dos versiones, que registra las
+ * medidas del punto de medición del fan-out y las expone en {@code GET /metrics}.
  */
 @Configuration(proxyBeanMethods = false)
+@Import(MetricsConfiguration.class)
 public class OrchestratorConfiguration {
 
     /** Nombres de los canales: las claves bajo {@code spring.grpc.client.channel}. */
@@ -118,7 +124,8 @@ public class OrchestratorConfiguration {
      * se declara como bean aquí, igual que en la versión REST.
      *
      * <p>Recibe además lo que necesita el punto de medición del fan-out: el registrador de
-     * las medidas y la función que reconoce un vencimiento de plazo, que en esta versión es
+     * las medidas, que define {@link MetricsConfiguration} igual para las dos versiones, y la
+     * función que reconoce un vencimiento de plazo, que en esta versión es
      * {@link GrpcTimeoutDetector#isTimeout}.
      */
     @Bean
@@ -126,12 +133,11 @@ public class OrchestratorConfiguration {
             CatalogClient catalogClient,
             InventoryClient inventoryClient,
             PricingClient pricingClient,
-            ExecutorService scatterGatherExecutor) {
+            ExecutorService scatterGatherExecutor,
+            ScatterGatherRecorder scatterGatherRecorder) {
 
-        // El registrador vacío es provisional: lo sustituye la tarea 4.1.6 por el que
-        // registra las medidas con Micrometer.
         return new ScatterGatherOrchestrator(
                 catalogClient, inventoryClient, pricingClient, scatterGatherExecutor,
-                ScatterGatherRecorder.NO_OP, GrpcTimeoutDetector::isTimeout);
+                scatterGatherRecorder, GrpcTimeoutDetector::isTimeout);
     }
 }

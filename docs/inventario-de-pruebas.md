@@ -7,6 +7,11 @@ de él la medición directa de los workers (D-219), sin añadir ni quitar ningun
 Agrupado por clase y ordenado de menor a mayor alcance: generadores, orquestador y extremo
 a extremo.
 
+**Pruebas de R4.** La tarea 4.1.6 añadió `MetricsEndpointIT`, al final de «Extremo a
+extremo». Sus métodos verifican la infraestructura de medición, no el sistema de R2: no
+entran en las cifras de arriba ni en el resumen por cláusula, y su columna IOV queda en
+«Ninguna».
+
 ---
 
 ## Las tres cláusulas del IOV de R2
@@ -130,6 +135,19 @@ versiones.
 |---|---|---|---|---|
 | `workerDetenido` | 1 | Con un servicio apagado, el sistema responde con error y no con datos a medias | El sistema degradado dejó de fallar limpiamente. Fija además que ese error es el resultado esperado y no cuenta en la tasa de error | **A**, **C** |
 | `workerCongelado` | 1 | Con un servicio colgado, el sistema espera el plazo declarado, corta y responde con error | O el plazo dejó de respetarse, o el sistema se queda colgado indefinidamente en lugar de cortar | **A**, **C** |
+
+### `MetricsEndpointIT` — extremo a extremo (R4, tarea 4.1.6)
+
+Contra `GET /metrics` del orquestador. Las tres últimas comparan dos lecturas, antes y después
+de provocar un desenlace, porque el despliegue acumula las solicitudes de las pruebas
+anteriores.
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `exponeExactamenteLasSeriesEsperadas` | 1 | El orquestador expone exactamente las 24 series del punto de medición del fan-out, con sus nombres y etiquetas, ni una más | Falta una serie o apareció otra: una dependencia activó medidores automáticos, o cambió el nombre o las etiquetas de uno. La regla de registros esperados del anexo H dejaría de cuadrar | Ninguna |
+| `lasSolicitudesCorrectasSumanEnLosRecuentos` | 1 | Tras diez solicitudes correctas, el recuento del fan-out y el de cada rama suben exactamente diez, y ningún contador de fallos ni de rechazos cambia | El orquestador dejó de entregar los tiempos de las solicitudes servidas, los entrega más de una vez, o cuenta como fallo lo que no lo es. El balance con las respuestas 200 del generador de carga dejaría de cerrar | Ninguna |
+| `unWorkerCongeladoCuentaUnVencimiento` | 1 | Con un worker congelado, sube en 1 el contador de vencimientos de su rama y ningún otro, y la solicitud fallida no aporta tiempo | Un vencimiento dejó de reconocerse como tal, o se cuenta en otra rama. Es la prueba de la regla con que cada versión reconoce un vencimiento | Ninguna |
+| `unWorkerDetenidoCuentaUnFalloDeSuRama` | 1 | Con un worker detenido, sube en 1 la suma de vencimientos y errores de su rama y ningún otro contador. Imprime cuál de las dos causas registró | El fallo de una llamada dejó de contarse, o se cuenta en otra rama. No exige una causa concreta: cada versión llega al fallo por un camino distinto (entrada 30) | Ninguna |
 
 ### `ReferenceResponsesGeneratorIT` — extremo a extremo
 
