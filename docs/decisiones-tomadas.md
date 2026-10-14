@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-233`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-247`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -568,3 +568,26 @@ nada que corregir.
 | D-231 | `README.md` mínimo en la raíz: qué es, requisitos, cómo construir y verificar cada versión, y qué leer. Fuera del contexto de las imágenes, porque `.dockerignore` excluye `*.md` | `README.md` | Propuesta del asistente, aprobada por el autor | *pendiente* |
 | D-232 | La guía de implementación REST se rotula como instantánea de WP 2.1, con fecha y una nota de lo que cambió después, en lugar de reescribirse; no se redacta una guía gRPC | `docs/guia-implementacion-rest.md`, cabecera | Decisión del autor en V2.1 | *pendiente* |
 | D-233 | El mensaje de la suite que indica cómo repetirla propone `./mvnw -B -Pe2e verify`, no `mvn`: el README y el proceso afirman que basta con JDK 21 y Docker, y la instrucción tiene que poder ejecutarse con eso. Solo cambia el texto del mensaje; no se reconstruyeron imágenes ni se repitió la suite | `DockerCompose#comandoDeLaSuite` | Decisión del autor en V2.1 | *pendiente* |
+
+---
+
+# WP 4.1 — Infraestructura de medición
+
+## 18. Punto de medición del fan-out (tarea 4.1.10)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-234 | Contrato de registro en `domain`, sin dependencias: `ScatterGatherRecorder`, con `recordSuccess`, `recordBranchFailure` y `recordRejectedRequest`, y la constante `NO_OP`, que no hace nada; `Branch` y `FailureCause` como enums. La interfaz es el destino de las medidas, no quien mide: el reloj se lee en el orquestador | `ScatterGatherRecorder`, `Branch`, `FailureCause` | Prompt 4.1.10 | Ver entrada 23 |
+| D-235 | El orquestador recibe por constructor, al final, el registrador y un `Predicate<Throwable>` que reconoce un vencimiento, ambos con `requireNonNull` | `ScatterGatherOrchestrator`, constructor | Prompt 4.1.10 | Ver entrada 23 |
+| D-236 | Lecturas del reloj con `System.nanoTime`. El fan-out, desde inmediatamente antes del primer `supplyAsync` hasta que retorna `awaitAll`. Cada rama, desde la primera instrucción de su tarea hasta que retorna el cliente, en un único auxiliar común a las tres; el valor viaja con su duración en el record privado `Timed` | `ScatterGatherOrchestrator#aggregate`, `fanOutStart` y `fanOutEnd`; `ScatterGatherOrchestrator#callBranch` | Prompt 4.1.10 | Ver entrada 23 |
+| D-237 | Solo se registran los tiempos de las solicitudes servidas correctamente: una sola llamada a `recordSuccess`, después de ensamblar el resumen, con el fan-out y las tres ramas | `ScatterGatherOrchestrator#aggregate`, `recorder.recordSuccess` | Prompt 4.1.10 | Ver entrada 23 |
+| D-238 | Fallos contados por rama y causa. La excepción de un cliente se registra en la tarea de su rama, `TIMEOUT` si el predicado la reconoce y `ERROR` si no, y se relanza la misma instancia, sin envolverla; solo `RuntimeException`, no `Error`. La respuesta nula o con otro `productId` se registra como `INVALID_RESPONSE` en la comprobación que falla, en el mismo orden de antes. La solicitud sin `productId` se registra aparte, con `recordRejectedRequest`, y no invoca a ningún cliente | `ScatterGatherOrchestrator#callBranch`, bloque `catch`; `#requireResponse`; `#verifyCorrespondence`; `#requestedProductId` | Prompt 4.1.10 | Ver entrada 23 |
+| D-239 | Reconocimiento del vencimiento entregado por cada orquestador. REST: la excepción, o alguna de sus causas, es `java.net.http.HttpTimeoutException`, que incluye la de conexión. gRPC: `Status.fromThrowable(t).getCode() == DEADLINE_EXCEEDED`. La regla REST es una hipótesis hasta la tarea 4.1.6, que la comprueba con el worker congelado (entrada 15) | `RestTimeoutDetector#isTimeout`, `GrpcTimeoutDetector#isTimeout` | Prompt 4.1.10 | Ver entrada 23 |
+| D-240 | Registrador vacío `NO_OP` cableado en los dos orquestadores, provisional hasta la tarea 4.1.6. Sin pruebas unitarias en los orquestadores: no tienen dependencias de prueba, y añadirlas sería una dependencia nueva | `OrchestratorConfiguration#scatterGatherOrchestrator`, en las dos versiones | Prompt 4.1.10 | Ver entrada 23 |
+| D-241 | `project.build.outputTimestamp` fijado en el POM padre, `2026-10-13T00:00:00Z`: el jar de `domain` sale idéntico byte a byte en cada compilación. Cambia la forma de la evidencia prevista en D-228, que pasa de la suma del contenido a una sola suma del jar, y se fija en R4 y no antes de R6 | `pom.xml`, `project.build.outputTimestamp` | Prompt 4.1.10 | Ver entrada 17 |
+| D-242 | El nombre del worker en los mensajes de error se deriva de la constante de `Branch`, en minúsculas y con `Locale.ROOT`, para que los mensajes no cambien al sustituir el `String` por `Branch` | `ScatterGatherOrchestrator#workerName` | Iniciativa | *pendiente* |
+| D-243 | `requestedProductId`, `requireResponse` y `verifyCorrespondence` dejan de ser estáticos, porque ahora llaman al registrador | `ScatterGatherOrchestrator#requestedProductId`, `#requireResponse`, `#verifyCorrespondence` | Iniciativa | *pendiente* |
+| D-244 | El contrato de `ScatterGatherRecorder` exige además admitir invocaciones concurrentes: `recordBranchFailure` llega desde el hilo de cada rama, y los otros dos métodos, desde el de cada solicitud | `ScatterGatherRecorder`, Javadoc de la interfaz | Iniciativa | *pendiente* |
+| D-245 | Los detectores son clases de utilidad públicas, finales y con constructor privado. Públicas porque `OrchestratorConfiguration` está en otro paquete | `RestTimeoutDetector`, `GrpcTimeoutDetector` | Iniciativa | *pendiente* |
+| D-246 | Protección contra cadenas de causas cíclicas con un conjunto de causas visitadas, comparadas por identidad. Solo existe en REST: en gRPC el recorrido lo hace `Status.fromThrowable`, que no la tiene | `RestTimeoutDetector#isTimeout`, `visited` | Prompt 4.1.10 pide la protección; el mecanismo es Iniciativa | *pendiente* |
+| D-247 | Pruebas del punto de medición con un registrador escrito a mano y un orquestador aparte del de las pruebas existentes. El cliente lento espera contra `System.nanoTime` hasta cumplir los 20 ms, en lugar de confiar en una sola pausa | `ScatterGatherOrchestratorTest.PuntoDeMedicion`, `RegistradorDePrueba` y `#laDuracionDeLaRamaCubreLoQueTardaSuCliente` | Prompt 4.1.10 fija los casos; lo demás es Iniciativa | *pendiente* |

@@ -16,15 +16,18 @@ import pe.edu.pucp.scattergather.domain.client.CatalogClient;
 import pe.edu.pucp.scattergather.domain.client.InventoryClient;
 import pe.edu.pucp.scattergather.domain.client.PricingClient;
 import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherOrchestrator;
+import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherRecorder;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestCatalogClient;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestInventoryClient;
 import pe.edu.pucp.scattergather.rest.orchestrator.client.RestPricingClient;
+import pe.edu.pucp.scattergather.rest.orchestrator.client.RestTimeoutDetector;
 
 /**
  * Cableado de la versión REST del orquestador.
  *
  * <p>Aquí, y solo aquí, se decide que la comunicación con los workers sea HTTP. El
- * módulo {@code domain} recibe las tres interfaces ya implementadas y un executor, y no
+ * módulo {@code domain} recibe las tres interfaces ya implementadas, un executor, el
+ * registrador de las medidas y la función que reconoce un vencimiento de plazo, y no
  * observa ninguna diferencia respecto de la versión gRPC.
  *
  * <p>Los parámetros de comunicación que se revisaron —versión de HTTP, timeout de conexión,
@@ -77,6 +80,10 @@ public class OrchestratorConfiguration {
      * El orquestador es una clase de {@code domain} sin anotaciones de Spring, por lo que
      * se declara como bean aquí. Es la forma de mantener el módulo compartido libre del
      * framework sin renunciar a la inyección de dependencias.
+     *
+     * <p>Recibe además lo que necesita el punto de medición del fan-out: el registrador de
+     * las medidas y la función que reconoce un vencimiento de plazo, que en esta versión es
+     * {@link RestTimeoutDetector#isTimeout}.
      */
     @Bean
     public ScatterGatherOrchestrator scatterGatherOrchestrator(
@@ -85,8 +92,11 @@ public class OrchestratorConfiguration {
             PricingClient pricingClient,
             ExecutorService scatterGatherExecutor) {
 
+        // El registrador vacío es provisional: lo sustituye la tarea 4.1.6 por el que
+        // registra las medidas con Micrometer.
         return new ScatterGatherOrchestrator(
-                catalogClient, inventoryClient, pricingClient, scatterGatherExecutor);
+                catalogClient, inventoryClient, pricingClient, scatterGatherExecutor,
+                ScatterGatherRecorder.NO_OP, RestTimeoutDetector::isTimeout);
     }
 
     /**

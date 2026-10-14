@@ -1063,7 +1063,8 @@ y con ella la caché negativa de DNS de 10 s que interviene en la recuperación 
 
 ## 23. Punto de medición interno del fan-out
 
-**Estado:** decidido en R3 (5 oct 2026); se implementa en R4
+**Estado:** decidido en R3 (5 oct 2026); diseño fijado en R4 (13 oct 2026); parte de `domain`
+aplicada en la tarea 4.1.10; registro con Micrometer en la 4.1.6
 **Momento:** R3, definición de métricas.
 
 Lo que k6 cronometra es la solicitud completa: entrada por la interfaz REST, deserialización,
@@ -1113,10 +1114,41 @@ el tiempo de respuesta medido en un segundo punto.
   dependencias nuevas, y cada orquestador lo registra con Micrometer. Sin dependencias nuevas
   en `domain`, el classpath de los workers no cambia (C1).
 - **Fallos por causa:** se clasifican donde `awaitAll` traduce las excepciones (D-033), y
-  alimentan el recuento de timeouts de la entrada 16.
+  alimentan el recuento de timeouts de la entrada 16. *Sustituido en R4: ver «Diseño (R4)» al
+  final de esta entrada.*
 
 La restricción de esta entrada se mantiene: el registro acumula en memoria, sin escritura por
 solicitud en la ruta caliente. El cambio afecta a `domain`: ver la entrada 17.
+
+**Diseño (R4, 13 oct 2026).**
+
+- Solo se registran los tiempos de las solicitudes servidas correctamente: el del fan-out y los
+  de sus tres ramas, en una sola llamada al final de `aggregate`. El recuento del temporizador
+  del fan-out es así el número de solicitudes completadas que el balance de flujo de H.5.4
+  compara con las respuestas 200 de k6, y una solicitud fallida por vencimiento, de unos 10 s,
+  no entra en la media.
+- Los fallos se cuentan por rama y causa: `timeout`, `error` e `invalid_response`; la solicitud
+  sin `productId`, aparte. Los fallos se clasifican en la tarea de cada rama y en las
+  comprobaciones de la respuesta, no en `awaitAll`, que solo recibe una excepción y no sabe de
+  qué rama viene. Los fallos de llamada se cuentan todos, uno por rama; `invalid_response`,
+  como mucho uno por solicitud, porque las comprobaciones se detienen en la primera que falla,
+  como antes. La tasa de error bajo carga sigue saliendo de k6.
+- `domain` decide cuándo se clasifica y en qué categorías. Solo reconocer un vencimiento
+  depende del protocolo, porque exige conocer los tipos de excepción de Spring o de gRPC, que
+  `domain` no tiene en su classpath: cada orquestador entrega al construirlo una función que
+  responde si una excepción es un vencimiento. Los clientes no cambian.
+- Las medidas se entregan a `ScatterGatherRecorder`, una interfaz de `domain` sin dependencias,
+  que cada orquestador implementa con Micrometer en la tarea 4.1.6. Micrometer no entra en
+  `domain` porque `domain` está también en los workers (C1).
+- La implementación de la 4.1.6 registra en cero, al arrancar, todas las series: un contador
+  creado con el primer fallo tendría menos lecturas que las esperadas por H.5.4, y uno que
+  nunca se incrementa no tendría ninguna.
+- Sin histogramas: la media del fan-out sale de la suma y el recuento acumulados, y los
+  percentiles, de k6.
+
+Queda por verificar en la tarea 4.1.6 qué excepción produce el cliente REST si el plazo vence
+mientras ya se lee el cuerpo de la respuesta; el caso del worker congelado solo cubre el
+vencimiento antes de recibirla.
 
 ---
 
@@ -1657,7 +1689,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp`, a aplicar en la tarea 4.1.10), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (a aplicar en la tarea 4.1.10, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (a aplicar, ampliada), C3 (resuelta) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado en la tarea 4.1.10; comparación en las ocho imágenes al cerrarla), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (parte de `domain` aplicada en la tarea 4.1.10; registro en la 4.1.6, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (a aplicar, ampliada), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |

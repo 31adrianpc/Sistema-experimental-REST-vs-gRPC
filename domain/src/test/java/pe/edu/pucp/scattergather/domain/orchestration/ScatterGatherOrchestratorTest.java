@@ -3,14 +3,19 @@ package pe.edu.pucp.scattergather.domain.orchestration;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -69,7 +74,8 @@ class ScatterGatherOrchestratorTest {
     @BeforeEach
     void construirOrquestador() {
         orchestrator = new ScatterGatherOrchestrator(
-                catalogClient, inventoryClient, pricingClient, MISMO_HILO);
+                catalogClient, inventoryClient, pricingClient, MISMO_HILO,
+                ScatterGatherRecorder.NO_OP, t -> false);
     }
 
     private void simularRespuestasCorrectas() {
@@ -206,6 +212,232 @@ class ScatterGatherOrchestratorTest {
 
             // Ni una sola llamada: el fallo ocurre antes del fan-out.
             verifyNoInteractions(catalogClient, inventoryClient, pricingClient);
+        }
+    }
+
+    /**
+     * Qué entrega el orquestador a {@link ScatterGatherRecorder} en cada desenlace.
+     *
+     * <p>Las pruebas de arriba usan el registrador vacío y siguen verificando lo mismo que
+     * antes de instrumentar. Estas construyen un orquestador aparte, con un registrador que
+     * anota cada llamada y un predicado que solo reconoce como vencimiento a
+     * {@link VencimientoSimulado}. Con el executor del mismo hilo las ramas se ejecutan en
+     * orden, de modo que también el orden de los fallos anotados es determinista.
+     */
+    @Nested
+    @DisplayName("Punto de medición del fan-out: qué se entrega al registrador")
+    class PuntoDeMedicion {
+
+        /** Excepción que el predicado de estas pruebas reconoce como vencimiento de plazo. */
+        private static final class VencimientoSimulado extends RuntimeException {
+
+            private static final long serialVersionUID = 1L;
+
+            VencimientoSimulado() {
+                super("vencimiento de plazo simulado");
+            }
+        }
+
+        /**
+         * Registrador escrito a mano: anota cada llamada en el orden en que llega. No es
+         * seguro entre hilos, y no lo necesita, porque estas pruebas corren en un solo hilo.
+         */
+        private static final class RegistradorDePrueba implements ScatterGatherRecorder {
+
+            record Exito(long fanOut, long catalog, long inventory, long pricing) {
+            }
+
+            record FalloDeRama(Branch rama, FailureCause causa) {
+            }
+
+            final List<Exito> exitos = new ArrayList<>();
+            final List<FalloDeRama> fallos = new ArrayList<>();
+            int rechazadas;
+
+            @Override
+            public void recordSuccess(long fanOutNanos, long catalogNanos, long inventoryNanos, long pricingNanos) {
+                exitos.add(new Exito(fanOutNanos, catalogNanos, inventoryNanos, pricingNanos));
+            }
+
+            @Override
+            public void recordBranchFailure(Branch branch, FailureCause cause) {
+                fallos.add(new FalloDeRama(branch, cause));
+            }
+
+            @Override
+            public void recordRejectedRequest() {
+                rechazadas++;
+            }
+        }
+
+        private RegistradorDePrueba registrador;
+        private ScatterGatherOrchestrator medido;
+
+        @BeforeEach
+        void construirOrquestadorMedido() {
+            registrador = new RegistradorDePrueba();
+            medido = new ScatterGatherOrchestrator(
+                    catalogClient, inventoryClient, pricingClient, MISMO_HILO,
+                    registrador, t -> t instanceof VencimientoSimulado);
+        }
+
+        @Test
+        @DisplayName("Éxito: una sola entrega, con los cuatro tiempos")
+        void exitoEntregaLosCuatroTiempos() {
+            simularRespuestasCorrectas();
+
+            medido.aggregate(SOLICITUD);
+
+            assertEquals(1, registrador.exitos.size());
+            assertTrue(registrador.fallos.isEmpty());
+            assertEquals(0, registrador.rechazadas);
+
+            RegistradorDePrueba.Exito exito = registrador.exitos.get(0);
+            assertAll(
+                    () -> assertTrue(exito.fanOut() > 0),
+                    () -> assertTrue(exito.catalog() > 0),
+                    () -> assertTrue(exito.inventory() > 0),
+                    () -> assertTrue(exito.pricing() > 0),
+                    // Cada rama transcurre entera entre las dos lecturas del fan-out.
+                    () -> assertTrue(exito.fanOut() >= exito.catalog()),
+                    () -> assertTrue(exito.fanOut() >= exito.inventory()),
+                    () -> assertTrue(exito.fanOut() >= exito.pricing()));
+        }
+
+        @Test
+        @DisplayName("La duración de una rama cubre lo que tarda su cliente")
+        void laDuracionDeLaRamaCubreLoQueTardaSuCliente() {
+            long veinteMilisegundos = TimeUnit.MILLISECONDS.toNanos(20);
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenReturn(CATALOGO);
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenAnswer(invocacion -> {
+                // La espera se mide con el mismo reloj que lee el orquestador, en lugar de
+                // confiar en que una sola pausa dure lo pedido: así el mínimo es exacto.
+                long inicio = System.nanoTime();
+                while (System.nanoTime() - inicio < veinteMilisegundos) {
+                    Thread.sleep(1);
+                }
+                return INVENTARIO;
+            });
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenReturn(PRECIO);
+
+            medido.aggregate(SOLICITUD);
+
+            RegistradorDePrueba.Exito exito = registrador.exitos.get(0);
+            assertAll(
+                    () -> assertTrue(exito.inventory() >= veinteMilisegundos),
+                    () -> assertTrue(exito.fanOut() >= veinteMilisegundos));
+        }
+
+        @Test
+        @DisplayName("Una excepción que el predicado reconoce se cuenta como TIMEOUT de su rama")
+        void vencimientoSeCuentaComoTimeout() {
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenReturn(CATALOGO);
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenReturn(INVENTARIO);
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenThrow(new VencimientoSimulado());
+
+            assertThrows(OrchestrationException.class, () -> medido.aggregate(SOLICITUD));
+
+            assertEquals(
+                    List.of(new RegistradorDePrueba.FalloDeRama(Branch.PRICING, FailureCause.TIMEOUT)),
+                    registrador.fallos);
+            assertTrue(registrador.exitos.isEmpty());
+            assertEquals(0, registrador.rechazadas);
+        }
+
+        @Test
+        @DisplayName("Una excepción que el predicado no reconoce se cuenta como ERROR de su rama")
+        void otroFalloSeCuentaComoError() {
+            when(catalogClient.fetchCatalogInfo(SOLICITUD))
+                    .thenThrow(new IllegalStateException("fallo de transporte simulado"));
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenReturn(INVENTARIO);
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenReturn(PRECIO);
+
+            assertThrows(OrchestrationException.class, () -> medido.aggregate(SOLICITUD));
+
+            assertEquals(
+                    List.of(new RegistradorDePrueba.FalloDeRama(Branch.CATALOG, FailureCause.ERROR)),
+                    registrador.fallos);
+            assertTrue(registrador.exitos.isEmpty());
+            assertEquals(0, registrador.rechazadas);
+        }
+
+        @Test
+        @DisplayName("Una respuesta nula se cuenta como INVALID_RESPONSE de su rama")
+        void respuestaNulaSeCuentaComoRespuestaInvalida() {
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenReturn(CATALOGO);
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenReturn(null);
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenReturn(PRECIO);
+
+            assertThrows(OrchestrationException.class, () -> medido.aggregate(SOLICITUD));
+
+            assertEquals(
+                    List.of(new RegistradorDePrueba.FalloDeRama(Branch.INVENTORY, FailureCause.INVALID_RESPONSE)),
+                    registrador.fallos);
+            assertTrue(registrador.exitos.isEmpty());
+            assertEquals(0, registrador.rechazadas);
+        }
+
+        @Test
+        @DisplayName("Otro productId se cuenta como INVALID_RESPONSE de su rama")
+        void otroProductIdSeCuentaComoRespuestaInvalida() {
+            PricingInfoDTO deOtroProducto = new PricingInfoDTO(PRODUCT_ID + 1, 200.0, 0.25, 150.0);
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenReturn(CATALOGO);
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenReturn(INVENTARIO);
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenReturn(deOtroProducto);
+
+            assertThrows(OrchestrationException.class, () -> medido.aggregate(SOLICITUD));
+
+            assertEquals(
+                    List.of(new RegistradorDePrueba.FalloDeRama(Branch.PRICING, FailureCause.INVALID_RESPONSE)),
+                    registrador.fallos);
+            assertTrue(registrador.exitos.isEmpty());
+            assertEquals(0, registrador.rechazadas);
+        }
+
+        @Test
+        @DisplayName("Una solicitud sin productId se cuenta como rechazada, sin invocar a ningún cliente")
+        void solicitudSinProductIdSeCuentaComoRechazada() {
+            assertThrows(OrchestrationException.class,
+                    () -> medido.aggregate(new ProductRequestDTO(null)));
+
+            assertEquals(1, registrador.rechazadas);
+            assertTrue(registrador.fallos.isEmpty());
+            assertTrue(registrador.exitos.isEmpty());
+            verifyNoInteractions(catalogClient, inventoryClient, pricingClient);
+        }
+
+        @Test
+        @DisplayName("Si fallan dos clientes se cuentan dos fallos, uno por rama")
+        void dosClientesFallanSeCuentanDosFallos() {
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenThrow(new VencimientoSimulado());
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenReturn(INVENTARIO);
+            when(pricingClient.fetchPricingInfo(SOLICITUD))
+                    .thenThrow(new IllegalStateException("fallo de transporte simulado"));
+
+            assertThrows(OrchestrationException.class, () -> medido.aggregate(SOLICITUD));
+
+            assertEquals(
+                    List.of(
+                            new RegistradorDePrueba.FalloDeRama(Branch.CATALOG, FailureCause.TIMEOUT),
+                            new RegistradorDePrueba.FalloDeRama(Branch.PRICING, FailureCause.ERROR)),
+                    registrador.fallos);
+            assertTrue(registrador.exitos.isEmpty());
+        }
+
+        @Test
+        @DisplayName("La rama relanza la misma excepción que lanzó el cliente, sin envolverla")
+        void laRamaRelanzaLaMismaExcepcion() {
+            RuntimeException fallo = new IllegalStateException("fallo de transporte simulado");
+            when(catalogClient.fetchCatalogInfo(SOLICITUD)).thenReturn(CATALOGO);
+            when(inventoryClient.fetchInventoryInfo(SOLICITUD)).thenThrow(fallo);
+            when(pricingClient.fetchPricingInfo(SOLICITUD)).thenReturn(PRECIO);
+
+            OrchestrationException ex = assertThrows(OrchestrationException.class,
+                    () -> medido.aggregate(SOLICITUD));
+
+            // Misma instancia, no una copia ni un envoltorio: registrar el fallo no altera lo
+            // que awaitAll recibe y traduce.
+            assertSame(fallo, ex.getCause());
         }
     }
 }

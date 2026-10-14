@@ -37,6 +37,15 @@
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!--
+            Fecha fija para las entradas de los jars. Sin ella el zip guarda la fecha de
+            cada compilación, y el jar de domain sale con una suma distinta en cada imagen
+            aunque su contenido sea idéntico. Con ella sale idéntico byte a byte, y una sola
+            suma basta para que un tercero verifique el artefacto que ejecutaron las dos
+            versiones (entrada 17 de docs/decisiones-pendientes.md). El valor no significa
+            nada por sí mismo: es la fecha en que se fijó.
+        -->
+        <project.build.outputTimestamp>2026-10-13T00:00:00Z</project.build.outputTimestamp>
     </properties>
 
     <!--

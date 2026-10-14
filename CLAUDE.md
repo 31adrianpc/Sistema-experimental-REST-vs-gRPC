@@ -113,7 +113,7 @@ domain/src/main/java/pe/edu/pucp/scattergather/domain/
 ├── dto/            Los cinco DTOs (ver sección 5)
 ├── client/         CatalogClient, InventoryClient, PricingClient — INTERFACES
 ├── generator/      Generación determinista de respuestas por worker
-└── orchestration/  ScatterGatherOrchestrator, ProductSummaryAssembler
+└── orchestration/  ScatterGatherOrchestrator, ProductSummaryAssembler, ScatterGatherRecorder
 ```
 
 Las tres interfaces de `client` declaran una sola operación cada una: reciben un
@@ -121,8 +121,10 @@ Las tres interfaces de `client` declaran una sola operación cada una: reciben u
 sobre cómo se hace la llamada.**
 
 `ScatterGatherOrchestrator` contiene el algoritmo completo de fan-out y fan-in, y depende
-únicamente de esas tres interfaces. No sabe si por debajo hay HTTP o gRPC. Esta clase
-**no se duplica ni se reimplementa** en los módulos de protocolo.
+únicamente de esas tres interfaces, de `ScatterGatherRecorder`, a la que entrega las medidas del
+punto de medición interno, y de una función que reconoce un vencimiento de plazo, que provee
+cada orquestador. No sabe si por debajo hay HTTP o gRPC. Esta clase **no se duplica ni se
+reimplementa** en los módulos de protocolo.
 
 Los módulos bajo `rest/` y `grpc/` son cascarones delgados:
 - `orchestrator-rest` provee implementaciones de las tres interfaces usando `RestClient`.

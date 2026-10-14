@@ -17,9 +17,11 @@ import pe.edu.pucp.scattergather.domain.client.CatalogClient;
 import pe.edu.pucp.scattergather.domain.client.InventoryClient;
 import pe.edu.pucp.scattergather.domain.client.PricingClient;
 import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherOrchestrator;
+import pe.edu.pucp.scattergather.domain.orchestration.ScatterGatherRecorder;
 import pe.edu.pucp.scattergather.grpc.orchestrator.client.GrpcCatalogClient;
 import pe.edu.pucp.scattergather.grpc.orchestrator.client.GrpcInventoryClient;
 import pe.edu.pucp.scattergather.grpc.orchestrator.client.GrpcPricingClient;
+import pe.edu.pucp.scattergather.grpc.orchestrator.client.GrpcTimeoutDetector;
 import pe.edu.pucp.scattergather.grpc.proto.CatalogServiceGrpc;
 import pe.edu.pucp.scattergather.grpc.proto.InventoryServiceGrpc;
 import pe.edu.pucp.scattergather.grpc.proto.PricingServiceGrpc;
@@ -28,8 +30,9 @@ import pe.edu.pucp.scattergather.grpc.proto.PricingServiceGrpc;
  * Cableado de la versión gRPC del orquestador.
  *
  * <p>Aquí, y solo aquí, se decide que la comunicación con los workers sea gRPC. El módulo
- * {@code domain} recibe las tres interfaces ya implementadas y un executor, y no observa
- * ninguna diferencia respecto de la versión REST.
+ * {@code domain} recibe las tres interfaces ya implementadas, un executor, el registrador
+ * de las medidas y la función que reconoce un vencimiento de plazo, y no observa ninguna
+ * diferencia respecto de la versión REST.
  *
  * <p>Los canales son los que autoconfigura el soporte gRPC de Spring Boot, uno por worker,
  * con nombre {@code catalog}, {@code inventory} y {@code pricing}. Cada ajuste que se revisó
@@ -113,6 +116,10 @@ public class OrchestratorConfiguration {
     /**
      * El orquestador es una clase de {@code domain} sin anotaciones de Spring, por lo que
      * se declara como bean aquí, igual que en la versión REST.
+     *
+     * <p>Recibe además lo que necesita el punto de medición del fan-out: el registrador de
+     * las medidas y la función que reconoce un vencimiento de plazo, que en esta versión es
+     * {@link GrpcTimeoutDetector#isTimeout}.
      */
     @Bean
     public ScatterGatherOrchestrator scatterGatherOrchestrator(
@@ -121,7 +128,10 @@ public class OrchestratorConfiguration {
             PricingClient pricingClient,
             ExecutorService scatterGatherExecutor) {
 
+        // El registrador vacío es provisional: lo sustituye la tarea 4.1.6 por el que
+        // registra las medidas con Micrometer.
         return new ScatterGatherOrchestrator(
-                catalogClient, inventoryClient, pricingClient, scatterGatherExecutor);
+                catalogClient, inventoryClient, pricingClient, scatterGatherExecutor,
+                ScatterGatherRecorder.NO_OP, GrpcTimeoutDetector::isTimeout);
     }
 }

@@ -20,7 +20,7 @@ medición, en este repositorio, y el reporte de prueba preliminar de validación
 
 | ID | Paquete | Horas | Ventana | Estado |
 |---|---|---|---|---|
-| WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | Pendiente |
+| WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | En curso |
 | WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | Pendiente |
 
 Los desgloses y la actividad V4.1 reproducen literalmente los identificadores y los nombres
@@ -39,7 +39,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 4.1.7 | Configurar Prometheus y verificar recolección y exportación de métricas a CSV | Pendiente |
 | 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Pendiente |
 | 4.1.9 | Configurar k6 con script que envía solicitudes al orquestador y registra cada una en CSV | Pendiente |
-| 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | Pendiente |
+| 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | En curso |
 | 4.1.11 | Implementar y verificar el lector de cgroups | Pendiente |
 | 4.1.12 | Implementar el registro de ejecución de las corridas | Pendiente |
 
@@ -116,6 +116,13 @@ requiere los recuentos de k6.
 **Orden de ejecución.** Los identificadores no indican el orden. La 4.1.10 va primero: es el
 único cambio en `domain`, su verificación exige la suite en las dos versiones y no depende de
 los parámetros del sistema. La 4.1.12 va al final, porque integra a todos los observadores.
+La suite de R2 se ejecuta después de la 4.1.6, y no al terminar la parte de domain de la
+4.1.10: es una prueba de regresión de la instrumentación completa, que incluye su registro con
+Micrometer en los orquestadores y las dependencias que este añade (entrada 27). Se ejecuta sin
+límites de recursos, en las mismas condiciones que en R2, para que un fallo solo pueda
+atribuirse a la instrumentación; los parámetros de la 4.1.5 se aplican después. La 4.1.10 tiene
+por eso dos commits, con el de la 4.1.6 entre ellos, y la comparación del jar de domain en las
+ocho imágenes se hace en ese cierre.
 
 **`project.build.outputTimestamp` se fija en R4** (tarea 4.1.10), y no antes de la campaña como
 preveía la entrada 17. La suite se ejecuta de todos modos sobre la revisión instrumentada, y así
