@@ -7,10 +7,12 @@ de él la medición directa de los workers (D-219), sin añadir ni quitar ningun
 Agrupado por clase y ordenado de menor a mayor alcance: generadores, orquestador y extremo
 a extremo.
 
-**Pruebas de R4.** La tarea 4.1.6 añadió `MetricsEndpointIT`, al final de «Extremo a
-extremo». Sus métodos verifican la infraestructura de medición, no el sistema de R2: no
-entran en las cifras de arriba ni en el resumen por cláusula, y su columna IOV queda en
-«Ninguna».
+**Pruebas de R4.** La tarea 4.1.10 añadió a `ScatterGatherOrchestratorTest` el grupo «Punto
+de medición del fan-out», con nueve métodos, y la tarea 4.1.6 añadió `MetricsEndpointIT`, al
+final de «Extremo a extremo». Verifican la infraestructura de medición, no el sistema de R2:
+no entran en las cifras de arriba ni en el resumen por cláusula, y su columna IOV queda en
+«Ninguna». Con ellas, la suite tiene 54 pruebas unitarias y 12 de extremo a extremo
+(`verificacion-4.1.10.md`).
 
 ---
 
@@ -96,6 +98,22 @@ Grupo **Casos de fallo**:
 | `unClienteDevuelveNull` | 1 | Si un servicio no responde nada, la solicitud falla en lugar de rellenar el hueco | Apareció un valor por defecto tapando una respuesta ausente | **A**, **C** |
 | `unClienteRespondeConOtroProductId` | 1 | Si una respuesta corresponde a otro producto, la solicitud falla | Se perdió la comprobación de correspondencia, que el documento de diseño declara obligatoria. El sistema podría mezclar datos de productos distintos sin avisar | **A**, **C** |
 | `solicitudSinProductId` | 1 | Una solicitud sin identificador falla antes de molestar a ningún servicio | La comprobación de correspondencia quedó vacía de contenido: comparar un hueco con otro hueco da por buena cualquier respuesta | **A** |
+
+Grupo **Punto de medición del fan-out** (R4, tarea 4.1.10). Usa un orquestador aparte, con un
+registrador de prueba que anota cada llamada y un predicado que solo reconoce como vencimiento
+una excepción de prueba:
+
+| Método | Ejec. | Qué verifica | Qué se rompió si se pone roja | IOV |
+|---|---|---|---|---|
+| `exitoEntregaLosCuatroTiempos` | 1 | Una solicitud servida entrega sus cuatro tiempos en una sola llamada, todos mayores que cero y el del fan-out no menor que el de ninguna rama, sin registrar ningún fallo | El orquestador dejó de entregar los tiempos, los entrega más de una vez, o las lecturas del reloj quedaron fuera de orden | Ninguna |
+| `laDuracionDeLaRamaCubreLoQueTardaSuCliente` | 1 | Una rama cuyo cliente tarda al menos 20 ms registra al menos 20 ms, y el fan-out también | El reloj de la rama dejó de abarcar la llamada al cliente | Ninguna |
+| `vencimientoSeCuentaComoTimeout` | 1 | La excepción que el predicado reconoce se cuenta como vencimiento de su rama, y la solicitud no aporta tiempos | Los vencimientos dejaron de distinguirse del resto de fallos, que es lo que permite invalidar las corridas que los contengan (entrada 16) | Ninguna |
+| `otroFalloSeCuentaComoError` | 1 | Una excepción que el predicado no reconoce se cuenta como error de su rama | Un fallo cualquiera pasó a contarse como vencimiento, o en otra rama | Ninguna |
+| `respuestaNulaSeCuentaComoRespuestaInvalida` | 1 | Una respuesta nula se cuenta como respuesta inválida de su rama | La comprobación de la respuesta dejó de registrar su fallo | Ninguna |
+| `otroProductIdSeCuentaComoRespuestaInvalida` | 1 | Una respuesta de otro producto se cuenta como respuesta inválida de su rama | La comprobación de correspondencia dejó de registrar su fallo | Ninguna |
+| `solicitudSinProductIdSeCuentaComoRechazada` | 1 | Una solicitud sin identificador se cuenta como rechazada, aparte de los fallos de rama, sin consultar a ningún servicio | El rechazo dejó de contarse, o se cuenta como fallo de una rama que nunca se llamó | Ninguna |
+| `dosClientesFallanSeCuentanDosFallos` | 1 | Si fallan dos servicios se cuentan dos fallos, uno por rama y cada uno con su causa | Los fallos pasaron a contarse por solicitud, perdiendo los de las ramas que no llegan a `awaitAll` | Ninguna |
+| `laRamaRelanzaLaMismaExcepcion` | 1 | La excepción que llega como causa del fallo de la orquestación es la misma que lanzó el cliente | Registrar el fallo alteró la excepción que se traduce, y con ello el manejo de errores sin medir | Ninguna |
 
 ---
 

@@ -39,7 +39,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 4.1.7 | Configurar Prometheus y verificar recolección y exportación de métricas a CSV | Pendiente |
 | 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Pendiente |
 | 4.1.9 | Configurar k6 con script que envía solicitudes al orquestador y registra cada una en CSV | Pendiente |
-| 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | En curso |
+| 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | Cerrada |
 | 4.1.11 | Implementar y verificar el lector de cgroups | Pendiente |
 | 4.1.12 | Implementar el registro de ejecución de las corridas | Pendiente |
 

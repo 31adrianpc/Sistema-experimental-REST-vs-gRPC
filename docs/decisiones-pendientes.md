@@ -752,10 +752,10 @@ diferencia se reporta como resultado.
 
 ## 17. Deriva temporal del artefacto `domain`
 
-**Estado:** parcialmente decidido: `outputTimestamp` se fija en R4 (13 oct 2026); la regla de
-congelar `domain` sigue abierta
-**Momento:** tarea 4.1.10 para `outputTimestamp`; antes del inicio de la campaña de medición
-(R6) para congelar `domain` y verificar la equivalencia sobre la revisión congelada.
+**Estado:** parcialmente decidido: `outputTimestamp` fijado en R4 (13 oct 2026) y comprobado en
+la tarea 4.1.10 sobre `b06037f`; la regla de congelar `domain` sigue abierta
+**Momento:** antes del inicio de la campaña de medición (R6), para congelar `domain` y verificar
+la equivalencia sobre la revisión congelada.
 
 La afirmación de equivalencia no es «existe un módulo compartido» sino «ambas versiones
 ejecutaron el mismo artefacto compilado». Como las corridas REST y las corridas gRPC ocurren
@@ -805,6 +805,15 @@ ocho imágenes. La ejecución de la suite en R4 es una prueba de regresión de l
 la verificación de equivalencia que respalde la campaña se hace sobre la revisión que se congele
 después de la tarea 5.2.2, porque el mecanismo de variación del payload también modifica
 `domain`.
+
+**Comprobado en la tarea 4.1.10 (14 oct 2026).** Sobre `b06037f`, con las ocho imágenes
+construidas con `--no-cache`, el jar de `domain` es idéntico byte a byte en todas: una sola suma,
+`be043c743de2cbd459491cf55bee51c03a4b356bf611939bfe2f476f4c4ddbfb`, y la misma suma de contenido,
+`76b7063c804be261454f1505a109cdb6bdc8818bd8fc75a1a0f7ebce500d5c2f`. Coincide además con la del
+jar construido en el host en la parte 1 de la tarea, con otro compilador de la misma versión
+mayor; no era seguro, porque `outputTimestamp` fija las fechas pero no el bytecode. La forma de
+la evidencia que usará la campaña queda así validada; su valor será el de la revisión congelada.
+Comandos y salidas en `verificacion-4.1.10.md`, §5.
 
 ---
 
@@ -1064,7 +1073,8 @@ y con ella la caché negativa de DNS de 10 s que interviene en la recuperación 
 ## 23. Punto de medición interno del fan-out
 
 **Estado:** decidido en R3 (5 oct 2026); diseño fijado en R4 (13 oct 2026); parte de `domain`
-aplicada en la tarea 4.1.10; registro con Micrometer en la 4.1.6
+aplicada en la tarea 4.1.10; registro con Micrometer en la 4.1.6; suite de R2 pasada sobre la
+revisión instrumentada, `b06037f`, en la 4.1.10
 **Momento:** R3, definición de métricas.
 
 Lo que k6 cronometra es la solicitud completa: entrada por la interfaz REST, deserialización,
@@ -1149,6 +1159,29 @@ solicitud en la ruta caliente. El cambio afecta a `domain`: ver la entrada 17.
 Queda por verificar en la tarea 4.1.6 qué excepción produce el cliente REST si el plazo vence
 mientras ya se lee el cuerpo de la respuesta; el caso del worker congelado solo cubre el
 vencimiento antes de recibirla.
+
+**Causa observada en cada versión (tarea 4.1.10, 14 oct 2026).** En la suite sobre `b06037f`,
+`MetricsEndpointIT` registró:
+
+| Fallo provocado | REST | gRPC |
+|---|---|---|
+| Worker congelado | `timeout` | `timeout` |
+| Worker detenido | `timeout` | `error` |
+
+El worker congelado confirma, en las dos versiones, el reconocimiento del vencimiento antes de
+recibir la respuesta; en REST es la comprobación que D-239 dejaba para después. El caso del
+cuerpo, del párrafo anterior, sigue sin verificar.
+
+**El worker detenido produce una causa distinta en cada versión, y no es un defecto.** Es la
+consecuencia de cómo falla cada protocolo ante un destino que desaparece (entrada 30, escenario
+C): en REST el intento de conexión queda colgado y la llamada termina al vencer el plazo; en
+gRPC la llamada falla sin esperarlo, por un mecanismo que la entrada 30 deja como hipótesis.
+Las dos clasificaciones son correctas para lo que ocurrió en cada una.
+
+**Efecto sobre la campaña.** Si durante una corrida el kernel mata un worker por exceder su
+límite de memoria, el mismo suceso recibe tratamiento distinto en cada versión: en REST aparece
+como vencimiento e invalida la corrida por la regla de la entrada 16; en gRPC aparece como error
+y cuenta en la tasa de error bajo carga.
 
 ---
 
@@ -1604,6 +1637,17 @@ que abarcar los dos.
 **A decidir en R5,** junto con la mitigación de la entrada 16: si se acepta como
 comportamiento propio de la biblioteca y se declara, o si se ajusta.
 
+**Observado en la tarea 4.1.10 (14 oct 2026): el sistema clasifica ya la asimetría del
+escenario C.** En la suite sobre `b06037f`, con `pricing-service` detenido, el orquestador
+contó el fallo de la rama como `timeout` en REST y como `error` en gRPC, y la prueba completa
+duró 12,46 s y 3,13 s. Es consecuencia de cada protocolo, no un defecto: REST espera el plazo
+de una conexión que no llega a abrirse, y gRPC falla sin esperarlo. Avanza en parte la
+comprobación corta propuesta más arriba: la llamada gRPC no terminó con `DEADLINE_EXCEEDED`,
+que es lo único que se cuenta como vencimiento (D-239). Es coherente con la hipótesis de las
+llamadas *fail-fast*, pero el código de estado exacto no se registró, de modo que `UNAVAILABLE`
+sigue siendo una inferencia. Su efecto sobre la campaña, si un worker muere durante una
+corrida, está en la entrada 23.
+
 ---
 
 ## Aprendizajes de método
@@ -1746,7 +1790,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado en la tarea 4.1.10; comparación en las ocho imágenes al cerrarla), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (parte de `domain` aplicada en la tarea 4.1.10; registro en la 4.1.6, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
