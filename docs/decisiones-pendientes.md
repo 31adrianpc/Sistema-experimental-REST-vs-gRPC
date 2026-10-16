@@ -946,6 +946,20 @@ incluye (entrada 22).
 **Pendiente para R4:** comprobar bajo carga que `anon + file + kernel + sock` sigue igualando a
 `memory.current`. Si la supera, `sock` está contenido en `kernel` y se contaría dos veces.
 
+**Primera lectura continua (tarea 4.1.11, sobre `a85a94d`).** El validador de captura informa,
+en cada pasada del lector de cgroups, `memory.current − (anon + file + kernel + sock)` (entrada
+32). En 60 s con una solicitud por segundo, la diferencia máxima por contenedor fue de 1264 a
+2616 KiB en REST y de 468 a 1884 KiB en gRPC, siempre con `memory.current` por encima de la
+suma, salvo un −8 KiB aislado en el orquestador REST. Es mayor que los 320 KiB de la lectura
+única de R3. `sock` valió cero en todas las lecturas REST y en todas las gRPC salvo cuatro, con
+4 KiB como máximo, de modo que esta carga no permite saber si `kernel` lo incluye: la
+comprobación sigue pendiente para WP 4.2, bajo carga.
+
+*Hipótesis, no verificada:* `memory.current` se mantiene exacto en todo momento, mientras que
+los contadores de `memory.stat` se acumulan por partes y se consolidan periódicamente, de modo
+que con actividad la suma puede ir por detrás. Explicaría que la diferencia sea mayor que en R3,
+que se leyó sin carga, y casi siempre positiva. **El criterio de aceptación se fija en WP 4.2.**
+
 ---
 
 ## 19. Hilos de plataforma internos de la biblioteca de red
@@ -1099,6 +1113,10 @@ contenedores.
 **Consecuencia para la captura.** Sin cuota, `nr_throttled` y `throttled_usec` valdrán cero en
 todas las corridas, y `nr_periods` también. Se siguen capturando como confirmación (anexo H,
 H.2.5): un valor distinto de cero indicaría que el despliegue no es el declarado.
+
+**Captura implementada (tarea 4.1.11).** El lector de cgroups copia cada segundo `cpu.stat`
+completo de cada contenedor, sin filtrar campos (entrada 32). Verificado sobre `a85a94d` en las
+dos versiones.
 
 ---
 
@@ -1831,6 +1849,84 @@ causa (entrada 23).
 
 ---
 
+## 32. Lector de cgroups
+
+**Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.11, sobre
+`a85a94d`; lo arranca y lo detiene el registro de ejecución de la tarea 4.1.12; el anexo H se
+actualiza al redactar R4
+**Momento:** WP 4.1, tarea 4.1.11.
+
+El anexo H (H.3, H.4 y H.5) fija qué hace el lector: cada segundo, en una sola pasada, copia
+`cpu.stat`, `memory.stat` y `memory.current` de cada contenedor, completos y sin procesar, a
+`contenedores_<corrida>.csv` en formato largo. Esta entrada registra cómo se implementa.
+
+**Decisiones del chat de R4 (16 oct 2026).**
+
+- **Programa y contenedor.** Programa en Python, solo con la biblioteca estándar
+  (`measurement/cgroup-reader/reader.py`), en su propio contenedor, con el conjunto de CPU 6–7,
+  128 MiB de memoria sin swap y sin reinicio. Imagen `python:3.14.8-slim-trixie`, fijada por el
+  digest del índice multiplataforma,
+  `sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170`. Es un servicio de
+  `deploy/compose.common.yml` que los dos despliegues heredan con `extends`, en el perfil de
+  Compose `medicion`, de modo que no arranca con el sistema ni durante la suite.
+- **Siete contenedores, no cuatro.** El lector lee los cuatro del sistema, k6, Prometheus y él
+  mismo: así WP 4.2 puede comprobar que k6 no se satura y medir la sobrecarga de la captura.
+  Recibe al arrancar la lista de contenedores a leer, como pares `nombre=id`, y localiza su
+  propio cgroup en `/proc/self/cgroup`. En la tarea 4.1.11 k6 y Prometheus aún no existían, y se
+  verificó con los cuatro servicios y el propio lector. **H.4 y la Tabla H.7 del anexo H dicen
+  «los cuatro contenedores»; se actualizarán al redactar R4.**
+- **Horario fijo.** La pasada *k* empieza en el instante inicial más *k* segundos, medidos con un
+  reloj monotónico; nunca «leer y luego esperar 1 s». Cada pasada lleva una sola marca de tiempo:
+  el reloj de pared al empezarla, en microsegundos desde el 1 de enero de 1970 (UTC). Si una
+  pasada no cabe en su segundo, se salta el instante siguiente y se anota la incidencia.
+- **Archivos completos**, sin filtrar campos.
+- **Contenedor que desaparece.** El lector no se detiene: sigue con los demás, deja de escribir
+  filas de ese contenedor y anota la incidencia. Las filas que faltan las detecta la regla de
+  H.5.4.
+- **Incidencias** en `incidencias_<corrida>.csv`: `id_corrida, t_us, contenedor, tipo, detalle`.
+- **Validador de captura** (`measurement/validate_capture.py`), también en Python y solo con la
+  biblioteca estándar. Comprueba sobre `contenedores_<corrida>.csv` que cada par de contenedor y
+  campo aparece en todas las pasadas del archivo, sin tolerancia; que ningún campo está vacío;
+  que entre pasadas consecutivas media 1 s ± 50 ms; y que `usage_usec` nunca decrece. Informa
+  además la comparación de la entrada 18, sin criterio. La tolerancia de una lectura en los
+  bordes de H.5.4 es frente a la ventana de `corridas.csv`, y se aplicará en la tarea 4.1.12:
+  entre la primera y la última pasada del propio archivo no hay bordes, y con tolerancia pasaría
+  sin detectarse una lectura que falta en medio de un contenedor.
+
+**Acceso a los cgroups.** Basta con crear el contenedor con el espacio de nombres de cgroup del
+equipo (`cgroup: host`). Comprobado con Docker 29.8.1, cgroups v2 y driver systemd: con el
+espacio de nombres propio, que es el valor por defecto, `/proc/self/cgroup` vale `0::/` y
+`/sys/fs/cgroup` muestra solo el cgroup del contenedor; con el del equipo, Docker monta en
+`/sys/fs/cgroup` la jerarquía completa, en solo lectura, y `/proc/self/cgroup` da la ruta del
+propio cgroup. El lector corre como uid 1000, con capacidades efectivas nulas, y un intento de
+escritura falla con `Read-only file system`. No hace falta el socket de Docker, ni modo
+privilegiado, ni capacidades añadidas, ni un volumen adicional.
+
+**Verificación (tarea 4.1.11, sobre `a85a94d`).** En cada versión, con el despliegue levantado
+y una solicitud correcta por segundo desde el equipo:
+
+| | REST | gRPC |
+|---|---|---|
+| Captura de unos 60 s: validador | pasa | pasa |
+| Filas · pasadas · duración | 24 300 · 60 · 59,000 s | 24 300 · 60 · 59,000 s |
+| Intervalo entre pasadas | 999,9 – 1000,1 ms | 999,9 – 1000,2 ms |
+| Incidencias | ninguna | ninguna |
+| Salida ante `docker stop` | 0,125 s, código 0 | 0,123 s, código 0 |
+| CPU del lector | 247,1 ms en 59 s: 0,42 % de una CPU | 258,4 ms en 59 s: 0,44 % de una CPU |
+
+Con `inventory-service` detenido a mitad de una captura de unos 30 s, en las dos versiones el
+lector siguió hasta su parada, anotó una sola incidencia (`contenedor_desaparecido`, de
+inventory), las filas de los otros cuatro contenedores continuaron completas y el validador
+falló en a) solo por inventory: presente en 14 de 39 pasadas en REST y en 15 de 30 en gRPC. La
+captura REST duró 38 s porque el lector se detuvo después de las últimas solicitudes, que con el
+worker detenido esperan el timeout. La diferencia de memoria de la comprobación e) está en la
+entrada 18.
+
+La CPU del lector es una primera referencia de su sobrecarga, con cinco contenedores y casi sin
+carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1.
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -1971,8 +2067,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

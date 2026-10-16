@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-275`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-300`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -629,3 +629,33 @@ nada que corregir.
 | D-273 | Los valores comunes a los cuatro servicios se escriben una sola vez, en un fragmento YAML (`x-servicio-medido`) que cada servicio incorpora con `<<:`; cada servicio declara solo su `cpuset` | `deploy/compose.common.yml`, `x-servicio-medido` | Iniciativa | *pendiente* |
 | D-274 | Orden de la verificación en cada despliegue: cgroups, 20 solicitudes, hilos y memoria, flags de la JVM y suite. Así ni la JVM auxiliar del paso de los flags ni los reinicios de workers que provoca la suite alteran las lecturas de hilos y memoria | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
 | D-275 | Hilos contados desde el host en `/proc/<pid>/task/*/comm` y agrupados por prefijo, porque el kernel trunca los nombres a 15 caracteres y la imagen no tiene `jstack` | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
+
+## 21. Lector de cgroups y validador de captura (tarea 4.1.11)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-276 | Lector en Python, solo con la biblioteca estándar, en su propio contenedor; imagen `python:3.14.8-slim-trixie` fijada por el digest del índice multiplataforma | `measurement/cgroup-reader/reader.py`; `measurement/cgroup-reader/Dockerfile`, `FROM` | Decisión del autor (chat de R4) | Ver entrada 32 |
+| D-277 | Siete contenedores: los cuatro del sistema, k6, Prometheus y el propio lector. La lista llega al arrancar como pares `nombre=id`; el propio cgroup se localiza en `/proc/self/cgroup` y se escribe como `cgroup-reader` | `reader.py`, `build_targets`, `own_cgroup` y `SELF_NAME` | Decisión del autor (chat de R4) | Ver entrada 32 |
+| D-278 | Horario fijo: la pasada *k* empieza en el instante inicial más *k* intervalos del reloj monotónico. Una sola marca por pasada, el reloj de pared al empezarla, en microsegundos. La pasada que no cabe en su segundo salta los instantes ya pasados y anota la incidencia | `reader.py`, `run`, `start`, `t_us` y `pasada_excedida` | Decisión del autor (chat de R4) | Ver entrada 32 |
+| D-279 | `cpu.stat`, `memory.stat` y `memory.current` completos, sin filtrar campos, en formato largo; `memory.current` con el campo `current` | `reader.py`, `FILES`, `CURRENT_FIELD` y `parse` | Decisión del autor (chat de R4) | Ver entrada 32 |
+| D-280 | Un contenedor que desaparece deja de leerse, con su incidencia, y el lector sigue con los demás | `reader.py`, `run`, `contenedor_desaparecido` | Decisión del autor (chat de R4) | Ver entrada 32 |
+| D-281 | Escritura al final de cada pasada; ante SIGTERM termina la pasada en curso, cierra los archivos y sale con código 0 | `reader.py`, `run`, `data_file.flush()` y `sigtimedwait` | Prompt 4.1.11 | Ver entrada 32 |
+| D-282 | Servicio `cgroup-reader` en el archivo común, heredado por los dos despliegues, en el perfil `medicion`: CPU 6–7, 128 MiB de memoria y de swap, `restart: "no"` y salida a `runs/`, ignorado por git | `deploy/compose.common.yml`, `services.cgroup-reader`; `services.cgroup-reader.extends` en los dos archivos de Compose; `.gitignore`, `runs/` | Prompt 4.1.11 | Ver entrada 32 |
+| D-283 | Acceso a los cgroups con el espacio de nombres de cgroup del equipo y nada más: Docker monta la jerarquía completa en solo lectura. Sin socket, modo privilegiado, capacidades ni volumen adicional | `deploy/compose.common.yml`, `services.cgroup-reader.cgroup` | Prompt 4.1.11 pide la forma mínima; que basta con esta se comprobó en la tarea | Ver entrada 32 |
+| D-284 | Validador de captura con las comprobaciones a) a e); sale con código distinto de cero si falla a), b), c) o d), y e) solo se informa | `measurement/validate_capture.py` | Prompt 4.1.11 | Ver entradas 18 y 32 |
+| D-285 | Regla a) sin tolerancia: cada par de contenedor y campo, en todas las pasadas del archivo. La tolerancia de los bordes de H.5.4 se aplica en la tarea 4.1.12, frente a `corridas.csv` | `validate_capture.py`, comprobación a) | Decisión del autor (16 oct 2026), al revisar el diff | Ver entrada 32 |
+| D-286 | La regla a) se comprueba por presencia en cada pasada, no solo por recuento, para que una fila repetida no compense una que falta; un campo ausente en un contenedor cuenta como ausente en todas las pasadas | `validate_capture.py`, `readings` y comprobación a) | Iniciativa | *pendiente* |
+| D-287 | Python 3.14.8 y no 3.15.0, publicado dos semanas antes de la tarea | `measurement/cgroup-reader/Dockerfile`, `FROM` | Iniciativa | *pendiente* |
+| D-288 | El lector corre como `1000:1000`, el dueño del repositorio en el equipo de medición, para que los archivos de `runs/` sean suyos | `deploy/compose.common.yml`, `services.cgroup-reader.user` | Iniciativa | *pendiente* |
+| D-289 | Sin red: `network_mode: none` | `deploy/compose.common.yml`, `services.cgroup-reader.network_mode` | Iniciativa | *pendiente* |
+| D-290 | La construcción del lector se declara en el archivo común, excepción a que allí solo haya parámetros, porque no difiere entre versiones | `deploy/compose.common.yml`, `services.cgroup-reader.build` y comentario de cabecera | Iniciativa | *pendiente* |
+| D-291 | `runs/` debe existir antes de arrancar: volumen con `create_host_path: false`, para que Docker no la cree como root | `deploy/compose.common.yml`, `services.cgroup-reader.volumes` | Iniciativa | *pendiente* |
+| D-292 | Arranque estricto: ids completos de 64 caracteres, ruta de cgroup del driver systemd, nombres e id de corrida validados, lectura previa de todos los contenedores y salida con código 2, sin crear archivos, ante cualquier error; los archivos de salida se crean en modo exclusivo, de modo que nunca se sobrescribe una corrida | `reader.py`, `build_targets`, `CONTAINER_CGROUP`, `check_readable` y `open(..., "x")` | Iniciativa | *pendiente* |
+| D-293 | Cabecera en los dos CSV; el de incidencias se crea aunque quede vacío | `reader.py`, `CONTAINERS_HEADER` e `INCIDENTS_HEADER` | Iniciativa | *pendiente* |
+| D-294 | Todo o nada por contenedor y pasada: si falla uno de sus tres archivos, no se escribe ninguna fila suya en esa pasada. Un valor que no es entero no negativo se anota como `formato_inesperado` | `reader.py`, `run` y `parse` | Iniciativa | *pendiente* |
+| D-295 | Tipos de incidencia `contenedor_desaparecido`, `pasada_excedida` y `formato_inesperado`; la pasada excedida se anota con el contenedor `cgroup-reader` | `reader.py`, `run` | Iniciativa | *pendiente* |
+| D-296 | SIGTERM y SIGINT bloqueadas durante todo el programa y atendidas solo entre pasadas, con `sigtimedwait` | `reader.py`, `STOP_SIGNALS`, `main` y `run` | Iniciativa | *pendiente* |
+| D-297 | Vaciado al kernel al final de cada pasada, sin `fsync` | `reader.py`, `run`, `data_file.flush()` | Iniciativa | *pendiente* |
+| D-298 | Orden de lectura: los contenedores en el orden recibido y el lector al final; en cada uno, `cpu.stat`, `memory.stat` y `memory.current`, con los dos de memoria seguidos | `reader.py`, `build_targets` y `FILES` | Iniciativa | *pendiente* |
+| D-299 | El validador comprueba además el formato (cabecera, `t_us` y `valor` enteros) y sale con 1 si falla; con 2 si no puede leer el archivo | `validate_capture.py`, `main` | Iniciativa | *pendiente* |
+| D-300 | Verificación: solicitudes lanzadas en segundo plano para mantener una por segundo con el worker caído, `productId` del 1 al 60, `inventory-service` detenido en el segundo 15, guion fuera del repositorio | Verificación de la tarea 4.1.11 | Iniciativa | *pendiente* |

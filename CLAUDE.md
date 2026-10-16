@@ -96,6 +96,8 @@ tesis-rest-vs-grpc/
 │   ├── inventory-grpc/
 │   └── pricing-grpc/
 ├── e2e/                     Suite de extremo a extremo, común a las dos versiones
+├── measurement/             Observadores de la medición: lector de cgroups y validador de
+│                            captura. No forma parte del sistema medido.
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
@@ -301,6 +303,9 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 3. Si una instrucción choca con las reglas de este documento, **no la ejecutes en
    silencio**: señala el conflicto.
 4. Si algo no está especificado aquí ni en `docs/`, no lo inventes: pregunta.
+   El anexo H y los demás capítulos de la tesis viven en el documento de tesis, fuera de este
+   repositorio. No hay copia válida en el equipo: no leas copias locales; usa el texto que cite
+   el prompt y lo registrado en `docs/`.
 
 ### Decisiones reservadas — no tomarlas por cuenta propia
 
