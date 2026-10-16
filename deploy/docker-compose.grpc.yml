@@ -5,11 +5,10 @@
 # en las tres variables de entorno del orquestador, que apuntan a canales gRPC en lugar de
 # a URL base. Cualquier cambio aquí debe replicarse en el de la versión REST.
 #
-# Alcance de esta etapa, fijado por la entrada 5 de docs/decisiones-pendientes.md:
-# el objetivo es que el sistema levante y responda, no que mida. Por eso aquí NO hay
-# límites de CPU ni de memoria, ni flags de JVM. Esos parámetros condicionan directamente
-# dos de las cuatro métricas del experimento, deben justificarse en el documento de tesis
-# y se definen en WP 4.1, junto con los escenarios de carga.
+# Los parámetros del sistema —conjunto de CPU, límite de memoria, swap, reinicio y flags de
+# la JVM— no están aquí: cada servicio los hereda de compose.common.yml con extends, igual
+# que en el despliegue REST, para que las dos versiones no puedan divergir en ellos
+# (tarea 4.1.5; entradas 5, 20 y 22 de docs/decisiones-pendientes.md).
 #
 # Uso:
 #   docker compose -f deploy/docker-compose.grpc.yml up --build
@@ -35,6 +34,9 @@ services:
   # alcanza a los workers por nombre. La suite de extremo a extremo detiene y congela
   # servicios por estos nombres, y por eso funciona sin cambios sobre las dos versiones.
   catalog-service:
+    extends:
+      file: compose.common.yml
+      service: catalog-service
     build:
       context: ..
       dockerfile: grpc/catalog-grpc/Dockerfile
@@ -42,6 +44,9 @@ services:
       - "8081:8081"
 
   inventory-service:
+    extends:
+      file: compose.common.yml
+      service: inventory-service
     build:
       context: ..
       dockerfile: grpc/inventory-grpc/Dockerfile
@@ -49,6 +54,9 @@ services:
       - "8082:8082"
 
   pricing-service:
+    extends:
+      file: compose.common.yml
+      service: pricing-service
     build:
       context: ..
       dockerfile: grpc/pricing-grpc/Dockerfile
@@ -56,6 +64,9 @@ services:
       - "8083:8083"
 
   orchestrator-service:
+    extends:
+      file: compose.common.yml
+      service: orchestrator-service
     build:
       context: ..
       dockerfile: grpc/orchestrator-grpc/Dockerfile
@@ -77,5 +88,6 @@ services:
       - inventory-service
       - pricing-service
 
-# Sin política de restart, deliberadamente. Un contenedor que se reinicia solo enmascara
-# fallos, y la tasa de error es un criterio de validez de las corridas.
+# Sin reinicio: compose.common.yml declara restart "no" de forma explícita. Un contenedor
+# que se reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de
+# las corridas.

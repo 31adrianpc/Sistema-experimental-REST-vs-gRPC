@@ -12,7 +12,7 @@
 # ---------- Etapa de compilación ----------
 # Se compila dentro de la imagen, a partir del código fuente, para que el artefacto no
 # dependa del estado de la máquina que ejecuta la construcción.
-FROM maven:3.9.16-eclipse-temurin-21 AS build
+FROM maven:3.9.16-eclipse-temurin-21@sha256:c2a2c58516d160f43b50f12baa427ca86989e0bc942609e04aff61da5d9a7d74 AS build
 
 WORKDIR /build
 COPY pom.xml ./
@@ -36,14 +36,18 @@ RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked \
 # ---------- Etapa de ejecución ----------
 # Etiqueta fijada a una versión exacta, no a 21-jre, que es flotante: el Anexo D apoya en
 # los contenedores su afirmación de reproducibilidad, y una etiqueta móvil podría cambiar
-# la JVM entre dos corridas del experimento.
-FROM eclipse-temurin:21.0.12_8-jre
+# la JVM entre dos corridas del experimento. Además de la etiqueta, el digest: una etiqueta
+# exacta todavía puede volver a publicarse con otro contenido, y el digest no. Las dos
+# imágenes, la de construcción y esta, se fijan con los digests que resolvió BuildKit en las
+# construcciones verificadas de la tarea 4.1.10 (entrada 22).
+FROM eclipse-temurin:21.0.12_8-jre@sha256:49e21e16e3c86eb7816a44a67549910ed090fbeb40c29c525d58bf5e02e91b0f
 
 WORKDIR /app
 COPY --from=build /build/rest/orchestrator-rest/target/orchestrator-rest-*.jar app.jar
 
 EXPOSE 8080
 
-# Sin flags de tuning de JVM, deliberadamente. Los límites de recursos y los flags se
-# deciden en WP 4.1; ver la entrada 5 de docs/decisiones-pendientes.md.
+# Sin flags de JVM en la imagen. Los declara deploy/compose.common.yml en JDK_JAVA_OPTIONS,
+# iguales para los ocho servicios, junto con los límites de CPU y memoria (entrada 5 de
+# docs/decisiones-pendientes.md).
 ENTRYPOINT ["java", "-jar", "app.jar"]

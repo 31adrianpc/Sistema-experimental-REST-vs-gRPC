@@ -1,0 +1,58 @@
+# Parámetros del sistema comunes a los dos despliegues (tarea 4.1.5).
+#
+# docker-compose.rest.yml y docker-compose.grpc.yml heredan de aquí cada servicio con
+# extends, y ninguno de los dos repite estos valores. Están en un solo archivo para que las
+# dos versiones no puedan divergir en ellos: los límites de CPU y memoria y los flags de la
+# JVM condicionan dos de las cuatro métricas, y una diferencia entre versiones sería una
+# variable ajena al protocolo. Las decisiones y sus motivos están en las entradas 5, 20 y 22
+# de docs/decisiones-pendientes.md.
+#
+# Aquí solo hay parámetros: ni construcción, ni puertos, ni red.
+
+# Lo que es igual en los cuatro servicios.
+x-servicio-medido: &servicio-medido
+  # Memoria: 1 GiB por contenedor y sin swap. memswap_limit igual a mem_limit deja el
+  # límite de swap en cero, de modo que un contenedor que exceda su límite no se ralentiza
+  # paginando: lo mata el kernel, y el fallo queda a la vista.
+  mem_limit: 1g
+  memswap_limit: 1g
+  # Sin reinicio, de forma explícita y no por defecto implícito. Un contenedor que se
+  # reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de las
+  # corridas.
+  restart: "no"
+  environment:
+    # Flags de la JVM, los mismos en los ocho servicios. Sin ellos, la ergonomía de la JVM
+    # elegiría el recolector y el tamaño del heap según el límite del contenedor: con 1 GiB
+    # pasaría al recolector Serial, y el heap sería una fracción de la memoria que cambiaría
+    # con el límite. Se fijan G1 y un heap de 512 MiB, inicial y máximo iguales para que no
+    # crezca ni se contraiga durante la corrida, y la JVM termina ante un OutOfMemoryError en
+    # lugar de seguir en un estado degradado. Valores tentativos: WP 4.2 los confirma.
+    JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+
+# CPU: conjuntos de CPU sobre núcleos P completos, sin cuota (ni cpus ni cpu_quota). Con
+# cuota, el planificador alternaría los hilos entre núcleos P y E, de velocidad distinta, y
+# la cuota agotada congelaría el contenedor (entrada 20). Con núcleos enteros, ningún
+# contenedor comparte unidades de ejecución con otro. En el i7-12700F las CPU lógicas 0-15
+# están en los ocho núcleos P, en pares por núcleo (0-1 en el núcleo 0, 2-3 en el 1, ...), y
+# las 16-19 en los cuatro núcleos E. El orquestador recibe los núcleos 4 y 5, los que llegan
+# a 4,9 GHz; los demás llegan a 4,8.
+#
+# Reservados para otros componentes, que no se declaran aquí: Prometheus y el lector de
+# cgroups, CPU 6-7 (núcleo 3); k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19.
+services:
+
+  orchestrator-service:
+    <<: *servicio-medido
+    cpuset: "8-11"
+
+  catalog-service:
+    <<: *servicio-medido
+    cpuset: "0-1"
+
+  inventory-service:
+    <<: *servicio-medido
+    cpuset: "2-3"
+
+  pricing-service:
+    <<: *servicio-medido
+    cpuset: "4-5"

@@ -1,10 +1,9 @@
 # Despliegue de la versión REST del sistema experimental.
 #
-# Alcance de esta etapa, fijado por la entrada 5 de docs/decisiones-pendientes.md:
-# el objetivo es que el sistema levante y responda, no que mida. Por eso aquí NO hay
-# límites de CPU ni de memoria, ni flags de JVM. Esos parámetros condicionan directamente
-# dos de las cuatro métricas del experimento, deben justificarse en el documento de tesis
-# y se definen en WP 4.1, junto con los escenarios de carga.
+# Los parámetros del sistema —conjunto de CPU, límite de memoria, swap, reinicio y flags de
+# la JVM— no están aquí: cada servicio los hereda de compose.common.yml con extends, igual
+# que en el despliegue gRPC, para que las dos versiones no puedan divergir en ellos
+# (tarea 4.1.5; entradas 5, 20 y 22 de docs/decisiones-pendientes.md).
 #
 # Uso:
 #   docker compose -f deploy/docker-compose.rest.yml up --build
@@ -28,6 +27,9 @@ services:
   # Los nombres de servicio son los del Anexo D. Compose los publica como nombres de host
   # en la red del despliegue, de modo que el orquestador alcanza a los workers por nombre.
   catalog-service:
+    extends:
+      file: compose.common.yml
+      service: catalog-service
     build:
       context: ..
       dockerfile: rest/catalog-rest/Dockerfile
@@ -35,6 +37,9 @@ services:
       - "8081:8081"
 
   inventory-service:
+    extends:
+      file: compose.common.yml
+      service: inventory-service
     build:
       context: ..
       dockerfile: rest/inventory-rest/Dockerfile
@@ -42,6 +47,9 @@ services:
       - "8082:8082"
 
   pricing-service:
+    extends:
+      file: compose.common.yml
+      service: pricing-service
     build:
       context: ..
       dockerfile: rest/pricing-rest/Dockerfile
@@ -49,6 +57,9 @@ services:
       - "8083:8083"
 
   orchestrator-service:
+    extends:
+      file: compose.common.yml
+      service: orchestrator-service
     build:
       context: ..
       dockerfile: rest/orchestrator-rest/Dockerfile
@@ -69,5 +80,6 @@ services:
       - inventory-service
       - pricing-service
 
-# Sin política de restart, deliberadamente. Un contenedor que se reinicia solo enmascara
-# fallos, y la tasa de error es un criterio de validez de las corridas.
+# Sin reinicio: compose.common.yml declara restart "no" de forma explícita. Un contenedor
+# que se reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de
+# las corridas.
