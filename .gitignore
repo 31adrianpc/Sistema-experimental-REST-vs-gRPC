@@ -40,3 +40,7 @@ nbdist/
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Salida de los observadores de medición (lector de cgroups y demás): datos de las corridas,
+# que no se versionan.
+runs/

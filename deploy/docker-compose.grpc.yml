@@ -88,6 +88,14 @@ services:
       - inventory-service
       - pricing-service
 
+  # Lector de cgroups (tarea 4.1.11). Observador, no parte del sistema medido: se hereda
+  # completo de compose.common.yml, igual que en el despliegue REST, y está en el perfil
+  # «medicion», de modo que no arranca con up.
+  cgroup-reader:
+    extends:
+      file: compose.common.yml
+      service: cgroup-reader
+
 # Sin reinicio: compose.common.yml declara restart "no" de forma explícita. Un contenedor
 # que se reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de
 # las corridas.

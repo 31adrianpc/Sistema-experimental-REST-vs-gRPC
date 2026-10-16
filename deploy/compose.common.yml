@@ -7,7 +7,10 @@
 # variable ajena al protocolo. Las decisiones y sus motivos están en las entradas 5, 20 y 22
 # de docs/decisiones-pendientes.md.
 #
-# Aquí solo hay parámetros: ni construcción, ni puertos, ni red.
+# De los cuatro servicios medidos solo hay aquí parámetros: ni construcción, ni puertos, ni
+# red. El lector de cgroups, al final del archivo, es la excepción: es un observador, no forma
+# parte del sistema medido y no difiere entre versiones, de modo que se declara completo, con su
+# construcción (tarea 4.1.11).
 
 # Lo que es igual en los cuatro servicios.
 x-servicio-medido: &servicio-medido
@@ -37,8 +40,9 @@ x-servicio-medido: &servicio-medido
 # las 16-19 en los cuatro núcleos E. El orquestador recibe los núcleos 4 y 5, los que llegan
 # a 4,9 GHz; los demás llegan a 4,8.
 #
-# Reservados para otros componentes, que no se declaran aquí: Prometheus y el lector de
-# cgroups, CPU 6-7 (núcleo 3); k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19.
+# Reservados para otros componentes: Prometheus y el lector de cgroups, CPU 6-7 (núcleo 3);
+# k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, solo el lector se declara
+# aquí, al final del archivo.
 services:
 
   orchestrator-service:
@@ -56,3 +60,39 @@ services:
   pricing-service:
     <<: *servicio-medido
     cpuset: "4-5"
+
+  # Lector de cgroups (tarea 4.1.11): el observador del punto P3 del anexo H, que copia cada
+  # segundo cpu.stat, memory.stat y memory.current de cada contenedor. Los dos despliegues lo
+  # heredan con extends, y su imagen sale del mismo Dockerfile. Está en el perfil «medicion»,
+  # de modo que no arranca con el sistema ni durante la suite: lo arranca y lo detiene el
+  # registro de ejecución (tarea 4.1.12), con
+  #   docker compose -f deploy/docker-compose.<versión>.yml run -d cgroup-reader \
+  #     <id_corrida> /runs <servicio>=<id completo del contenedor> ...
+  # y con docker stop, que le envía SIGTERM.
+  cgroup-reader:
+    profiles: ["medicion"]
+    build:
+      context: ../measurement/cgroup-reader
+    # Espacio de nombres de cgroup del equipo. Con el propio, que es el valor por defecto,
+    # Docker monta en /sys/fs/cgroup solo el cgroup del contenedor; con el del equipo, monta la
+    # jerarquía completa, en solo lectura. Es todo lo que hace falta para leer los demás
+    # contenedores: sin socket de Docker, sin modo privilegiado y sin capacidades añadidas.
+    cgroup: host
+    # Usuario sin privilegios: el dueño del repositorio en el equipo de medición, para que los
+    # archivos de runs/ sean suyos. Los archivos de los cgroups pueden leerlos todos.
+    user: "1000:1000"
+    # El lector no usa la red, de modo que no se une a la del despliegue.
+    network_mode: none
+    cpuset: "6-7"
+    mem_limit: 128m
+    memswap_limit: 128m
+    restart: "no"
+    volumes:
+      # runs/, en la raíz del repositorio e ignorado por git. Debe existir antes de arrancar
+      # el lector: si faltara, Docker la crearía como root y el lector no podría escribir en
+      # ella; así, en cambio, el arranque falla.
+      - type: bind
+        source: ../runs
+        target: /runs
+        bind:
+          create_host_path: false
