@@ -150,8 +150,9 @@ anterior, que situaba la medición en WP 2.3.
 
 ## 5. Límites de recursos, imagen base y flags de JVM
 
-**Estado:** no decidido
-**Momento:** WP 4.1 (21 sep – 11 oct 2026).
+**Estado:** decidido en R4 (14 oct 2026) y aplicado en la tarea 4.1.5; los valores de memoria y
+de heap son tentativos y los confirma WP 4.2
+**Momento:** WP 4.1 (21 sep – 11 oct 2026); confirmación de la memoria en WP 4.2.
 
 Los límites de CPU y memoria por contenedor no son detalles de despliegue: condicionan
 directamente dos de las cuatro métricas del experimento y deben justificarse en el
@@ -170,10 +171,14 @@ recursos ni flags de tuning, usando la misma imagen base para todos los servicio
 objetivo de esta etapa es que el sistema levante y responda, no que mida.
 
 **El límite de CPU no es un parámetro neutral del despliegue (tarea 2.3.3).** Mueve la
-estructura interna de una versión y no la de la otra. En la versión gRPC fija cuántos hilos
+estructura interna de las dos versiones, de forma distinta. En la versión gRPC fija cuántos hilos
 de E/S tiene el cliente —el grupo de event loops de Netty tiene uno por procesador visible,
 entrada 19— y cuántas arenas usa su asignador de buffers, entrada 18. En la versión REST no
-cambia nada: son tres hilos de selector, uno por cliente HTTP (D-062), con cualquier límite.
+cambia los hilos de E/S, que son tres de selector, uno por cliente HTTP (D-062), con cualquier
+límite; pero sí otros. Medido en la tarea 4.1.5 (entrada 19), el orquestador REST tiene hilos
+del `commonPool`, que se dimensiona con las CPU visibles, más el planificador de retardos de
+`CompletableFuture`. Que provengan del manejo del plazo del cliente HTTP es una inferencia, no
+comprobada. Las dos versiones dependen del límite de CPU, de forma distinta.
 Elegir el límite de CPU en WP 4.1 es, por tanto, elegir también cuántos hilos de E/S tiene
 gRPC, y así debe declararse.
 
@@ -185,6 +190,49 @@ cuántas arenas tiene disponibles el asignador de buffers (entrada 18).
 **Para la tarea 2.3.5:** el `docker-compose` de la versión gRPC replica el mismo alcance: sin
 límites de recursos ni flags de tuning (D-213), con la misma imagen base que la versión REST
 (entrada 22).
+
+**Decisión (R4, tarea 4.1.5, 14 oct 2026).** Validada en el chat de R4 e igual en las dos
+versiones. Los valores están en `deploy/compose.common.yml`, del que los dos despliegues heredan
+cada servicio con `extends`, de modo que no pueden divergir.
+
+- **CPU: conjuntos de CPU sobre núcleos P completos, sin cuota** (ni `cpus` ni `cpu_quota`). El
+  i7-12700F tiene las CPU lógicas 0–15 en sus ocho núcleos P, en pares por núcleo, y las 16–19 en
+  sus cuatro núcleos E. Con cuota, el planificador alternaría los hilos entre núcleos P y E, de
+  velocidad distinta, y la cuota agotada congelaría el contenedor (entrada 20); con núcleos
+  enteros, ningún contenedor comparte unidades de ejecución con otro.
+
+  | Componente | CPU | Núcleos P |
+  |---|---|---|
+  | `orchestrator-service` | 8–11 | 4 y 5, los que llegan a 4,9 GHz |
+  | `catalog-service` | 0–1 | 0 |
+  | `inventory-service` | 2–3 | 1 |
+  | `pricing-service` | 4–5 | 2 |
+  | Prometheus y lector de cgroups (reservado, tareas 4.1.7 y 4.1.11) | 6–7 | 3 |
+  | k6 (reservado, tarea 4.1.9; entrada 13) | 12–15 | 6 y 7 |
+  | Escritorio (reservado, entrada 31) | 16–19 | los cuatro núcleos E |
+
+- **Memoria: 1 GiB por contenedor y sin swap** (`mem_limit` y `memswap_limit` iguales), con
+  `restart: "no"` explícito. Un contenedor que exceda el límite muere, en lugar de ralentizarse
+  paginando, y no se reinicia.
+- **JVM: `JDK_JAVA_OPTIONS="-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"`** en los
+  cuatro servicios. Sin flags, la ergonomía de la JVM elegiría el recolector y el heap según el
+  límite: con 1 GiB pasaría a Serial. Heap inicial y máximo iguales, para que no crezca ni se
+  contraiga durante una corrida.
+
+**Comprobado en la tarea 4.1.5 sobre `fa808ee`**, la revisión que introduce esta configuración,
+con el árbol limpio y las ocho imágenes construidas con `--no-cache`, en las dos versiones:
+
+- En el cgroup de cada contenedor, leído desde el host: `cpuset.cpus.effective` con el conjunto
+  de la tabla, `memory.max` = 1073741824, `memory.swap.max` = 0 y `cpu.max` = `max 100000`, es
+  decir, sin cuota.
+- Dentro de cada contenedor, con su entorno: G1 activo (`UseG1GC` = true, `UseSerialGC` = false),
+  `InitialHeapSize` y `MaxHeapSize` = 536870912 y 4 CPU efectivas en el orquestador y 2 en cada
+  worker (`-XshowSettings:system`). `ParallelGCThreads` vale 4 y 2, y `ConcGCThreads`, 1.
+- La suite completa pasa contra las dos versiones con los límites aplicados, con tasa de error
+  funcional del 0 %.
+
+**Consecuencia declarada (entradas 18 y 19).** Elegir 4 CPU para el orquestador fija en 4 los
+hilos de E/S del cliente gRPC y las arenas del asignador de buffers que escalan con ellas.
 
 ---
 
@@ -579,7 +627,7 @@ adicionales de la serie, no como resultado.
 
 ## 13. Ubicación del generador de carga
 
-**Estado:** no decidido
+**Estado:** decidido en R4 (14 oct 2026); se aplica en la tarea 4.1.9
 **Momento:** WP 4.1, junto con los límites de recursos.
 
 Debe decidirse si k6 se ejecuta en el host o como un contenedor más dentro de la red de
@@ -592,6 +640,17 @@ Vairam et al. (2026) declaran explícitamente como amenaza a la validez de su pr
 estudio, de modo que corresponde documentar cómo se mitiga.
 
 Cualquiera sea la elección, debe ser idéntica en ambas versiones y quedar declarada.
+
+**Decisión (R4, 14 oct 2026).** k6 corre como un contenedor más en la red de Compose, con las
+CPU 12–15 (núcleos P 6 y 7; entrada 5), y llega al orquestador por su nombre de servicio, sin
+puertos publicados ni `docker-proxy`. Así la solicitud externa recorre el mismo tipo de camino
+que las internas —de un contenedor a otro por la red de Compose—, y la CPU del generador queda
+en su propio cgroup, medida y separada de la de los servicios. Lo mismo vale para Prometheus,
+con las CPU 6–7 (tarea 4.1.7). Se aplica en la tarea 4.1.9.
+
+La amenaza que declaran Vairam et al. (2026), un único equipo para todo el experimento, **se
+acota, no se elimina**: los conjuntos de CPU reparten los núcleos, pero no la caché compartida,
+ni el ancho de banda de memoria, ni la pila de red del kernel (entrada 21).
 
 ---
 
@@ -632,6 +691,13 @@ verificación sigue siendo necesaria.
 Refuerza la equivalencia estructural: en las dos versiones es el hilo virtual del fan-out el
 que espera la respuesta. En REST espera el `CompletableFuture` de `sendAsync`; en gRPC, la
 espera del stub.
+
+**Pista, no conclusión (tarea 4.1.5).** Tras 20 solicitudes, con los límites definitivos, el
+orquestador REST tiene 5 portadores de hilos virtuales y el gRPC 4 (entrada 19). El conjunto de
+portadores se dimensiona con las CPU visibles, que son 4 en los dos. Un portador adicional
+podría indicar que algún hilo virtual se bloquea en una operación por la que el planificador
+compensa creando otro portador. Se verifica en la corrida de diagnóstico de fijación que
+describe esta entrada.
 
 ---
 
@@ -884,8 +950,8 @@ incluye (entrada 22).
 
 ## 19. Hilos de plataforma internos de la biblioteca de red
 
-**Estado:** a registrar como limitación; número del lado gRPC medido en la tarea 2.3.3, a
-confirmar en R4
+**Estado:** a registrar como limitación; número del lado gRPC medido en la tarea 2.3.3 y
+medido de nuevo en contenedores, con los límites definitivos, en la tarea 4.1.5
 **Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2; validación de
 R4 para el número definitivo.
 
@@ -921,8 +987,9 @@ tres workers simulados:
 asimetría no es, por tanto, de tres hilos frente a unos pocos, sino de tres frente al número
 de procesadores visibles. Y solo la versión gRPC depende del límite de CPU (entrada 5): la JVM ve los
 procesadores que el límite le asigna, y el grupo de Netty se dimensiona con ellos, mientras
-que los tres hilos de REST son uno por cliente HTTP (D-062) con cualquier límite. Las pilas de
-esos hilos, y las arenas del asignador de buffers que escalan con lo mismo, viven fuera del
+que los tres hilos de REST son uno por cliente HTTP (D-062) con cualquier límite. *Matizado en
+R4: ver la medición en contenedores de esta misma entrada y la entrada 5.* Las pilas de esos
+hilos, y las arenas del asignador de buffers que escalan con lo mismo, viven fuera del
 heap (entrada 18).
 
 **Workers, medido en la tarea 2.3.4.** Cada worker gRPC levanta su propio grupo de Netty,
@@ -956,11 +1023,49 @@ acepta y se declara.
 **Señalado para R4:** medir los números dentro de los contenedores, con los límites
 definitivos, en el orquestador y en los workers.
 
+**Medido en la tarea 4.1.5 sobre `fa808ee` (16 oct 2026), en contenedores y con los límites
+definitivos** (entrada 5): 4 CPU para el orquestador y 2 para cada worker. Hilos de plataforma de cada
+proceso tras 20 solicitudes correctas, leídos desde el host en `/proc/<pid>/task/*/comm`. El
+kernel trunca esos nombres a 15 caracteres, de modo que los grupos se identifican por prefijo,
+y la imagen, de solo JRE, no tiene `jstack` para ver los nombres completos (entrada 22).
+
+| Grupo de hilos | Orquestador REST | Orquestador gRPC | Worker REST | Worker gRPC |
+|---|---|---|---|---|
+| E/S del cliente: selectores del `HttpClient` / event loops de Netty | 3 | 4 | — | — |
+| Executor por defecto de grpc-java (`grpc-default-executor`) | — | 3 | — | — |
+| Servidor: Tomcat, aceptación y sondeo | 2 | 2 | 2 | — |
+| Servidor: Netty, aceptación (*boss*) y E/S (*worker*) | — | — | — | 1 y 1 |
+| Tomcat, auxiliares (`container-0`, `Catalina-utility`) | 3 | 3 | 3 | — |
+| Ciclo de vida del servidor gRPC de Spring (`grpc-server-con…`) | — | — | — | 1 |
+| Portadores de hilos virtuales (`ForkJoinPool-1-…`) | 5 | 4 | 2 | 2 |
+| `commonPool` (`ForkJoinPool.co…`) y planificador de retardos de `CompletableFuture` | 3 y 1 | — | — | — |
+| Recolector: `GC Thread` / otros de G1 | 4 / 4 | 4 / 4 | 2 / 4 | 2 / 4 |
+| Resto de la JVM: compiladores, referencias, señales, `main`… | 15 | 15 | 14 | 14 |
+| **Total** | **40** | **39** | **27** | **25** |
+
+Los tres workers de cada versión dieron el mismo recuento.
+
+- **Lo confirmado.** El grupo de Netty del orquestador gRPC tiene un hilo por CPU visible: 4
+  con el conjunto de CPU elegido, frente a los 20 del host de desarrollo. Los 3 selectores del
+  cliente REST, uno por `HttpClient` (D-062), no dependen del límite.
+- **Lo que cambia respecto de la tarea 2.3.4.** Cada worker gRPC tiene un solo hilo de E/S de
+  Netty tras 20 solicitudes, no dos. Con la conexión única del orquestador, uno basta.
+- **Lo nuevo, en el orquestador REST.** Tiene 3 hilos del `commonPool` y el planificador de
+  retardos de `CompletableFuture`, que el gRPC no tiene. *Inferencia, no comprobada:* los crea
+  la gestión del timeout de lectura de `JdkClientHttpRequest`, que programa el vencimiento con
+  `CompletableFuture.completeOnTimeout` y ejecuta su continuación en el `commonPool`. El
+  `commonPool` se dimensiona con las CPU visibles menos una, de modo que **la versión REST
+  también tiene hilos que dependen del límite de CPU**, aunque menos que la gRPC.
+- **Sin explicar.** El orquestador REST tiene 5 portadores de hilos virtuales y el gRPC 4, con
+  el mismo paralelismo de 4. El quinto puede ser un portador de compensación, que el
+  planificador crea cuando un hilo virtual bloquea su portador, pero no se ha trazado.
+
 ---
 
 ## 20. Recolección de los contadores de estrangulamiento de CPU
 
-**Estado:** captura decidida en R3 (5 oct 2026); el límite de CPU sigue abierto en la entrada 5
+**Estado:** captura decidida en R3 (5 oct 2026); límite de CPU decidido en R4 (14 oct 2026):
+conjuntos de CPU sin cuota (entrada 5), aplicado en la tarea 4.1.5
 **Momento:** R3 para la captura; WP 4.1 para el límite de CPU.
 
 El límite de CPU de un contenedor no es un tope de velocidad sino una cuota por ventana de
@@ -984,6 +1089,16 @@ Sin cuota de CPU los tres valen cero; tendrán valores cuando WP 4.1 la fije.
 automática: se investiga con estos contadores y con los registros de validez. Si se encuentra un
 error experimental, la corrida se invalida y se repite; si no, se conserva y el análisis se
 reporta con ella y sin ella (Jain, 1991, p. 265).
+
+**Decisión de R4 (14 oct 2026): sin cuota.** El límite de CPU es un conjunto de CPU sobre
+núcleos P completos, sin `cpus` ni `cpu_quota` (entrada 5). Con cuota, el planificador
+alternaría los hilos entre núcleos P y E, de velocidad distinta, y la cuota agotada congelaría el
+contenedor, que es justo el pico de latencia que describe esta entrada. Comprobado en la tarea 4.1.5 sobre `fa808ee`: `cpu.max` vale `max 100000` en los ocho
+contenedores.
+
+**Consecuencia para la captura.** Sin cuota, `nr_throttled` y `throttled_usec` valdrán cero en
+todas las corridas, y `nr_periods` también. Se siguen capturando como confirmación (anexo H,
+H.2.5): un valor distinto de cero indicaría que el despliegue no es el declarado.
 
 ---
 
@@ -1031,7 +1146,8 @@ aleatoria nueva, de modo que todas las combinaciones conserven el mismo número 
 
 ## 22. Etiqueta exacta de la imagen base, y JRE frente a JDK
 
-**Estado:** parcialmente decidido
+**Estado:** decidido en R4 (14 oct 2026) y aplicado en la tarea 4.1.5: imagen de ejecución de
+solo JRE; las dos imágenes fijadas por etiqueta y por digest
 **Momento:** WP 4.1.
 
 Tres criterios, en orden de importancia: la misma imagen en ambas versiones, fijada con la
@@ -1067,6 +1183,32 @@ es lo que la entrada 19 deja abierto, requiere resolver antes este punto.
 
 La imagen fija también la configuración de seguridad de la JVM, `conf/security/java.security`,
 y con ella la caché negativa de DNS de 10 s que interviene en la recuperación de la entrada 30.
+
+**Decisión (R4, tarea 4.1.5, 14 oct 2026).** La imagen de ejecución es de **solo JRE**. Las
+herramientas de diagnóstico que no incluye se suplen desde fuera: los hilos se cuentan desde el
+host en `/proc` (entrada 19) y la memoria se lee del cgroup (entrada 18). Las dos imágenes de
+los ocho Dockerfile se fijan por **etiqueta y digest**, porque una etiqueta exacta todavía puede
+volver a publicarse con otro contenido y un digest no:
+
+```
+maven:3.9.16-eclipse-temurin-21@sha256:c2a2c58516d160f43b50f12baa427ca86989e0bc942609e04aff61da5d9a7d74
+eclipse-temurin:21.0.12_8-jre@sha256:49e21e16e3c86eb7816a44a67549910ed090fbeb40c29c525d58bf5e02e91b0f
+```
+
+- **De dónde sale cada digest.** De los registros de construcción de la tarea 4.1.10: son los
+  que BuildKit resolvió en las ocho construcciones verificadas sobre `b06037f`. Las ocho imágenes construidas con ellos en la tarea 4.1.5, sobre `fa808ee`, conservan el jar
+de `domain` con la suma
+  `be043c74…` (entrada 17).
+- **JDK de la imagen de construcción:** Eclipse Temurin 21.0.12+8 (`21.0.12+8-LTS`), la misma
+  versión que el JRE de ejecución.
+- **Por qué la imagen base no tenía digest en el almacén de Docker.** BuildKit resuelve las
+  imágenes base de un `FROM` y guarda sus capas en su propia caché, no en el almacén de imágenes
+  de Docker. La imagen de construcción sí estaba etiquetada en el almacén, de un uso anterior;
+  la de ejecución, no.
+- **Descarga accidental.** Al leer la versión del JRE con `docker run` sobre su etiqueta, el 14
+  oct 2026, Docker descargó la imagen de ejecución de Docker Hub. Su digest es el de las
+  construcciones verificadas, y sus seis capas son idénticas a las primeras de esas imágenes.
+  Se conserva en el equipo.
 
 ---
 
@@ -1650,6 +1792,45 @@ corrida, está en la entrada 23.
 
 ---
 
+## 31. Configuración del equipo durante la medición
+
+**Estado:** decidida en R4 (14 oct 2026); las retenciones de paquetes, aplicadas el 13 oct 2026;
+la frecuencia y el confinamiento del escritorio, a aplicar en cada sesión por el script de la
+tarea 4.1.12
+**Momento:** cada sesión de medición, desde la prueba preliminar de WP 4.2.
+
+Los parámetros del despliegue (entrada 5) no bastan: el equipo que lo ejecuta tiene su propia
+configuración, y varias de sus partes cambian el rendimiento sin que nada lo indique.
+
+- **Frecuencia.** `intel_pstate` en modo activo. Durante cada sesión de medición, gobernador
+  `performance` y `no_turbo` = 1, para que la frecuencia no dependa de la temperatura, del
+  número de núcleos activos ni de la inactividad previa. Es la mitigación de configuración de la
+  deriva de la entrada 21, que el orden aleatorio de las corridas mitiga en el diseño. Los
+  aplica y los registra el script de la tarea 4.1.12; no son permanentes.
+- **Escritorio.** Durante cada sesión, `user.slice` se confina a las CPU 16–19, los núcleos E,
+  con `systemctl set-property --runtime`, de modo que el escritorio no use los núcleos P de los
+  contenedores (entrada 5). No se confina `system.slice`, porque contiene a los contenedores y un
+  grupo hijo no puede usar CPU que su padre no tenga.
+- **Retenciones de paquetes (13 oct 2026).** Para que el entorno no cambie entre corridas:
+  - el kernel `7.0.0-38-generic`: imagen, módulos, cabeceras y metapaquetes
+    `generic-hwe-24.04`, incluidos los de NVIDIA;
+  - Docker 29.8.1: `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-compose-plugin`,
+    `docker-buildx-plugin` y `docker-ce-rootless-extras`.
+
+  Las actualizaciones automáticas de seguridad siguen activas para el resto de paquetes.
+- **Reparación previa del entorno.** El 8 oct 2026, una actualización automática instaló el
+  kernel -38 como dependencia del metapaquete de NVIDIA, sin sus cabeceras. Los módulos de
+  NVIDIA no pudieron construirse, la GPU quedó sin controlador y el escritorio se dibujaba con la
+  CPU (`llvmpipe`), lo que además bloqueó las actualizaciones automáticas. Se reparó el 13 oct
+  2026 instalando las cabeceras del -38, sin cambiar de kernel; desde entonces la GPU dibuja el
+  escritorio.
+
+**Pendiente para la tarea 4.1.12:** registrar en cada corrida `uname -r`, `uname -v`, el
+gobernador, `no_turbo`, el confinamiento del escritorio y si algún contenedor murió, con su
+causa (entrada 23).
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -1790,8 +1971,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (abierta, ampliada), 13 (abierta), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (abierta en cuanto al límite de CPU), 22 (parcialmente cerrada, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (abierta en cuanto a medir el lado gRPC en contenedores, ampliada) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

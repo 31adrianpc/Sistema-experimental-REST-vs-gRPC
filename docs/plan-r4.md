@@ -34,7 +34,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 4.1.2 | Aprender Micrometer y su integración con Spring Boot | Cerrada, sin commit propio |
 | 4.1.3 | Aprender Prometheus: configuración básica y scraping de métricas | Pendiente |
 | 4.1.4 | Aprender Grafana: conexión a Prometheus y creación de paneles | Pendiente |
-| 4.1.5 | Analizar interacción de contenedores Docker con procesos del sistema operativo y fijar parámetros del sistema: límites de CPU y memoria, flags de la JVM, imagen base y ubicación del generador de carga (mitigación riesgo 2) | Pendiente |
+| 4.1.5 | Analizar interacción de contenedores Docker con procesos del sistema operativo y fijar parámetros del sistema: límites de CPU y memoria, flags de la JVM, imagen base y ubicación del generador de carga (mitigación riesgo 2) | Cerrada |
 | 4.1.6 | Configurar Micrometer en el orquestador de ambas versiones del sistema y verificar exposición de métricas | Cerrada |
 | 4.1.7 | Configurar Prometheus y verificar recolección y exportación de métricas a CSV | Pendiente |
 | 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Pendiente |

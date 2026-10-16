@@ -251,6 +251,8 @@ estar declarados explícitamente en configuración, nunca por defecto implícito
   mismos flags de JVM**.
 - `docker-compose` con límites explícitos de CPU y memoria por contenedor, **iguales
   entre las dos versiones**.
+  Sus valores, junto con los flags de la JVM, están en `deploy/compose.common.yml`, y los
+  dos despliegues los heredan de ahí con `extends`.
 - Puertos (decisión de implementación, no está en el documento de diseño):
   orchestrator 8080, catalog 8081, inventory 8082, pricing 8083.
 

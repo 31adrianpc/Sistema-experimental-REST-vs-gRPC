@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-262`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-275`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -611,3 +611,21 @@ nada que corregir.
 | D-260 | Temporizadores y contadores en tablas indexadas por ordinal, llenas en el constructor y sin cambios después; el valor de cada etiqueta es el nombre de la constante en minúsculas | `MicrometerScatterGatherRecorder#branchTimers`, `#failureCounters` y `#tagValue` | Iniciativa | *pendiente* |
 | D-261 | Descripción en español en cada medidor, que aparece en las líneas `# HELP` de la exposición | `MicrometerScatterGatherRecorder`, `.description(...)` | Iniciativa | *pendiente* |
 | D-262 | Pruebas de la exposición: comprueban diferencias entre dos lecturas, nunca valores absolutos; normalizan cada serie con sus etiquetas ordenadas; congelan `inventory-service` y detienen `pricing-service`, distintos del worker de `DegradedSystemIT`; no cuentan las lecturas de `/metrics` en `RequestLedger`; e imprimen la causa observada con el worker detenido | `MetricsEndpointIT` | Prompt 4.1.6 fija los casos; lo demás es Iniciativa | *pendiente* |
+
+## 20. Parámetros del sistema (tarea 4.1.5)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-263 | Conjuntos de CPU sobre núcleos P completos, sin cuota: orquestador 8–11 (núcleos 4 y 5, a 4,9 GHz), catalog 0–1, inventory 2–3, pricing 4–5 | `deploy/compose.common.yml`, `cpuset` | Decisión del autor (chat de R4) | Ver entradas 5 y 20 |
+| D-264 | Sin `cpus` ni `cpu_quota`: con cuota, los hilos alternarían entre núcleos P y E y la cuota agotada congelaría el contenedor | `deploy/compose.common.yml` | Decisión del autor (chat de R4) | Ver entrada 20 |
+| D-265 | CPU reservadas, no aplicadas en esta tarea: Prometheus y lector de cgroups 6–7, k6 12–15, escritorio 16–19 | `deploy/compose.common.yml`, comentario | Decisión del autor (chat de R4) | Ver entradas 5 y 31 |
+| D-266 | Memoria de 1 GiB por contenedor, sin swap, y `restart: "no"` explícito | `deploy/compose.common.yml`, `mem_limit`, `memswap_limit` y `restart` | Decisión del autor (chat de R4) | Ver entrada 5 |
+| D-267 | Flags de la JVM en los cuatro servicios: `-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError`, por `JDK_JAVA_OPTIONS`. Valores tentativos, a confirmar en WP 4.2 | `deploy/compose.common.yml`, `environment.JDK_JAVA_OPTIONS` | Decisión del autor (chat de R4) | Ver entrada 5 |
+| D-268 | Imagen de ejecución de solo JRE; las dos imágenes base fijadas por etiqueta y digest | Los ocho Dockerfile, `FROM` de las dos etapas | Decisión del autor (chat de R4) | Ver entrada 22 |
+| D-269 | Digests tomados de los registros de construcción de la tarea 4.1.10, los que BuildKit resolvió en las ocho construcciones verificadas, y no de la imagen descargada | Los ocho Dockerfile, `FROM` | Decisión del autor (14 oct 2026), a propuesta del asistente | Ver entrada 22 |
+| D-270 | k6 y Prometheus como contenedores en la red de Compose, sin puertos publicados ni `docker-proxy`. Se aplica en las tareas 4.1.7 y 4.1.9 | — | Decisión del autor (chat de R4) | Ver entrada 13 |
+| D-271 | Configuración del equipo en cada sesión de medición: gobernador `performance`, `no_turbo` = 1 y `user.slice` confinado a los núcleos E; retenciones del kernel y de Docker. Se registra aquí y se aplica en la tarea 4.1.12 | — | Decisión del autor (chat de R4) | Ver entrada 31 |
+| D-272 | Archivo común de parámetros, `deploy/compose.common.yml`, del que los dos despliegues heredan cada servicio con `extends`, sin repetir ningún valor | `deploy/compose.common.yml`; `services.*.extends` en los dos archivos de Compose | Prompt 4.1.5 | Ver entrada 5 |
+| D-273 | Los valores comunes a los cuatro servicios se escriben una sola vez, en un fragmento YAML (`x-servicio-medido`) que cada servicio incorpora con `<<:`; cada servicio declara solo su `cpuset` | `deploy/compose.common.yml`, `x-servicio-medido` | Iniciativa | *pendiente* |
+| D-274 | Orden de la verificación en cada despliegue: cgroups, 20 solicitudes, hilos y memoria, flags de la JVM y suite. Así ni la JVM auxiliar del paso de los flags ni los reinicios de workers que provoca la suite alteran las lecturas de hilos y memoria | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
+| D-275 | Hilos contados desde el host en `/proc/<pid>/task/*/comm` y agrupados por prefijo, porque el kernel trunca los nombres a 15 caracteres y la imagen no tiene `jstack` | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
