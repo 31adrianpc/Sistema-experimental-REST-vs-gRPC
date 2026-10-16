@@ -1,0 +1,29 @@
+# Configuración de Prometheus del sistema experimental (tarea 4.1.7).
+#
+# Prometheus es el observador del punto P2 del anexo H: lee cada segundo las medidas del
+# fan-out que el orquestador expone en /metrics (tarea 4.1.6) y las guarda hasta que el
+# exportador las copia a orquestador_<corrida>.csv. Es la misma configuración en los dos
+# despliegues, que heredan el servicio de deploy/compose.common.yml.
+#
+# Un único trabajo, el del orquestador. Sin reglas de grabación ni alertas, sin
+# almacenamiento remoto y sin leerse a sí mismo: Prometheus solo copia, y lo que se calcule
+# a partir de las series se calcula en el análisis, sobre los datos sin procesar.
+
+scrape_configs:
+  - job_name: orchestrator
+    # Frecuencia de muestreo de H.5.1, la misma del lector de cgroups.
+    scrape_interval: 1s
+    # Plazo de cada lectura: la mitad del intervalo. Una lectura que no responde en ese plazo
+    # se registra como fallida (up = 0) y no se solapa con la siguiente.
+    scrape_timeout: 500ms
+    metrics_path: /metrics
+    scheme: http
+    # Formato de texto 0.0.4, el único que sirve el orquestador (MetricsController), en lugar
+    # de la negociación entre cinco formatos que Prometheus hace por defecto.
+    scrape_protocols: [PrometheusText0.0.4]
+    # Sin compresión de la respuesta. El orquestador no comprime hoy, pero así la lectura no
+    # depende de su configuración: si la comprimiera, el costo caería dentro del proceso medido.
+    enable_compression: false
+    static_configs:
+      # Por la red del despliegue, con el nombre del servicio. El mismo en las dos versiones.
+      - targets: ["orchestrator-service:8080"]

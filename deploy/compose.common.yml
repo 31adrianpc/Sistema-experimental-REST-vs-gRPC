@@ -8,9 +8,10 @@
 # de docs/decisiones-pendientes.md.
 #
 # De los cuatro servicios medidos solo hay aquí parámetros: ni construcción, ni puertos, ni
-# red. El lector de cgroups, al final del archivo, es la excepción: es un observador, no forma
-# parte del sistema medido y no difiere entre versiones, de modo que se declara completo, con su
-# construcción (tarea 4.1.11).
+# red. Los observadores, al final del archivo, son la excepción: el lector de cgroups
+# (tarea 4.1.11), Prometheus y su exportador (tarea 4.1.7) no forman parte del sistema medido y
+# no difieren entre versiones, de modo que se declaran completos, con su imagen o su
+# construcción.
 
 # Lo que es igual en los cuatro servicios.
 x-servicio-medido: &servicio-medido
@@ -41,8 +42,9 @@ x-servicio-medido: &servicio-medido
 # a 4,9 GHz; los demás llegan a 4,8.
 #
 # Reservados para otros componentes: Prometheus y el lector de cgroups, CPU 6-7 (núcleo 3);
-# k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, solo el lector se declara
-# aquí, al final del archivo.
+# k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, el lector y Prometheus se
+# declaran aquí, al final del archivo, junto con el exportador de Prometheus, que también usa
+# las CPU 6-7.
 services:
 
   orchestrator-service:
@@ -91,6 +93,98 @@ services:
       # runs/, en la raíz del repositorio e ignorado por git. Debe existir antes de arrancar
       # el lector: si faltara, Docker la crearía como root y el lector no podría escribir en
       # ella; así, en cambio, el arranque falla.
+      - type: bind
+        source: ../runs
+        target: /runs
+        bind:
+          create_host_path: false
+
+  # Prometheus (tarea 4.1.7): el observador del punto P2 del anexo H, que lee cada segundo las
+  # medidas del fan-out en orchestrator-service:8080/metrics. Configuración en
+  # prometheus/prometheus.yml. Está en el perfil «medicion» y vive lo que dura una corrida:
+  # arranca vacío, y al terminar, después de exportar, se destruye con sus datos. Lo arranca y
+  # lo destruye el registro de ejecución (tarea 4.1.12), con
+  #   docker compose -f deploy/docker-compose.<versión>.yml up -d prometheus
+  #   docker compose -f deploy/docker-compose.<versión>.yml rm -sf prometheus
+  # Un down sin --profile medicion no lo elimina, y la red del despliegue queda en uso.
+  prometheus:
+    profiles: ["medicion"]
+    # Versión 3.13.4, de la rama 3.13, la de soporte extendido (LTS) vigente, con correcciones
+    # hasta el 31 jul 2027. Fijada por etiqueta exacta y por el digest del índice
+    # multiplataforma, consultado el 16 oct 2026, por el mismo motivo que las demás imágenes
+    # (entrada 22 de docs/decisiones-pendientes.md).
+    image: prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e
+    # Los mismos argumentos que trae la imagen, escritos aquí para que no dependan de ella.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    cpuset: "6-7"
+    # Memoria: 256 MiB sin swap, que incluyen los datos del tmpfs. En el ensayo de la tarea,
+    # con las 25 series a 1 Hz, Prometheus usó unos 32 MiB, con un pico de 40 MiB al arrancar,
+    # y sus datos ocupaban menos de 50 KiB tras unos dos minutos. El margen cubre corridas
+    # largas y la consulta del exportador. Que lo mate el kernel costaría la corrida, y su
+    # memoria no compite con la del sistema medido: el equipo tiene 31 GiB. Con el límite,
+    # Prometheus fija su GOMEMLIMIT en el 90 % de este valor.
+    mem_limit: 256m
+    memswap_limit: 256m
+    restart: "no"
+    # Sistema de archivos del contenedor en solo lectura: el único sitio donde Prometheus puede
+    # escribir es el tmpfs de /prometheus, en memoria. Cualquier otro intento de escritura
+    # fallaría a la vista, en lugar de ir a disco.
+    read_only: true
+    # Sin puertos publicados: el exportador y el registro de ejecución lo alcanzan por la red
+    # del despliegue, como prometheus:9090. Se une a ella sin declararla, como los cuatro
+    # servicios del sistema.
+    volumes:
+      - type: bind
+        source: ./prometheus/prometheus.yml
+        target: /etc/prometheus/prometheus.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      # Almacenamiento en memoria. La imagen declara /prometheus como volumen, y sin este
+      # montaje Docker crearía en su lugar un volumen anónimo en disco. Las páginas de un tmpfs
+      # se cargan al cgroup del contenedor que las escribe, de modo que el límite de memoria
+      # cubre también los datos. El modo se fija porque Docker copia al tmpfs el del directorio
+      # de la imagen (775) pero no su dueño, y Prometheus, que corre como nobody, no podría
+      # escribir; 1777 es el modo por defecto de Docker para un tmpfs. 64 MiB de tamaño, más de
+      # mil veces lo que ocupaban los datos en el ensayo: si se llenara, Prometheus no podría
+      # escribir y el fallo quedaría a la vista.
+      - type: tmpfs
+        target: /prometheus
+        tmpfs:
+          size: 67108864
+          mode: 0o1777
+
+  # Exportador de Prometheus (tarea 4.1.7): copia a runs/orquestador_<corrida>.csv las lecturas
+  # crudas de una corrida. Contenedor efímero en la red del despliegue, porque Prometheus no
+  # publica puertos, y en el perfil «medicion». Usa la misma imagen base del lector de cgroups,
+  # con el mismo digest, y monta el programa en lugar de construir una imagen: no instala nada
+  # sobre la base. Lo ejecuta el registro de ejecución (tarea 4.1.12) después de la corrida y
+  # antes de destruir Prometheus, con
+  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm prometheus-export \
+  #     <id_corrida> <fin_us> <duración_s>
+  prometheus-export:
+    profiles: ["medicion"]
+    # La imagen de measurement/cgroup-reader/Dockerfile: si cambia allí, cambia aquí.
+    image: python:3.14.8-slim-trixie@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+    entrypoint: ["python3", "/opt/measurement/export_prometheus.py"]
+    # Usuario, CPU, memoria y reinicio como los del lector: escribe en runs/ como el dueño del
+    # repositorio, en las CPU de los observadores. Solo puede escribir en runs/.
+    user: "1000:1000"
+    cpuset: "6-7"
+    mem_limit: 128m
+    memswap_limit: 128m
+    restart: "no"
+    read_only: true
+    volumes:
+      - type: bind
+        source: ../measurement/export_prometheus.py
+        target: /opt/measurement/export_prometheus.py
+        read_only: true
+        bind:
+          create_host_path: false
+      # runs/ debe existir antes, como para el lector.
       - type: bind
         source: ../runs
         target: /runs

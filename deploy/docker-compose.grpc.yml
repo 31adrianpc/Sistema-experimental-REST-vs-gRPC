@@ -96,6 +96,19 @@ services:
       file: compose.common.yml
       service: cgroup-reader
 
+  # Prometheus y su exportador (tarea 4.1.7). Observadores, como el lector: se heredan
+  # completos de compose.common.yml, igual que en el despliegue REST, y están en el perfil
+  # «medicion».
+  prometheus:
+    extends:
+      file: compose.common.yml
+      service: prometheus
+
+  prometheus-export:
+    extends:
+      file: compose.common.yml
+      service: prometheus-export
+
 # Sin reinicio: compose.common.yml declara restart "no" de forma explícita. Un contenedor
 # que se reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de
 # las corridas.

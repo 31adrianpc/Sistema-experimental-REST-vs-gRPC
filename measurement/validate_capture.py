@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Validador de captura del lector de cgroups (tarea 4.1.11).
+"""Validador de captura del lector de cgroups (tarea 4.1.11) y de Prometheus (tarea 4.1.7).
 
-Recibe un contenedores_<corrida>.csv del lector de cgroups y comprueba:
+Recibe uno de los dos archivos de captura y reconoce cuál es por su cabecera.
+
+contenedores_<corrida>.csv, del lector de cgroups. Comprueba:
 
   a) que cada par de contenedor y campo aparezca en todas las pasadas del archivo, es decir,
      en cada valor distinto de t_us, sin tolerancia. Que no falten pasadas lo comprueba c).
@@ -17,11 +19,23 @@ Recibe un contenedores_<corrida>.csv del lector de cgroups y comprueba:
      informa la diferencia máxima por contenedor. Es la comprobación pendiente de la entrada 18
      de docs/decisiones-pendientes.md: aquí solo se informa, y el criterio se fija en WP 4.2.
 
+orquestador_<corrida>.csv, del exportador de Prometheus. Comprueba, con la misma regla exacta:
+
+  a) que cada par de metrica y etiquetas aparezca en todas las lecturas del archivo, es decir,
+     en cada valor distinto de t_us, sin tolerancia, por el mismo motivo que en el del lector;
+  b) que ninguna fila tenga un campo vacío;
+  c) que entre lecturas consecutivas medie 1 s ± 50 ms;
+  d) que los contadores, las series terminadas en _count, _sum y _total, nunca decrezcan;
+  e) que up valga 1 en todas las lecturas: 0 es una lectura fallida;
+  f) que estén las 24 series del orquestador más up, y ninguna otra.
+
 Uso:
     validate_capture.py contenedores_<corrida>.csv
+    validate_capture.py orquestador_<corrida>.csv
 
-Sale con código 0 si pasan a), b), c) y d); con 1 si falla alguna, o si el archivo no tiene
-el formato del lector, con un mensaje que dice cuál; y con 2 si no puede leerse el archivo.
+Sale con código 0 si pasan todas las comprobaciones salvo la e) del lector, que solo informa;
+con 1 si falla alguna, o si el archivo no tiene el formato de ninguno de los dos, con un
+mensaje que dice cuál; y con 2 si no puede leerse el archivo.
 
 Usa solo la biblioteca estándar de Python.
 """
@@ -30,8 +44,10 @@ import csv
 import re
 import sys
 from collections import defaultdict
+from decimal import Decimal
 
-HEADER = ["id_corrida", "t_us", "contenedor", "archivo", "campo", "valor"]
+CONTAINERS_HEADER = ["id_corrida", "t_us", "contenedor", "archivo", "campo", "valor"]
+ORCHESTRATOR_HEADER = ["id_corrida", "t_us", "metrica", "etiquetas", "valor"]
 
 INTERVAL_US = 1_000_000
 GAP_TOLERANCE_US = 50_000
@@ -39,8 +55,29 @@ GAP_TOLERANCE_US = 50_000
 MEMORY_COMPONENTS = ("anon", "file", "kernel", "sock")
 
 INTEGER_PATTERN = re.compile(r"[0-9]+")
+# Valor de Prometheus: decimal con punto, como lo escribe su API. NaN e Inf no pasan.
+DECIMAL_PATTERN = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 
-# Cuántos números de línea se muestran como ejemplo en cada fallo.
+# Series que expone el orquestador (tarea 4.1.6, D-250), como pares de metrica y etiquetas
+# tal como los escribe el exportador, más up.
+NO_LABELS = "-"
+BRANCHES = ("catalog", "inventory", "pricing")
+CAUSES = ("error", "invalid_response", "timeout")
+EXPECTED_SERIES = frozenset(
+    [("up", NO_LABELS),
+     ("scattergather_fanout_seconds_count", NO_LABELS),
+     ("scattergather_fanout_seconds_sum", NO_LABELS),
+     ("scattergather_fanout_seconds_max", NO_LABELS),
+     ("scattergather_rejected_total", NO_LABELS),
+     ("scattergather_heap_used_bytes", NO_LABELS),
+     ("scattergather_heap_committed_bytes", NO_LABELS)]
+    + [(f"scattergather_branch_seconds_{suffix}", f"branch={branch}")
+       for branch in BRANCHES for suffix in ("count", "sum", "max")]
+    + [("scattergather_failures_total", f"branch={branch};cause={cause}")
+       for branch in BRANCHES for cause in CAUSES])
+COUNTER_SUFFIXES = ("_count", "_sum", "_total")
+
+# Cuántos números de línea, o cuántas lecturas, se muestran como ejemplo en cada fallo.
 EXAMPLES = 5
 
 
@@ -49,17 +86,29 @@ def examples(lines):
     return shown + (", ..." if len(lines) > EXAMPLES else "")
 
 
-def main(argv):
-    if len(argv) != 2:
-        print("uso: validate_capture.py contenedores_<corrida>.csv", file=sys.stderr)
-        return 2
-    path = argv[1]
-    try:
-        f = open(path, newline="")
-    except OSError as e:
-        print(f"no se puede leer {path}: {e}", file=sys.stderr)
-        return 2
+def moments(times, first):
+    """Lecturas como t_us y su distancia a la primera lectura del archivo, para ubicarlas."""
+    return examples([f"{t} (+{(t - first) / 1e6:.3f} s)" for t in sorted(times)])
 
+
+def check_gaps(ordered, label):
+    """Comprobación c), común a los dos archivos. Devuelve True si pasa."""
+    gaps = [b - a for a, b in zip(ordered, ordered[1:])]
+    if not gaps:
+        print(f"c) Intervalo entre {label}: una sola, nada que comprobar")
+        return True
+    bad_gaps = [g for g in gaps if abs(g - INTERVAL_US) > GAP_TOLERANCE_US]
+    span = f"mín {min(gaps) / 1000:.1f} ms, máx {max(gaps) / 1000:.1f} ms"
+    if bad_gaps:
+        print(f"c) Intervalo entre {label}, 1 s ± 50 ms: FALLA en {len(bad_gaps)} de "
+              f"{len(gaps)} ({span})")
+        return False
+    print(f"c) Intervalo entre {label}, 1 s ± 50 ms: pasa ({span})")
+    return True
+
+
+def validate_containers(path, reader):
+    """Comprobaciones del archivo del lector de cgroups. Devuelve las que fallan."""
     failures = []
 
     # Lectura en una sola pasada sobre el archivo.
@@ -73,41 +122,33 @@ def main(argv):
     memory = defaultdict(dict)                 # (contenedor, t_us) -> {campo: valor}
     rows = 0
 
-    with f:
-        reader = csv.reader(f)
-        header = next(reader, None)
-        if header != HEADER:
-            print(f"formato: la cabecera no es la del lector: {header}")
-            print("Resultado: falla en formato")
-            return 1
-        for row in reader:
-            rows += 1
-            line = reader.line_num
-            if len(row) != len(HEADER) or any(value == "" for value in row):
-                empty_lines.append(line)
-                continue
-            _, t_us, container, file_name, field, value = row
-            if not INTEGER_PATTERN.fullmatch(t_us) or not INTEGER_PATTERN.fullmatch(value):
-                format_lines.append(line)
-                continue
-            t_us = int(t_us)
-            value = int(value)
-            if container not in containers:
-                containers.append(container)
-            readings[(container, file_name, field)].append(t_us)
-            fields.add((file_name, field))
-            passes.add(t_us)
-            if file_name == "cpu.stat" and field == "usage_usec":
-                usage[container].append((t_us, value))
-            elif file_name == "memory.current" or (
-                    file_name == "memory.stat" and field in MEMORY_COMPONENTS):
-                memory[(container, t_us)][field] = value
+    for row in reader:
+        rows += 1
+        line = reader.line_num
+        if len(row) != len(CONTAINERS_HEADER) or any(value == "" for value in row):
+            empty_lines.append(line)
+            continue
+        _, t_us, container, file_name, field, value = row
+        if not INTEGER_PATTERN.fullmatch(t_us) or not INTEGER_PATTERN.fullmatch(value):
+            format_lines.append(line)
+            continue
+        t_us = int(t_us)
+        value = int(value)
+        if container not in containers:
+            containers.append(container)
+        readings[(container, file_name, field)].append(t_us)
+        fields.add((file_name, field))
+        passes.add(t_us)
+        if file_name == "cpu.stat" and field == "usage_usec":
+            usage[container].append((t_us, value))
+        elif file_name == "memory.current" or (
+                file_name == "memory.stat" and field in MEMORY_COMPONENTS):
+            memory[(container, t_us)][field] = value
 
     print(f"Archivo: {path}")
     if not passes:
         print(f"Filas: {rows} · ninguna lectura válida")
-        print("Resultado: falla en a)")
-        return 1
+        return ["a)"]
 
     ordered = sorted(passes)
     first, last = ordered[0], ordered[-1]
@@ -153,18 +194,8 @@ def main(argv):
         print("b) Campos vacíos: pasa")
 
     # c) Intervalo entre pasadas consecutivas.
-    gaps = [b - a for a, b in zip(ordered, ordered[1:])]
-    if gaps:
-        bad_gaps = [g for g in gaps if abs(g - INTERVAL_US) > GAP_TOLERANCE_US]
-        span = f"mín {min(gaps) / 1000:.1f} ms, máx {max(gaps) / 1000:.1f} ms"
-        if bad_gaps:
-            print(f"c) Intervalo entre pasadas, 1 s ± 50 ms: FALLA en {len(bad_gaps)} de "
-                  f"{len(gaps)} ({span})")
-            failures.append("c)")
-        else:
-            print(f"c) Intervalo entre pasadas, 1 s ± 50 ms: pasa ({span})")
-    else:
-        print("c) Intervalo entre pasadas: una sola pasada, nada que comprobar")
+    if not check_gaps(ordered, "pasadas"):
+        failures.append("c)")
 
     # d) usage_usec nunca decrece.
     decreasing = {}
@@ -196,6 +227,148 @@ def main(argv):
         worst = max(ds, key=abs)
         print(f"   {container}: máx |dif| {abs(worst) / 1024:.0f} KiB ({worst:+d} B) en "
               f"{len(ds)} pasadas; rango [{min(ds) / 1024:+.0f}, {max(ds) / 1024:+.0f}] KiB")
+
+    return failures
+
+
+def validate_orchestrator(path, reader):
+    """Comprobaciones del archivo del exportador de Prometheus. Devuelve las que fallan."""
+    failures = []
+
+    empty_lines = []        # b) filas con algún campo vacío o con columnas de menos o de más
+    format_lines = []       # t_us no entero o valor no decimal
+    series = defaultdict(list)                 # (metrica, etiquetas) -> [(t_us, valor)]
+    passes = set()                             # t_us distintos: las lecturas
+    rows = 0
+
+    for row in reader:
+        rows += 1
+        line = reader.line_num
+        if len(row) != len(ORCHESTRATOR_HEADER) or any(value == "" for value in row):
+            empty_lines.append(line)
+            continue
+        _, t_us, metric, tags, value = row
+        if not INTEGER_PATTERN.fullmatch(t_us) or not DECIMAL_PATTERN.fullmatch(value):
+            format_lines.append(line)
+            continue
+        t_us = int(t_us)
+        series[(metric, tags)].append((t_us, Decimal(value)))
+        passes.add(t_us)
+
+    print(f"Archivo: {path}")
+    if not passes:
+        print(f"Filas: {rows} · ninguna lectura válida")
+        return ["a)"]
+
+    ordered = sorted(passes)
+    first, last = ordered[0], ordered[-1]
+    print(f"Filas: {rows} · lecturas: {len(ordered)} · series: {len(series)}")
+    print(f"Duración entre la primera y la última lectura: {(last - first) / 1e6:.3f} s · "
+          f"lecturas esperadas por serie: {len(ordered)}, una por lectura")
+    print()
+
+    if format_lines:
+        print(f"formato: {len(format_lines)} filas con t_us no entero o valor no decimal "
+              f"(líneas {examples(format_lines)}): FALLA")
+        failures.append("formato")
+
+    # a) Lecturas por serie: cada par de metrica y etiquetas, exactamente una vez en cada
+    # lectura del archivo, sin tolerancia y por presencia, como en el archivo del lector. Se
+    # informa en qué lecturas falta alguna serie, para poder ubicar el fallo en el tiempo.
+    bad_series = 0
+    missing_at = set()
+    for values in series.values():
+        times = [t for t, _ in values]
+        if len(times) != len(passes) or set(times) != passes:
+            bad_series += 1
+            missing_at |= passes - set(times)
+    if bad_series:
+        print(f"a) Lecturas por serie: FALLA en {bad_series} de {len(series)} series, que no "
+              f"están exactamente una vez en cada una de las {len(passes)} lecturas")
+        if missing_at:
+            print(f"   lecturas en que falta alguna: {len(missing_at)}: "
+                  f"{moments(missing_at, first)}")
+        failures.append("a)")
+    else:
+        print("a) Lecturas por serie: pasa")
+
+    # b) Campos vacíos.
+    if empty_lines:
+        print(f"b) Campos vacíos: FALLA en {len(empty_lines)} filas "
+              f"(líneas {examples(empty_lines)})")
+        failures.append("b)")
+    else:
+        print("b) Campos vacíos: pasa")
+
+    # c) Intervalo entre lecturas consecutivas.
+    if not check_gaps(ordered, "lecturas"):
+        failures.append("c)")
+
+    # d) Los contadores nunca decrecen. El máximo de los temporizadores (_max) y los indicadores
+    # del heap no son contadores: pueden bajar.
+    decreasing = {}
+    for (metric, tags), values in series.items():
+        if metric.endswith(COUNTER_SUFFIXES):
+            values.sort()
+            drops = sum(1 for (_, a), (_, b) in zip(values, values[1:]) if b < a)
+            if drops:
+                decreasing[(metric, tags)] = drops
+    if decreasing:
+        print("d) Contadores no decrecientes: FALLA")
+        for (metric, tags), drops in sorted(decreasing.items()):
+            print(f"   {metric} {tags}: descensos: {drops}")
+        failures.append("d)")
+    else:
+        print("d) Contadores no decrecientes: pasa")
+
+    # e) up vale 1 en todas las lecturas.
+    failed = {t for t, value in series.get(("up", NO_LABELS), []) if value != 1}
+    if failed:
+        print(f"e) up = 1 en todas las lecturas: FALLA en {len(failed)}: "
+              f"{moments(failed, first)}")
+        failures.append("e)")
+    else:
+        print("e) up = 1 en todas las lecturas: pasa")
+
+    # f) Las 24 series del orquestador más up, ni más ni menos.
+    missing = EXPECTED_SERIES - set(series)
+    extra = set(series) - EXPECTED_SERIES
+    if missing or extra:
+        print(f"f) Series esperadas, {len(EXPECTED_SERIES)}: FALLA")
+        for label, group in (("faltan", missing), ("sobran", extra)):
+            if group:
+                shown = examples([f"{metric} {tags}" for metric, tags in sorted(group)])
+                print(f"   {label} {len(group)}: {shown}")
+        failures.append("f)")
+    else:
+        print(f"f) Series esperadas, {len(EXPECTED_SERIES)}: pasa")
+
+    return failures
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("uso: validate_capture.py contenedores_<corrida>.csv | orquestador_<corrida>.csv",
+              file=sys.stderr)
+        return 2
+    path = argv[1]
+    try:
+        f = open(path, newline="")
+    except OSError as e:
+        print(f"no se puede leer {path}: {e}", file=sys.stderr)
+        return 2
+
+    with f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header == CONTAINERS_HEADER:
+            failures = validate_containers(path, reader)
+        elif header == ORCHESTRATOR_HEADER:
+            failures = validate_orchestrator(path, reader)
+        else:
+            print(f"formato: la cabecera no es la del lector ni la del exportador: {header}")
+            print("Resultado: falla en formato")
+            return 1
 
     print()
     if failures:
