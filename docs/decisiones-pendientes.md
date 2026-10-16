@@ -1927,6 +1927,101 @@ carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.
 
 ---
 
+## 33. Prometheus y la exportación de sus lecturas
+
+**Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.7, sobre
+`31916fb`; lo arranca, lo exporta y lo destruye el registro de ejecución de la tarea 4.1.12, con
+los requisitos del final de esta entrada
+**Momento:** WP 4.1, tarea 4.1.7.
+
+El anexo H fija el archivo: `orquestador_<corrida>.csv`, de Prometheus, una fila por lectura de
+una serie, con `id_corrida` (texto), `t_us` (entero), `metrica` (texto), `etiquetas` (texto: rama
+o causa del fallo) y `valor` (decimal); tiempos en microsegundos desde el 1 de enero de 1970
+(UTC), decimales con punto, frecuencia de 1 s y datos sin procesar. Esta entrada registra cómo se
+implementa.
+
+**Decisiones del chat de R4 (16 oct 2026).**
+
+- **Contenedor.** Prometheus es un servicio de `deploy/compose.common.yml`, heredado por los dos
+  despliegues, en el perfil `medicion`, con el conjunto de CPU 6–7, sin reinicio y con imagen
+  fijada por digest. Arranca vacío en cada corrida y se destruye al terminar, después de
+  exportar: su almacenamiento vive en un tmpfs, no en disco. No publica puertos; se le accede
+  por la red del despliegue.
+- **Lectura.** Un único trabajo: `orchestrator-service:8080/metrics`, cada 1 s, con un plazo de
+  0,5 s por lectura (`deploy/prometheus/prometheus.yml`). Sin reglas, alertas ni almacenamiento
+  remoto. Se exporta también `up`, que Prometheus genera en cada lectura.
+- **Exportación de lecturas crudas.** Un vector de rango,
+  `{__name__=~"scattergather_.*|up"}[<duración>]`, en `/api/v1/query`, nunca `query_range`, que
+  evalúa en una cuadrícula y rellenaría una lectura perdida con la anterior.
+- **Exportador** (`measurement/export_prometheus.py`): Python, solo con la biblioteca estándar,
+  como contenedor efímero en la red del despliegue y con la misma imagen base del lector.
+  Recibe el id de corrida, el instante de fin (µs) y la duración (s). `t_us` es la marca de la
+  lectura convertida de ms a µs; `valor` se copia tal como lo devuelve Prometheus; `etiquetas`
+  son las de la serie sin `__name__`, `job` ni `instance`, como `clave=valor` ordenadas y unidas
+  por `;`, o `-` si no tiene. Sale con código distinto de cero si Prometheus no responde o si la
+  respuesta no tiene la forma esperada, sin dejar un archivo a medias.
+- **Validador.** `measurement/validate_capture.py` reconoce el archivo por su cabecera y aplica
+  a `orquestador_<corrida>.csv` la misma regla exacta que al del lector (entrada 32): cada par de
+  metrica y etiquetas en todas las lecturas (valores distintos de `t_us`) del archivo, sin
+  tolerancia; lecturas consecutivas a 1 s ± 50 ms; `up` = 1 en todas; contadores (`_count`,
+  `_sum`, `_total`) no decrecientes; ningún campo vacío; las 24 series más `up`.
+
+**Implementación.** Prometheus 3.13.4, de la rama de soporte extendido vigente (correcciones
+hasta el 31 jul 2027), fijado por el digest del índice multiplataforma,
+`sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e`. Memoria: 256 MiB sin
+swap, que incluyen el tmpfs de 64 MiB; en un ensayo previo usó unos 32 MiB, con un pico de
+40 MiB al arrancar. El sistema de archivos del contenedor es de solo lectura, de modo que el
+tmpfs es el único sitio donde puede escribir. El tmpfs lleva modo 1777: Docker le copia el modo
+del directorio de la imagen pero no su dueño, y Prometheus, que corre como `nobody`, no podía
+escribir. La imagen declara `/prometheus` como volumen; con el tmpfs encima, Docker no crea el
+volumen anónimo en disco, comprobado tras bajar el despliegue.
+
+**Cuando una lectura falla, faltan las series.** Prometheus registra `up` = 0 y no guarda
+ninguna serie `scattergather_*` en ese instante; el vector de rango descarta además los
+marcadores de obsolescencia. Una lectura fallida aparece así en el archivo con `up` y nada más,
+y el validador falla en a) y en e) en las mismas lecturas. Es lo que se verificó con el paso 2.
+
+**Verificación (tarea 4.1.7, sobre `31916fb`).** En cada versión, con el despliegue, Prometheus y
+el lector levantados (seis contenedores: los cuatro del sistema, Prometheus y el lector) y una
+solicitud correcta por segundo desde el equipo:
+
+| | REST | gRPC |
+|---|---|---|
+| Paso 1, unos 60 s: solicitudes | 60, todas 200 | 60, todas 200 |
+| Exportación: filas · series · lecturas | 1 500 · 25 · 60 | 1 500 · 25 · 60 |
+| Validador, `orquestador_*.csv` | pasa; intervalo 1000,0 ms | pasa; intervalo 1000,0 ms |
+| Validador, `contenedores_*.csv` (64 pasadas) | pasa; 999,9 – 1000,1 ms; sin incidencias | pasa; 999,9 – 1000,1 ms; sin incidencias |
+| `scattergather_fanout_seconds_count` en la ventana | de 2 a 60: aumento de 58 | de 2 a 60: aumento de 58 |
+| Solicitudes 200 completadas en la ventana | 58 | 58 |
+| Paso 2: pausa de 3 s, desde la primera lectura | +10,774 a +13,813 s | +9,859 a +12,892 s |
+| Paso 2: lecturas con `up` = 0 (e) y con series ausentes (a) | +11, +12 y +13 s, las mismas | +10, +11 y +12 s, las mismas |
+| Paso 2: validador, `orquestador_*.csv` | falla solo en a) y e) | falla solo en a) y e) |
+| Paso 2: validador, `contenedores_*.csv` | pasa | pasa |
+| CPU de Prometheus, paso 1 | 238,2 ms en 59 s: 0,40 % de una CPU | 253,2 ms en 59 s: 0,43 % de una CPU |
+| Memoria de Prometheus, máximo de `memory.current` | 29,7 MiB | 36,1 MiB |
+| tmpfs (`shmem`), máximo | 36 KiB | 36 KiB |
+
+La ventana del recuento va de la primera a la última lectura exportada. La primera lectura llegó
+entre 1,2 y 1,3 s después de la primera solicitud, de modo que el recuento empezó en 2; al final
+vale 60, el total enviado. En el paso 2, la lectura siguiente a la reanudación ya estuvo completa
+(en REST, 0,19 s después), y las tres solicitudes enviadas durante la pausa tardaron 3,0, 2,05 y
+1,05 s y terminaron en 200. La CPU de Prometheus es una primera referencia de su sobrecarga, con
+casi nada de carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1.
+
+**Requisitos del registro de ejecución (tarea 4.1.12),** observados en esta verificación:
+
+1. **Prometheus debe estar leyendo antes de que empiece la corrida.** Con 3 s entre su arranque y
+   la primera solicitud, su primera lectura llegó entre 1,2 y 2,1 s después de ella; en el paso 2
+   de gRPC, el archivo quedó con 29 lecturas en lugar de 30. El registro debe esperar a que haya
+   una primera lectura con `up` = 1 antes de abrir la ventana de la corrida.
+2. **Los contenedores del lector lanzados con `run -d` no se eliminan solos.** Terminan con
+   código 0 ante `docker stop`, pero quedan detenidos, y ni siquiera `--profile medicion down` los
+   elimina. El registro debe eliminarlos, o lanzarlos con `--rm`.
+3. **El despliegue se baja con `--profile medicion down`.** Sin el perfil, `down` no elimina a
+   Prometheus, y la red del despliegue queda en uso.
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -2067,7 +2162,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), C3 (resuelta) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |

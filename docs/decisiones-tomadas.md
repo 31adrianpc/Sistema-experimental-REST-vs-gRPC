@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-300`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-317`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -659,3 +659,25 @@ nada que corregir.
 | D-298 | Orden de lectura: los contenedores en el orden recibido y el lector al final; en cada uno, `cpu.stat`, `memory.stat` y `memory.current`, con los dos de memoria seguidos | `reader.py`, `build_targets` y `FILES` | Iniciativa | *pendiente* |
 | D-299 | El validador comprueba además el formato (cabecera, `t_us` y `valor` enteros) y sale con 1 si falla; con 2 si no puede leer el archivo | `validate_capture.py`, `main` | Iniciativa | *pendiente* |
 | D-300 | Verificación: solicitudes lanzadas en segundo plano para mantener una por segundo con el worker caído, `productId` del 1 al 60, `inventory-service` detenido en el segundo 15, guion fuera del repositorio | Verificación de la tarea 4.1.11 | Iniciativa | *pendiente* |
+
+## 22. Prometheus y exportación a CSV (tarea 4.1.7)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-301 | Prometheus en el archivo común, heredado por los dos despliegues, en el perfil `medicion`: CPU 6–7, `restart: "no"`, sin puertos publicados, almacenamiento en tmpfs; arranca vacío en cada corrida y se destruye después de exportar | `deploy/compose.common.yml`, `services.prometheus`; `services.prometheus.extends` en los dos archivos de Compose | Decisión del autor (chat de R4) | Ver entrada 33 |
+| D-302 | Un único trabajo, el del orquestador: `scrape_interval` 1s, `scrape_timeout` 500ms, `metrics_path` /metrics; sin reglas, alertas ni almacenamiento remoto | `deploy/prometheus/prometheus.yml`, `scrape_configs` | Decisión del autor (chat de R4) | Ver entrada 33 |
+| D-303 | Exportación de las lecturas crudas con un vector de rango en `/api/v1/query`, nunca `query_range`; se exportan `scattergather_*` y `up` | `export_prometheus.py`, `SELECTOR` y `query` | Decisión del autor (chat de R4) | Ver entrada 33 |
+| D-304 | Exportador en Python, solo con la biblioteca estándar, como contenedor efímero en la red del despliegue y con la imagen base del lector; `t_us` de ms a µs, `valor` copiado, etiquetas sin `__name__`, `job` ni `instance`, ordenadas y unidas por `;`, o `-` | `measurement/export_prometheus.py`, `rows_from`; `deploy/compose.common.yml`, `services.prometheus-export` | Decisión del autor (chat de R4) | Ver entrada 33 |
+| D-305 | Código de salida distinto de cero si Prometheus no responde o la respuesta no tiene la forma esperada, sin dejar archivo a medias: se escribe un temporal y se enlaza con su nombre definitivo, sin sobrescribir uno existente | `export_prometheus.py`, `write` y `main` | Prompt 4.1.7 | Ver entrada 33 |
+| D-306 | Validador ampliado a `orquestador_<corrida>.csv`, reconocido por su cabecera, con la regla exacta del lector: comprobaciones a) a f) | `validate_capture.py`, `validate_orchestrator` y `main` | Prompt 4.1.7 | Ver entrada 33 |
+| D-307 | `mem_limit` y `memswap_limit` de 256 MiB para Prometheus, con tmpfs de 64 MiB, justificados con lo medido en un ensayo | `deploy/compose.common.yml`, `services.prometheus.mem_limit` y `volumes` | Prompt 4.1.7 pide el valor justificado; la cifra es Iniciativa | Ver entrada 33 |
+| D-308 | Prometheus 3.13.4, de la rama LTS vigente, y no 3.15.0, la última publicada | `deploy/compose.common.yml`, `services.prometheus.image` | Iniciativa | *pendiente* |
+| D-309 | Modo 1777 en el tmpfs: Docker le copia el modo del directorio de la imagen pero no su dueño, y Prometheus corre como `nobody` | `deploy/compose.common.yml`, `services.prometheus.volumes`, `tmpfs.mode` | Iniciativa | *pendiente* |
+| D-310 | Sistema de archivos en solo lectura en Prometheus y en el exportador, de modo que solo escriben en el tmpfs y en `runs/` | `deploy/compose.common.yml`, `read_only` de los dos servicios | Iniciativa | *pendiente* |
+| D-311 | `scrape_protocols: [PrometheusText0.0.4]`, el único formato que sirve el orquestador, y `enable_compression: false` | `deploy/prometheus/prometheus.yml` | Iniciativa | *pendiente* |
+| D-312 | Argumentos `command` de Prometheus escritos en el servicio, iguales a los que trae la imagen | `deploy/compose.common.yml`, `services.prometheus.command` | Iniciativa | *pendiente* |
+| D-313 | El exportador usa la imagen de Python directamente y monta el programa en solo lectura, en lugar de construir una imagen; el digest se repite y un comentario exige cambiarlo junto con el del lector. Usuario, CPU, memoria y reinicio, los del lector | `deploy/compose.common.yml`, `services.prometheus-export` | Iniciativa | *pendiente* |
+| D-314 | Argumentos del exportador: `fin_us` en µs, truncado a ms, y `duración_s` con hasta tres decimales; Prometheus en `http://prometheus:9090` y salida en `/runs`, fijos | `export_prometheus.py`, `parse_args`, `PROMETHEUS_URL` y `OUT_DIR` | Iniciativa | *pendiente* |
+| D-315 | El exportador rechaza también una respuesta con `warnings` o `infos`, una serie repetida tras quitar `job` e `instance`, y una ventana sin lecturas; filas ordenadas por `t_us`, `metrica` y `etiquetas`; códigos 1 para Prometheus y 2 para argumentos o archivo | `export_prometheus.py`, `rows_from` y `main` | Iniciativa | *pendiente* |
+| D-316 | Validador más estricto que lo pedido: f) falla también si sobra una serie, y `valor` debe ser decimal (NaN e Inf no pasan); informa en qué lecturas faltan series y en cuáles `up` ≠ 1 | `validate_capture.py`, `EXPECTED_SERIES`, `DECIMAL_PATTERN` y `validate_orchestrator` | Iniciativa | *pendiente* |
+| D-317 | Verificación: guion fuera del repositorio; Prometheus arrancado 3 s antes de la primera solicitud; aumento del recuento comparado entre la primera y la última lectura exportadas; pausa del orquestador en el segundo 12 | Verificación de la tarea 4.1.7 | Iniciativa | *pendiente* |

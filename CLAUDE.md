@@ -96,8 +96,8 @@ tesis-rest-vs-grpc/
 │   ├── inventory-grpc/
 │   └── pricing-grpc/
 ├── e2e/                     Suite de extremo a extremo, común a las dos versiones
-├── measurement/             Observadores de la medición: lector de cgroups y validador de
-│                            captura. No forma parte del sistema medido.
+├── measurement/             Observadores de la medición: lector de cgroups, exportador de
+│                            Prometheus y validador de captura. No forma parte del sistema medido.
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
