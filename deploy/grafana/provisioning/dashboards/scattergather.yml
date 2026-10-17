@@ -1,0 +1,13 @@
+# Proveedor de tableros de Grafana (tarea 4.1.8). Carga el único tablero, el de
+# deploy/grafana/dashboards/, montado en solo lectura. Los cambios se hacen en ese archivo, no en
+# la interfaz: no se admite guardar desde ella ni borrar el tablero.
+
+apiVersion: 1
+
+providers:
+  - name: scattergather
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

@@ -109,6 +109,15 @@ services:
       file: compose.common.yml
       service: prometheus-export
 
+  # Grafana (tarea 4.1.8). Visualización de las pruebas preliminares, no observador de la
+  # medición: se hereda completo de compose.common.yml, igual que en el despliegue REST, y está
+  # en su propio perfil, «visualizacion», de modo que no arranca con up ni con el perfil
+  # «medicion».
+  grafana:
+    extends:
+      file: compose.common.yml
+      service: grafana
+
 # Sin reinicio: compose.common.yml declara restart "no" de forma explícita. Un contenedor
 # que se reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de
 # las corridas.

@@ -44,7 +44,7 @@ x-servicio-medido: &servicio-medido
 # Reservados para otros componentes: Prometheus y el lector de cgroups, CPU 6-7 (núcleo 3);
 # k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, el lector y Prometheus se
 # declaran aquí, al final del archivo, junto con el exportador de Prometheus, que también usa
-# las CPU 6-7.
+# las CPU 6-7, y con Grafana, que usa las del escritorio.
 services:
 
   orchestrator-service:
@@ -190,3 +190,116 @@ services:
         target: /runs
         bind:
           create_host_path: false
+
+  # Grafana (tarea 4.1.8): visualiza las series del orquestador que recolecta Prometheus. No es
+  # un observador de la medición ni fuente de datos del análisis, que trabaja sobre los CSV: es
+  # un tablero para seguir a simple vista las pruebas preliminares de WP 4.2. Nunca se levanta en
+  # la campaña de R6, por tres motivos: sus consultas cargan a Prometheus, que comparte las CPU
+  # 6-7 con el lector; el navegador que lo muestra es carga más en el equipo; y nada de lo que
+  # muestra hace falta para obtener los resultados.
+  #
+  # Perfil propio, «visualizacion», distinto de «medicion»: el registro de ejecución levanta la
+  # medición con su perfil, y así nunca arranca Grafana sin pedirlo. Se levanta aparte, con el
+  # despliegue y Prometheus en marcha, con
+  #   docker compose -f deploy/docker-compose.<versión>.yml --profile visualizacion up -d grafana
+  # y el despliegue se baja con los dos perfiles:
+  #   docker compose -f deploy/docker-compose.<versión>.yml \
+  #     --profile medicion --profile visualizacion down
+  # La fuente de datos y el tablero se aprovisionan desde grafana/; nada se configura a mano.
+  grafana:
+    profiles: ["visualizacion"]
+    # Versión 13.2.4, la estable vigente: Grafana no publica versiones de soporte extendido.
+    # Desde la 13.0 la edición OSS se publica como grafana/grafana; grafana/grafana-oss dejó de
+    # actualizarse en la 13.0.2. Fijada por etiqueta exacta y por el digest del índice
+    # multiplataforma, consultado el 16 oct 2026, como las demás imágenes (entrada 22 de
+    # docs/decisiones-pendientes.md).
+    image: grafana/grafana:13.2.4@sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f
+    # Núcleos E, los del escritorio: ni los del sistema medido (0-5 y 8-11) ni los de los
+    # observadores (6-7) ni los de k6 (12-15). Grafana y el navegador que lo muestra compiten
+    # así solo con el escritorio, que en las sesiones de medición también está confinado a los
+    # núcleos E (entrada 31).
+    cpuset: "16-19"
+    # Memoria: 512 MiB sin swap, que incluyen los datos de los dos tmpfs. En el ensayo de la
+    # tarea, Grafana usó 154 MiB después de arrancar y responder a las consultas por la API, y
+    # 207 MiB como máximo con el tablero abierto en el navegador. El margen, de unas 2,5 veces,
+    # cubre más paneles abiertos o rangos de tiempo más largos. Su memoria no compite con la del
+    # sistema medido: el equipo tiene 31 GiB.
+    mem_limit: 512m
+    memswap_limit: 512m
+    restart: "no"
+    # Fuera de los cuatro servicios medidos, el único componente que publica un puerto, y solo
+    # en la interfaz de bucle local: lo alcanza el navegador del equipo y nada de fuera. A
+    # Prometheus llega por la red del despliegue, a la que se une sin declararla, como los
+    # demás servicios.
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Acceso anónimo de solo lectura (rol Viewer), sin inicio de sesión: ni formulario, ni
+      # autenticación básica en la API. Nadie puede cambiar nada desde la interfaz.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Sin complementos externos y sin salir a Internet: sin la instalación de complementos
+      # que Grafana hace por defecto al arrancar, sin su catálogo, sin comprobar versiones, sin
+      # estadísticas de uso, sin noticias y sin Gravatar. Así Grafana no necesita alcanzar nada
+      # distinto de Prometheus.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      # Las fuentes de datos que la imagen trae como procesos aparte, salvo la de Prometheus:
+      # Grafana arrancaría las trece al iniciar, y solo se usa una.
+      GF_PLUGINS_DISABLE_PLUGINS: >-
+        elasticsearch,grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,loki,mssql,mysql,opentsdb,stackdriver,tempo,zipkin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # Sin alertas: Grafana no consulta a Prometheus más que para pintar el tablero.
+      GF_UNIFIED_ALERTING_ENABLED: "false"
+      # Registro solo en la salida estándar, no en /var/log/grafana.
+      GF_LOG_MODE: console
+      # El tablero aprovisionado es la página de inicio.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/scattergather.json
+    # Sistema de archivos del contenedor en solo lectura, como Prometheus: Grafana solo puede
+    # escribir en los dos tmpfs, el de su directorio de datos y el de /tmp.
+    read_only: true
+    volumes:
+      # Solo los dos directorios de aprovisionamiento que se usan; los demás quedan como en la
+      # imagen, vacíos.
+      - type: bind
+        source: ./grafana/provisioning/datasources
+        target: /etc/grafana/provisioning/datasources
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./grafana/provisioning/dashboards
+        target: /etc/grafana/provisioning/dashboards
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./grafana/dashboards
+        target: /etc/grafana/dashboards
+        read_only: true
+        bind:
+          create_host_path: false
+      # Directorio de datos en memoria: la base SQLite de Grafana, que solo guarda lo que el
+      # aprovisionamiento vuelve a crear en cada arranque, de modo que no hay nada que
+      # conservar. Modo 1777 por el mismo motivo que el tmpfs de Prometheus: Grafana corre como
+      # el usuario 472 y Docker no copia el dueño del directorio de la imagen.
+      - type: tmpfs
+        target: /var/lib/grafana
+        tmpfs:
+          size: 67108864
+          mode: 0o1777
+      # /tmp en memoria: la fuente de datos de Prometheus corre como proceso aparte, y Grafana
+      # escribe allí su ejecutable antes de arrancarlo.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 67108864
+          mode: 0o1777

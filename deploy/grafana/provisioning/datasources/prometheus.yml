@@ -1,0 +1,23 @@
+# Fuente de datos de Grafana (tarea 4.1.8): el Prometheus del despliegue, la única.
+#
+# Grafana solo visualiza las series que Prometheus ya recolecta; no es fuente de datos del
+# análisis, que trabaja sobre orquestador_<corrida>.csv. Se aprovisiona desde este archivo y no
+# puede editarse en la interfaz, de modo que la configuración vigente es siempre la versionada.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # Identificador fijo, al que se refieren los paneles del tablero.
+    uid: prometheus
+    type: prometheus
+    # Las consultas las hace el servidor de Grafana, por la red del despliegue, y no el
+    # navegador: Prometheus no publica puertos.
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # El intervalo de lectura de Prometheus (deploy/prometheus/prometheus.yml). Grafana no
+      # elige un paso de consulta menor que este.
+      timeInterval: 1s
