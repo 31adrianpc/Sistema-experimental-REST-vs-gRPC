@@ -2,12 +2,11 @@
 """Conversor de la salida de k6 del sistema experimental (tarea 4.1.9).
 
 Convierte la salida en bruto de una corrida de k6 en solicitudes_<corrida>.csv, el archivo del
-punto de medición P1 del anexo H (H.5.3), y extrae del resumen de k6 las solicitudes enviadas.
+punto de medición P1 del anexo H (H.5.3), y cuenta en ella las solicitudes enviadas.
 
 Entrada, en el directorio de corridas (por defecto runs/, en la raíz del repositorio):
     k6_<corrida>.csv.gz          salida CSV nativa de k6, comprimida, con la marca de cada
                                  muestra en nanosegundos (timeFormat=unix_nano)
-    k6_resumen_<corrida>.json    resumen del final (--summary-export)
 
 Salida, en el mismo directorio:
     solicitudes_<corrida>.csv    id_corrida, t_inicio_us, duracion_ms, estado_http
@@ -28,10 +27,12 @@ tiene la conexión y empieza a enviar.
 Uso:
     convert_k6.py <id_corrida> [--runs-dir <directorio>]
 
-Escribe en la salida estándar solo el número de solicitudes enviadas según el resumen de k6
-(metrics.http_reqs.count), para que el validador lo reciba como argumento; el resto de los
-mensajes va a la salida de errores. Que ese número coincida con las filas comprueba la
-conversión, no la captura de k6: las dos cifras salen de las mismas muestras.
+Las solicitudes enviadas son las filas de la métrica http_reqs, que k6 emite, con valor 1, una
+por solicitud terminada, con respuesta o sin ella. k6 corre sin resumen del final
+(measurement/k6/run.sh), y este recuento es el que informa el propio generador. Se escribe en la
+salida estándar, y nada más, para que el validador lo reciba como argumento; el resto de los
+mensajes va a la salida de errores. Que ese número coincida con las filas convertidas comprueba
+la conversión, no la captura de k6: las dos cifras salen de las mismas muestras.
 
 El archivo se escribe completo o no se escribe. Se escribe primero en un archivo temporal, y
 solo cuando está completo se enlaza con su nombre definitivo; si este ya existe, no se
@@ -47,7 +48,6 @@ Usa solo la biblioteca estándar de Python.
 import argparse
 import csv
 import gzip
-import json
 import os
 import re
 import sys
@@ -59,6 +59,8 @@ DEFAULT_RUNS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 RAW_HEADER = ["metric_name", "timestamp", "metric_value", "error_code", "status", "extra_tags",
               "metadata"]
 DURATION_METRIC = "http_req_duration"
+REQUESTS_METRIC = "http_reqs"
+REQUESTS_VALUE = "1.000000"
 
 HEADER = ("id_corrida", "t_inicio_us", "duracion_ms", "estado_http")
 
@@ -90,26 +92,6 @@ def parse_args(argv):
     return args.run_id, args.runs_dir
 
 
-def sent_requests(summary_path):
-    """Solicitudes enviadas según el resumen de k6."""
-    try:
-        with open(summary_path) as f:
-            summary = json.load(f)
-    except FileNotFoundError as e:
-        raise UsageError(f"no existe: {summary_path}") from e
-    except OSError as e:
-        raise UsageError(f"no se puede leer {summary_path}: {e}") from e
-    except ValueError as e:
-        raise FormatError(f"{summary_path} no es JSON: {e}") from e
-    try:
-        count = summary["metrics"]["http_reqs"]["count"]
-    except (KeyError, TypeError) as e:
-        raise FormatError(f"{summary_path} no tiene metrics.http_reqs.count") from e
-    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-        raise FormatError(f"metrics.http_reqs.count no es un entero no negativo: {count!r}")
-    return count
-
-
 def open_raw(raw_path):
     """Abre la salida en bruto y comprueba su cabecera. Devuelve el archivo y su lector."""
     try:
@@ -130,17 +112,23 @@ def open_raw(raw_path):
     return f, reader
 
 
-def rows_from(reader, raw_path, run_id):
+def rows_from(reader, raw_path, run_id, sent):
     """Filas del CSV, una por muestra de http_req_duration, en el orden en que k6 las escribió.
 
-    Generador: la salida en bruto se recorre una sola vez y nunca está entera en memoria. Los
-    errores de la entrada salen como FormatError, que no es un OSError, para que write no los
-    confunda con un fallo de escritura.
+    Generador: la salida en bruto se recorre una sola vez y nunca está entera en memoria. En la
+    misma pasada cuenta las filas de http_reqs, en sent["count"]. Los errores de la entrada
+    salen como FormatError, que no es un OSError, para que write no los confunda con un fallo
+    de escritura.
     """
     try:
         for row in reader:
             if len(row) != len(RAW_HEADER):
                 raise FormatError(f"línea {reader.line_num}: {len(row)} columnas")
+            if row[0] == REQUESTS_METRIC:
+                if row[2] != REQUESTS_VALUE:
+                    raise FormatError(f"línea {reader.line_num}: http_reqs distinto de 1: {row}")
+                sent["count"] += 1
+                continue
             if row[0] != DURATION_METRIC:
                 continue
             _, end_ns, duration, _, status, _, _ = row
@@ -184,16 +172,15 @@ def main(argv):
     try:
         run_id, runs_dir = parse_args(argv)
         raw_path = os.path.join(runs_dir, f"k6_{run_id}.csv.gz")
-        summary_path = os.path.join(runs_dir, f"k6_resumen_{run_id}.json")
         path = os.path.join(runs_dir, f"solicitudes_{run_id}.csv")
         # Comprobación temprana, para no convertir en vano. La que garantiza que no se
         # sobrescribe es el enlace de write.
         if os.path.exists(path):
             raise UsageError(f"ya existe: {path}")
-        sent = sent_requests(summary_path)
         f, reader = open_raw(raw_path)
+        sent = {"count": 0}
         with f:
-            rows = write(path, rows_from(reader, raw_path, run_id))
+            rows = write(path, rows_from(reader, raw_path, run_id, sent))
     except UsageError as e:
         print(f"{NAME}: {e}", file=sys.stderr)
         return 2
@@ -201,9 +188,9 @@ def main(argv):
         print(f"{NAME}: {e}", file=sys.stderr)
         return 1
 
-    print(f"{NAME}: corrida {run_id}: {rows} filas; solicitudes enviadas según k6: "
-          f"{sent}: {path}", file=sys.stderr)
-    print(sent)
+    print(f"{NAME}: corrida {run_id}: {rows} filas; solicitudes enviadas según k6 (filas "
+          f"http_reqs): {sent['count']}: {path}", file=sys.stderr)
+    print(sent["count"])
     return 0
 
 

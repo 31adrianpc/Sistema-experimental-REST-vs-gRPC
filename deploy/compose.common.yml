@@ -198,7 +198,7 @@ services:
   # (tarea 4.1.12), con
   #   docker compose -f deploy/docker-compose.<versión>.yml run --rm \
   #     -e RUN_ID=<id_corrida> -e VUS=<N> -e DURATION_S=<duración_s> k6
-  # y deja en runs/ la salida en bruto y el resumen, que measurement/convert_k6.py convierte en
+  # y deja en runs/ la salida en bruto, que measurement/convert_k6.py convierte en
   # solicitudes_<corrida>.csv. El script y el punto de entrada están en measurement/k6/.
   k6:
     profiles: ["medicion"]
@@ -213,11 +213,16 @@ services:
     # Núcleos P 6 y 7, reservados para k6: su CPU queda en su propio cgroup, separada de la de
     # los servicios.
     cpuset: "12-15"
-    # Memoria: 1 GiB sin swap. En un ensayo aislado de la tarea, contra un servidor de prueba y
-    # con este script y esta salida, k6 usó como máximo 24 MiB con 10 usuarios virtuales, 64 MiB
-    # con 100 y 151 MiB con 400: unos 20 MiB más 0,33 MiB por usuario virtual. Los niveles de
-    # concurrencia de la campaña se fijan en WP 5.2; 1 GiB cubre varios miles de usuarios
-    # virtuales. Que lo mate el kernel costaría la corrida, y su memoria no compite con la del
+    # Memoria: 1 GiB sin swap. Lo que cuenta es la memoria anónima, la que el kernel no puede
+    # recuperar: en un ensayo de la tarea contra la versión gRPC, con 10 usuarios virtuales,
+    # unas 28 000 solicitudes por segundo y 300 s, osciló entre 72 y 132 MiB con los ciclos del
+    # recolector de Go, sin crecer con la corrida; el límite le deja un margen de casi ocho
+    # veces para los niveles de concurrencia de WP 5.2. No crece porque k6 corre sin resumen ni
+    # umbrales (measurement/k6/run.sh). Al cgroup de k6 se carga además la caché de páginas del
+    # archivo que escribe, que crece con él, unos 2 MiB/s a ese ritmo, y es recuperable: con un
+    # límite de prueba de 200 MiB, alcanzado a los 40 s, el kernel la recuperó sin matar a k6 y
+    # sin cambio visible en el ritmo ni en los tiempos. Por eso memory.current de k6 no mide su
+    # consumo. Que lo mate el kernel costaría la corrida, y su memoria no compite con la del
     # sistema medido: el equipo tiene 31 GiB.
     mem_limit: 1g
     memswap_limit: 1g

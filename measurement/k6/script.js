@@ -5,7 +5,7 @@
 // es VUS. Es el mismo script para las dos versiones: la interfaz externa es HTTP/REST en ambas.
 //
 // Lo lanza measurement/k6/run.sh, que le pasa VUS y DURATION_S con -e; el id de corrida solo
-// lo usa run.sh, para nombrar los archivos de salida. Sin umbrales ni condiciones de aborto: la
+// lo usa run.sh, para nombrar el archivo de salida. Sin umbrales ni condiciones de aborto: la
 // corrida dura siempre lo pedido, y lo que haya pasado se juzga después, sobre los archivos.
 //
 // Las decisiones y sus motivos están en la entrada 35 de docs/decisiones-pendientes.md.

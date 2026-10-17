@@ -31,7 +31,8 @@ orquestador_<corrida>.csv, del exportador de Prometheus. Comprueba, con la misma
   f) que estén las 24 series del orquestador más up, y ninguna otra.
 
 solicitudes_<corrida>.csv, del conversor de k6 (measurement/convert_k6.py). Recibe además las
-solicitudes enviadas que informa el propio k6, las que escribe el conversor, y comprueba:
+solicitudes enviadas que informa el propio k6, las filas http_reqs de su salida en bruto,
+que cuenta y escribe el conversor, y comprueba:
 
   a) que el número de filas sea igual al de solicitudes enviadas (anexo H, H.5.4). Las dos
      cifras salen de las mismas muestras de k6, de modo que esto comprueba la conversión, no la
