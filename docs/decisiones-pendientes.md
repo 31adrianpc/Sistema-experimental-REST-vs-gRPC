@@ -2022,6 +2022,97 @@ casi nada de carga. **No es la comprobación del 5 %**, cuyo método se fija en 
 
 ---
 
+## 34. Grafana
+
+**Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.8, sobre
+`9c838f7`; se usa solo en las pruebas preliminares de WP 4.2
+**Momento:** WP 4.1, tarea 4.1.8.
+
+Grafana solo visualiza las series del orquestador que recolecta Prometheus. No es un observador
+de la medición ni fuente de datos del análisis, que trabaja sobre `orquestador_<corrida>.csv`. El
+alcance es el de la contingencia del riesgo 1 del Anexo A: paneles básicos.
+
+**Decisiones del chat de R4 (16 oct 2026).**
+
+- **Solo en las pruebas preliminares de WP 4.2, nunca en la campaña de R6.** Sus consultas
+  cargan a Prometheus, que comparte las CPU 6–7 con el lector; el navegador que lo muestra es
+  carga más en el equipo; y nada de lo que muestra hace falta para obtener los resultados.
+- **Contenedor.** Servicio de `deploy/compose.common.yml`, heredado por los dos despliegues, en un
+  perfil de Compose propio, `visualizacion`, distinto de `medicion`: levantar la medición nunca lo
+  arranca. Imagen OSS fijada por digest. Conjunto de CPU 16–19, los núcleos E, que son los del
+  escritorio: Grafana y el navegador no compiten con el sistema medido, ni con los observadores,
+  ni con k6. Sin reinicio y con límite de memoria justificado.
+- **Acceso.** Es el único componente, fuera de los cuatro servicios medidos, que publica un
+  puerto, y solo en `127.0.0.1:3000`, para el navegador del equipo. Acceso anónimo de solo
+  lectura, sin inicio de sesión y sin complementos externos.
+- **Aprovisionamiento.** La fuente de datos (Prometheus, por la red del despliegue) y el tablero
+  se aprovisionan desde archivos versionados en `deploy/grafana/`. Nada se configura a mano en la
+  interfaz, y la interfaz no puede guardar cambios.
+- **Tablero único**, con cinco paneles: la media del fan-out en ventanas de 10 s (incremento de
+  `_sum` dividido entre incremento de `_count`); lo mismo para cada rama; los fallos por rama y
+  causa y las solicitudes rechazadas; `up`; y el heap usado y reservado.
+
+**El prompt de la tarea decía `invalid_request`,** una serie que no existe. Era un error de
+nombre: se refería a `scattergather_rejected_total`, la solicitud sin `productId` (entrada 23).
+`invalid_response` ya aparece como causa entre los fallos por rama. Confirmado por el autor el
+16 oct 2026.
+
+**Implementación.**
+
+- **Imagen.** Grafana 13.2.4, la estable vigente, fijada por el digest del índice
+  multiplataforma, `sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f`,
+  consultado el 16 oct 2026. Grafana no publica versiones de soporte extendido. Desde la 13.0 la
+  edición OSS se publica como `grafana/grafana`; `grafana/grafana-oss` dejó de actualizarse en la
+  13.0.2.
+- **Complementos empaquetados.** En Grafana 13 la fuente de datos de Prometheus es un complemento
+  que la imagen trae ya dentro, no uno externo: no se descarga. Corre como un proceso aparte que
+  Grafana arranca al iniciar, igual que otras doce fuentes de datos de la imagen. Las doce se
+  desactivan (`GF_PLUGINS_DISABLE_PLUGINS`), y en el contenedor quedan dos procesos: Grafana y la
+  fuente de Prometheus. Para arrancarla, Grafana escribe en `/tmp`.
+- **Sin salir a Internet.** Desactivados la instalación de complementos que Grafana hace por
+  defecto al arrancar, su catálogo, la comprobación de versiones, las estadísticas de uso, las
+  noticias, Gravatar y las alertas. La única conexión establecida en la verificación fue con
+  `prometheus:9090`.
+- **Sin disco.** Sistema de archivos del contenedor en solo lectura, con dos tmpfs de 64 MiB en
+  modo 1777: el directorio de datos, cuya base SQLite el aprovisionamiento recrea en cada
+  arranque, y `/tmp`. Registro solo en la salida estándar.
+- **Memoria.** 512 MiB sin swap, que incluyen los tmpfs. En el ensayo previo Grafana usó 154 MiB
+  tras arrancar y responder a la API, y 207 MiB como máximo con el tablero abierto en el
+  navegador; el límite deja un margen de unas 2,5 veces.
+- **Fallos en ventanas de 10 s.** El panel de fallos muestra el incremento en cada ventana, no el
+  contador acumulado, por coherencia con los de medias. Prometheus extrapola el incremento a los
+  bordes de la ventana, de modo que el valor puede no ser entero; los recuentos exactos están en
+  el CSV.
+
+**Verificación (tarea 4.1.8, sobre `9c838f7`).** En cada versión, con el despliegue, Prometheus y
+Grafana levantados y una solicitud correcta por segundo desde el equipo durante 60 s, y con las
+comprobaciones por la API de Grafana como usuario anónimo:
+
+| | REST | gRPC |
+|---|---|---|
+| Solicitudes | 60, todas 200 | 60, todas 200 |
+| Salud de la fuente de datos | 200, `OK` | 200, `OK` |
+| Consultas de los cinco paneles (7 consultas) | todas con series y valores numéricos | todas con series y valores numéricos |
+| Con solo el perfil `medicion`, ¿aparece Grafana en `docker compose config`? | no | no |
+| Tablero aprovisionado, `canEdit` y `canSave` | sí, false, false | sí, false, false |
+| Guardar un tablero o crear una fuente de datos como anónimo | 403 | 403 |
+| `/login` y autenticación básica | 400 y 401 | 400 y 401 |
+| cgroup | CPU 16–19, 512 MiB, swap 0 | CPU 16–19, 512 MiB, swap 0 |
+| Puerto · reinicio · solo lectura | `127.0.0.1:3000` · no · sí | `127.0.0.1:3000` · no · sí |
+| Conexiones TCP establecidas | solo con `prometheus:9090` | solo con `prometheus:9090` |
+| Errores en el registro de Grafana | 0 | 0 |
+| Memoria tras las comprobaciones | 154 MiB | 150 MiB; 156 MiB de pico con el tablero en el navegador |
+
+En los paneles de fallos y rechazadas los valores son 0, porque no hubo fallos. El tablero se vio
+completo en el navegador en las dos versiones. Cada despliegue se bajó con
+`--profile medicion --profile visualizacion down`, sin dejar contenedores, redes ni volúmenes.
+
+**La sobrecarga de la captura se mide en la tarea 4.2.1 sin Grafana levantado,** porque la campaña
+no lo usa. Con Grafana en marcha, sus consultas cargarían a Prometheus, en las CPU de los
+observadores, y la sobrecarga medida no sería la de la campaña.
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -2162,7 +2253,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), C3 (resuelta) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |

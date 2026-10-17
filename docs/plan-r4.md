@@ -33,11 +33,11 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 4.1.1 | Aprender k6: documentación, ejemplos y pruebas de concepto aisladas | Pendiente |
 | 4.1.2 | Aprender Micrometer y su integración con Spring Boot | Cerrada, sin commit propio |
 | 4.1.3 | Aprender Prometheus: configuración básica y scraping de métricas | Cerrada, sin commit propio |
-| 4.1.4 | Aprender Grafana: conexión a Prometheus y creación de paneles | Pendiente |
+| 4.1.4 | Aprender Grafana: conexión a Prometheus y creación de paneles | Cerrada, sin commit propio |
 | 4.1.5 | Analizar interacción de contenedores Docker con procesos del sistema operativo y fijar parámetros del sistema: límites de CPU y memoria, flags de la JVM, imagen base y ubicación del generador de carga (mitigación riesgo 2) | Cerrada |
 | 4.1.6 | Configurar Micrometer en el orquestador de ambas versiones del sistema y verificar exposición de métricas | Cerrada |
 | 4.1.7 | Configurar Prometheus y verificar recolección y exportación de métricas a CSV | Cerrada |
-| 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Pendiente |
+| 4.1.8 | Configurar Grafana y crear paneles de visualización de las series del orquestador | Cerrada |
 | 4.1.9 | Configurar k6 con script que envía solicitudes al orquestador y registra cada una en CSV | Pendiente |
 | 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | Cerrada |
 | 4.1.11 | Implementar y verificar el lector de cgroups | Cerrada |
@@ -50,6 +50,10 @@ medición P2 y la tarea 4.1.6, que lo aplica.
 **La tarea 4.1.3 está cerrada sin commit propio; no es una tarea omitida.** El aprendizaje de
 Prometheus se hizo en el chat de R4, al decidir cómo lee el orquestador y cómo se exportan sus
 lecturas crudas, y la tarea 4.1.7 lo aplica.
+
+**La tarea 4.1.4 está cerrada sin commit propio; no es una tarea omitida.** Se aplicó la
+contingencia del riesgo 1 del Anexo A: Grafana queda en paneles básicos, y su aprendizaje se
+redujo a lo que exigió la tarea 4.1.8, que lo aplica.
 
 ## Desglose de WP 4.2
 
@@ -151,6 +155,7 @@ después de la tarea 5.2.2.
 | Réplicas preliminares para la duración del calentamiento | Entrada 10 | 4.2.1 a 4.2.3 |
 | Si `kernel` incluye a `sock`, bajo carga | Entrada 18 | 4.2.2 y 4.2.3 |
 | Sobrecarga de la captura, con método fijado en la 4.2.1 | plan-r3.md | 4.2.2 y 4.2.3 |
+| Sobrecarga de la captura medida sin Grafana levantado | Entrada 34 | 4.2.1 |
 | Hilos de la biblioteca de red dentro de los contenedores | Entrada 19 | 4.2.2 y 4.2.3 |
 
 Las entradas 9 y 14 decían «idealmente durante la validación de R4»; este plan las deja para
