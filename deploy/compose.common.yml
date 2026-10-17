@@ -9,9 +9,9 @@
 #
 # De los cuatro servicios medidos solo hay aquí parámetros: ni construcción, ni puertos, ni
 # red. Los observadores, al final del archivo, son la excepción: el lector de cgroups
-# (tarea 4.1.11), Prometheus y su exportador (tarea 4.1.7) no forman parte del sistema medido y
-# no difieren entre versiones, de modo que se declaran completos, con su imagen o su
-# construcción.
+# (tarea 4.1.11), Prometheus y su exportador (tarea 4.1.7) y el generador de carga, k6
+# (tarea 4.1.9), no forman parte del sistema medido y no difieren entre versiones, de modo que
+# se declaran completos, con su imagen o su construcción.
 
 # Lo que es igual en los cuatro servicios.
 x-servicio-medido: &servicio-medido
@@ -42,8 +42,8 @@ x-servicio-medido: &servicio-medido
 # a 4,9 GHz; los demás llegan a 4,8.
 #
 # Reservados para otros componentes: Prometheus y el lector de cgroups, CPU 6-7 (núcleo 3);
-# k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, el lector y Prometheus se
-# declaran aquí, al final del archivo, junto con el exportador de Prometheus, que también usa
+# k6, CPU 12-15 (núcleos 6 y 7); el escritorio, CPU 16-19. De ellos, el lector, Prometheus y k6
+# se declaran aquí, al final del archivo, junto con el exportador de Prometheus, que también usa
 # las CPU 6-7, y con Grafana, que usa las del escritorio.
 services:
 
@@ -181,6 +181,53 @@ services:
       - type: bind
         source: ../measurement/export_prometheus.py
         target: /opt/measurement/export_prometheus.py
+        read_only: true
+        bind:
+          create_host_path: false
+      # runs/ debe existir antes, como para el lector.
+      - type: bind
+        source: ../runs
+        target: /runs
+        bind:
+          create_host_path: false
+
+  # k6 (tarea 4.1.9): el generador de carga y el observador del punto P1 del anexo H, que
+  # registra cada solicitud. Contenedor efímero en la red del despliegue, en el perfil
+  # «medicion», que alcanza al orquestador por su nombre de servicio, sin puertos publicados
+  # (entrada 13 de docs/decisiones-pendientes.md). Lo lanza el registro de ejecución
+  # (tarea 4.1.12), con
+  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm \
+  #     -e RUN_ID=<id_corrida> -e VUS=<N> -e DURATION_S=<duración_s> k6
+  # y deja en runs/ la salida en bruto y el resumen, que measurement/convert_k6.py convierte en
+  # solicitudes_<corrida>.csv. El script y el punto de entrada están en measurement/k6/.
+  k6:
+    profiles: ["medicion"]
+    # Versión 2.3.0, la estable vigente; la serie 1.8 solo recibe parches de seguridad. Fijada
+    # por etiqueta exacta y por el digest del índice multiplataforma, consultado el 16 oct 2026,
+    # como las demás imágenes (entrada 22).
+    image: grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34
+    entrypoint: ["/bin/sh", "/opt/measurement/k6/run.sh"]
+    # El dueño del repositorio, como el lector y el exportador, para que los archivos de runs/
+    # sean suyos; la imagen usa el usuario 12345.
+    user: "1000:1000"
+    # Núcleos P 6 y 7, reservados para k6: su CPU queda en su propio cgroup, separada de la de
+    # los servicios.
+    cpuset: "12-15"
+    # Memoria: 1 GiB sin swap. En un ensayo aislado de la tarea, contra un servidor de prueba y
+    # con este script y esta salida, k6 usó como máximo 24 MiB con 10 usuarios virtuales, 64 MiB
+    # con 100 y 151 MiB con 400: unos 20 MiB más 0,33 MiB por usuario virtual. Los niveles de
+    # concurrencia de la campaña se fijan en WP 5.2; 1 GiB cubre varios miles de usuarios
+    # virtuales. Que lo mate el kernel costaría la corrida, y su memoria no compite con la del
+    # sistema medido: el equipo tiene 31 GiB.
+    mem_limit: 1g
+    memswap_limit: 1g
+    restart: "no"
+    # Sistema de archivos del contenedor en solo lectura: solo puede escribir en runs/.
+    read_only: true
+    volumes:
+      - type: bind
+        source: ../measurement/k6
+        target: /opt/measurement/k6
         read_only: true
         bind:
           create_host_path: false

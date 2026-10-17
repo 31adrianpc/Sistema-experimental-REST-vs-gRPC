@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Validador de captura del lector de cgroups (tarea 4.1.11) y de Prometheus (tarea 4.1.7).
+"""Validador de captura del lector de cgroups (tarea 4.1.11), de Prometheus (tarea 4.1.7) y de
+k6 (tarea 4.1.9).
 
-Recibe uno de los dos archivos de captura y reconoce cuál es por su cabecera.
+Recibe uno de los tres archivos de captura y reconoce cuál es por su cabecera.
 
 contenedores_<corrida>.csv, del lector de cgroups. Comprueba:
 
@@ -29,13 +30,28 @@ orquestador_<corrida>.csv, del exportador de Prometheus. Comprueba, con la misma
   e) que up valga 1 en todas las lecturas: 0 es una lectura fallida;
   f) que estén las 24 series del orquestador más up, y ninguna otra.
 
+solicitudes_<corrida>.csv, del conversor de k6 (measurement/convert_k6.py). Recibe además las
+solicitudes enviadas que informa el propio k6, las que escribe el conversor, y comprueba:
+
+  a) que el número de filas sea igual al de solicitudes enviadas (anexo H, H.5.4). Las dos
+     cifras salen de las mismas muestras de k6, de modo que esto comprueba la conversión, no la
+     captura; la comprobación independiente de k6 es el balance de flujo contra el orquestador;
+  b) que ninguna fila tenga un campo vacío;
+  c) que estado_http sea un entero. 0 es la convención de k6 para una solicitud sin respuesta,
+     y cuenta como error;
+  d) que duracion_ms sea un decimal con punto, no negativo.
+  Y que t_inicio_us sea un entero, como comprobación de formato. Informa además cuántas filas
+  hay de cada estado_http.
+
 Uso:
     validate_capture.py contenedores_<corrida>.csv
     validate_capture.py orquestador_<corrida>.csv
+    validate_capture.py solicitudes_<corrida>.csv <solicitudes_enviadas>
 
 Sale con código 0 si pasan todas las comprobaciones salvo la e) del lector, que solo informa;
-con 1 si falla alguna, o si el archivo no tiene el formato de ninguno de los dos, con un
-mensaje que dice cuál; y con 2 si no puede leerse el archivo.
+con 1 si falla alguna, o si el archivo no tiene el formato de ninguno de los tres, con un
+mensaje que dice cuál; y con 2 si no puede leerse el archivo o los argumentos no corresponden
+al archivo.
 
 Usa solo la biblioteca estándar de Python.
 """
@@ -43,11 +59,12 @@ Usa solo la biblioteca estándar de Python.
 import csv
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 CONTAINERS_HEADER = ["id_corrida", "t_us", "contenedor", "archivo", "campo", "valor"]
 ORCHESTRATOR_HEADER = ["id_corrida", "t_us", "metrica", "etiquetas", "valor"]
+REQUESTS_HEADER = ["id_corrida", "t_inicio_us", "duracion_ms", "estado_http"]
 
 INTERVAL_US = 1_000_000
 GAP_TOLERANCE_US = 50_000
@@ -346,12 +363,95 @@ def validate_orchestrator(path, reader):
     return failures
 
 
+def validate_requests(path, reader, sent):
+    """Comprobaciones del archivo del conversor de k6. Devuelve las que fallan."""
+    failures = []
+
+    empty_lines = []        # b) filas con algún campo vacío o con columnas de menos o de más
+    status_lines = []       # c) estado_http que no es entero
+    duration_lines = []     # d) duracion_ms que no es decimal o es negativa
+    start_lines = []        # t_inicio_us que no es entero
+    statuses = Counter()
+    rows = 0
+
+    for row in reader:
+        rows += 1
+        line = reader.line_num
+        if len(row) != len(REQUESTS_HEADER) or any(value == "" for value in row):
+            empty_lines.append(line)
+            continue
+        _, t_start, duration, status = row
+        if not INTEGER_PATTERN.fullmatch(t_start):
+            start_lines.append(line)
+        if not DECIMAL_PATTERN.fullmatch(duration) or Decimal(duration) < 0:
+            duration_lines.append(line)
+        if INTEGER_PATTERN.fullmatch(status):
+            statuses[int(status)] += 1
+        else:
+            status_lines.append(line)
+
+    print(f"Archivo: {path}")
+    print(f"Filas: {rows} · solicitudes enviadas según k6: {sent}")
+    print("Filas por estado_http: "
+          + (", ".join(f"{code}: {n}" for code, n in sorted(statuses.items())) or "ninguna"))
+    print()
+
+    if start_lines:
+        print(f"formato: {len(start_lines)} filas con t_inicio_us no entero "
+              f"(líneas {examples(start_lines)}): FALLA")
+        failures.append("formato")
+
+    # a) Filas frente a solicitudes enviadas, sin tolerancia.
+    if rows != sent:
+        print(f"a) Filas igual a solicitudes enviadas: FALLA ({rows} filas, {sent} enviadas, "
+              f"diferencia {rows - sent:+d})")
+        failures.append("a)")
+    else:
+        print("a) Filas igual a solicitudes enviadas: pasa")
+
+    # b) Campos vacíos.
+    if empty_lines:
+        print(f"b) Campos vacíos: FALLA en {len(empty_lines)} filas "
+              f"(líneas {examples(empty_lines)})")
+        failures.append("b)")
+    else:
+        print("b) Campos vacíos: pasa")
+
+    # c) estado_http entero.
+    if status_lines:
+        print(f"c) estado_http entero: FALLA en {len(status_lines)} filas "
+              f"(líneas {examples(status_lines)})")
+        failures.append("c)")
+    else:
+        print("c) estado_http entero: pasa")
+
+    # d) duracion_ms decimal no negativo.
+    if duration_lines:
+        print(f"d) duracion_ms decimal no negativa: FALLA en {len(duration_lines)} filas "
+              f"(líneas {examples(duration_lines)})")
+        failures.append("d)")
+    else:
+        print("d) duracion_ms decimal no negativa: pasa")
+
+    return failures
+
+
+USAGE = ("uso: validate_capture.py contenedores_<corrida>.csv | orquestador_<corrida>.csv | "
+         "solicitudes_<corrida>.csv <solicitudes_enviadas>")
+
+
 def main(argv):
-    if len(argv) != 2:
-        print("uso: validate_capture.py contenedores_<corrida>.csv | orquestador_<corrida>.csv",
-              file=sys.stderr)
+    if len(argv) not in (2, 3):
+        print(USAGE, file=sys.stderr)
         return 2
     path = argv[1]
+    sent = None
+    if len(argv) == 3:
+        if not INTEGER_PATTERN.fullmatch(argv[2]):
+            print(f"solicitudes enviadas debe ser un entero no negativo: {argv[2]!r}",
+                  file=sys.stderr)
+            return 2
+        sent = int(argv[2])
     try:
         f = open(path, newline="")
     except OSError as e:
@@ -361,12 +461,19 @@ def main(argv):
     with f:
         reader = csv.reader(f)
         header = next(reader, None)
+        # Solo el archivo de k6 recibe las solicitudes enviadas, y siempre las recibe.
+        if (header == REQUESTS_HEADER) != (sent is not None):
+            print(USAGE, file=sys.stderr)
+            return 2
         if header == CONTAINERS_HEADER:
             failures = validate_containers(path, reader)
         elif header == ORCHESTRATOR_HEADER:
             failures = validate_orchestrator(path, reader)
+        elif header == REQUESTS_HEADER:
+            failures = validate_requests(path, reader, sent)
         else:
-            print(f"formato: la cabecera no es la del lector ni la del exportador: {header}")
+            print(f"formato: la cabecera no es la del lector, la del exportador ni la de k6: "
+                  f"{header}")
             print("Resultado: falla en formato")
             return 1
 

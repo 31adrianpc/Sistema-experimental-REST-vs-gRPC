@@ -101,6 +101,13 @@ services:
       file: compose.common.yml
       service: prometheus-export
 
+  # k6 (tarea 4.1.9). Generador de carga y observador, como el lector: se hereda completo de
+  # compose.common.yml, igual que en el despliegue gRPC, y está en el perfil «medicion».
+  k6:
+    extends:
+      file: compose.common.yml
+      service: k6
+
   # Grafana (tarea 4.1.8). Visualización de las pruebas preliminares, no observador de la
   # medición: se hereda completo de compose.common.yml, igual que en el despliegue gRPC, y está
   # en su propio perfil, «visualizacion», de modo que no arranca con up ni con el perfil
