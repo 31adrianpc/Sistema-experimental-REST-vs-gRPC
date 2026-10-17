@@ -19,3 +19,17 @@ server:
   compression:
     enabled: false
   port: 8082
+  # Conexiones de Tomcat, declaradas de forma explícita y no por defecto implícito, con los
+  # mismos valores en los tres workers REST y en los dos orquestadores (entrada 9 de
+  # docs/decisiones-pendientes.md). max-keep-alive-requests -1: sin límite de solicitudes por
+  # conexión. Con el valor por defecto de Tomcat, 100, este worker cerraría cada 100 llamadas
+  # la conexión del orquestador REST, que tendría que abrir otra: en una corrida de 60 s con 10
+  # usuarios virtuales, el orquestador abrió así 19 023 conexiones hacia los tres workers. En
+  # gRPC no ocurre —una conexión HTTP/2 por worker—, y esa diferencia no vendría del protocolo,
+  # sino de un valor por defecto de Tomcat. max-connections y accept-count llevan los valores
+  # por defecto de Spring Boot 4.1.1 (TomcatServerProperties); se declaran para que dejen de ser
+  # implícitos.
+  tomcat:
+    max-keep-alive-requests: -1
+    max-connections: 8192
+    accept-count: 100
