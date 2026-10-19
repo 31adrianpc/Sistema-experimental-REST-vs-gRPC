@@ -2143,6 +2143,11 @@ vale 60, el total enviado. En el paso 2, la lectura siguiente a la reanudación 
 1,05 s y terminaron en 200. La CPU de Prometheus es una primera referencia de su sobrecarga, con
 casi nada de carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1.
 
+**Limitación de esta verificación.** El guion que la ejecutó no está versionado, y de él se
+documentaron las condiciones, no la secuencia exacta de comandos y esperas: no puede reproducirse
+paso a paso desde el repositorio. La prueba preliminar de WP 4.2 vuelve a verificar Prometheus y
+su exportación con el arnés versionado de la tarea 4.1.12.
+
 **Requisitos del registro de ejecución (tarea 4.1.12),** observados en esta verificación:
 
 1. **Prometheus debe estar leyendo antes de que empiece la corrida.** Con 3 s entre su arranque y
