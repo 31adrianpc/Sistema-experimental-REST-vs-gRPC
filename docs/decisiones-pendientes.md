@@ -2250,6 +2250,11 @@ En los paneles de fallos y rechazadas los valores son 0, porque no hubo fallos. 
 completo en el navegador en las dos versiones. Cada despliegue se bajó con
 `--profile medicion --profile visualizacion down`, sin dejar contenedores, redes ni volúmenes.
 
+**Limitación de esta verificación.** El guion que la ejecutó no está versionado, y de él se
+documentaron las condiciones, no la secuencia exacta de comandos y esperas: no puede reproducirse
+paso a paso desde el repositorio. La prueba preliminar de WP 4.2 vuelve a verificar Grafana, que
+en ella se usa para seguir las corridas que lanza el arnés versionado de la tarea 4.1.12.
+
 **La sobrecarga de la captura se mide en la tarea 4.2.1 sin Grafana levantado,** porque la campaña
 no lo usa. Con Grafana en marcha, sus consultas cargarían a Prometheus, en las CPU de los
 observadores, y la sobrecarga medida no sería la de la campaña.
