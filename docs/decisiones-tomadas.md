@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-339`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-359`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -708,3 +708,28 @@ nada que corregir.
 | D-334 | El porqué de cada consulta, en la descripción del panel, en español, porque JSON no admite comentarios | `scattergather.json`, `description` | Iniciativa | *pendiente* |
 | D-335 | La sobrecarga de la captura se mide en la tarea 4.2.1 sin Grafana levantado, porque la campaña no lo usa | — | Decisión del autor (16 oct 2026), a propuesta del asistente | Ver entrada 34 |
 | D-336 | Verificación: guion fuera del repositorio; comprobaciones por la API como usuario anónimo, que incluyen el solo lectura, el inicio de sesión y las conexiones establecidas, leídas en `/proc/net/tcp`; vista del tablero en el navegador | Verificación de la tarea 4.1.8 | Prompt 4.1.8 fija lo básico; lo demás es Iniciativa | *pendiente* |
+
+## 24. k6 y registro de solicitudes (tareas 4.1.1 y 4.1.9)
+
+| ID | Decisión | Dónde | Origen | Justificación |
+|---|---|---|---|---|
+| D-340 | Modelo cerrado: `constant-vus` con N usuarios virtuales y duración fija, sin pausas; N y la duración, por variables de entorno | `measurement/k6/script.js`, `options.scenarios.load` | Decisión del autor (chat de R4) | Ver entrada 35 |
+| D-341 | Plazo de 30 s por solicitud, por encima de los 10 s del orquestador | `script.js`, `PARAMS.timeout` | Decisión del autor (chat de R4) | Ver entrada 35 |
+| D-342 | `productId` determinista entre 1 y 1000, `((i · VUS + v − 1) mod 1000) + 1`; regla provisional | `script.js`, función por defecto | Decisión del autor (chat de R4) para la regla; la fórmula es Iniciativa | Ver entradas 24 y 35 |
+| D-343 | Conexión reutilizada por cada usuario virtual, como hace k6 por defecto; `discardResponseBodies`; solo se registra el código de estado, sin `check()` | `script.js`, `options` y función por defecto | Decisión del autor (chat de R4); sin `check()` es Iniciativa | Ver entrada 35 |
+| D-344 | Contenedor efímero en el perfil `medicion`, CPU 12–15, imagen fijada por digest, en la red del despliegue, sin puertos publicados y con `restart: "no"` | `deploy/compose.common.yml`, `services.k6`; `services.k6.extends` en los dos archivos de Compose | Decisión del autor (chat de R4) | Ver entradas 13 y 35 |
+| D-345 | k6 2.3.0, la estable vigente, y no 1.8.2, de la serie que solo recibe parches de seguridad | `deploy/compose.common.yml`, `services.k6.image` | Iniciativa, aprobada por el autor (16 oct 2026) | Ver entrada 35 |
+| D-346 | Salida CSV nativa de k6 con `timeFormat=unix_nano` y `systemTags` `status` y `error_code`, comprimida con gzip | `measurement/k6/run.sh`, `--out`; `script.js`, `options.systemTags` | Decisión del autor (16 oct 2026), a propuesta del asistente | Ver entrada 35 |
+| D-347 | `gracefulStop` de 35 s, por encima del plazo de 30 s | `script.js`, `options.scenarios.load.gracefulStop` | Decisión del autor (16 oct 2026), a propuesta del asistente | Ver entrada 35 |
+| D-348 | El punto de entrada se niega a arrancar si ya existe la salida en bruto, porque k6 la truncaría | `run.sh` | Decisión del autor (16 oct 2026), a propuesta del asistente | Ver entrada 35 |
+| D-349 | Usuario 1000:1000, para que los archivos de `runs/` sean del dueño del repositorio | `deploy/compose.common.yml`, `services.k6.user` | Decisión del autor (16 oct 2026), a propuesta del asistente | Ver entrada 35 |
+| D-350 | `--no-usage-report`: sin el informe de uso que k6 envía a Grafana al arrancar | `run.sh` | Iniciativa | Ver entrada 35 |
+| D-351 | `--summary-mode=disabled` y `--no-thresholds`, para que la memoria de k6 no crezca con cada solicitud; las solicitudes enviadas se cuentan en las filas `http_reqs` de la salida en bruto | `run.sh`; `measurement/convert_k6.py`, `rows_from` | Decisión del autor (17 oct 2026), a propuesta del asistente; `--no-thresholds`, que la opción exige, es Iniciativa | Ver entrada 35 |
+| D-352 | `mem_limit` y `memswap_limit` de 1 GiB, justificados con la memoria anónima medida; para vigilar k6 se usa `anon`, no `memory.current` | `deploy/compose.common.yml`, `services.k6.mem_limit` | Prompt 4.1.9 pide el valor justificado; la cifra es Iniciativa; la justificación medida, Decisión del autor (17 oct 2026) | Ver entrada 35 |
+| D-353 | Sistema de archivos de solo lectura, `--include-system-env-vars=false`, `--quiet`, el id de corrida solo en el punto de entrada y la duración en segundos enteros | `deploy/compose.common.yml`, `services.k6.read_only`; `run.sh` | Iniciativa | *pendiente* |
+| D-354 | Conversor: `t_inicio_us = (fin_ns − duración_ns) // 1000`, con el fin tomado de la marca de la muestra; `duracion_ms` con sus seis decimales; `estado_http` de `status`. Lee en flujo, escribe completo o nada, no sobrescribe y conserva el orden de k6 | `convert_k6.py` | Prompt 4.1.9 para el formato y para no dejar archivos a medias ni sobrescribir; el cálculo, Decisión del autor (17 oct 2026); el flujo y el orden, Iniciativa | Ver entrada 35 |
+| D-355 | `estado_http` = 0 es la convención de k6 para una solicitud sin respuesta, y cuenta como error en la tasa de error bajo carga | `convert_k6.py`, docstring | Decisión del autor (17 oct 2026) | Ver entrada 35 |
+| D-356 | Validador ampliado a `solicitudes_<corrida>.csv`, con las solicitudes enviadas como argumento: filas = enviadas, sin campos vacíos, `estado_http` entero y `duracion_ms` no negativa | `measurement/validate_capture.py`, `validate_requests` y `main` | Prompt 4.1.9; `t_inicio_us` entero y el recuento por estado son Iniciativa | Ver entrada 35 |
+| D-357 | La coincidencia entre filas y `http_reqs` comprueba la conversión; la captura de k6 se comprueba con el balance de flujo contra el orquestador | — | Decisión del autor (17 oct 2026) | Ver entrada 35 |
+| D-358 | Balance de flujo sobre la corrida completa, con bordes sin carga y exacto; el registro no cierra la ventana tras un tiempo fijo, sino al haber una lectura de Prometheus posterior a la última respuesta, con un límite de espera que, si se supera, invalida la corrida | Requisito de la tarea 4.1.12 | Decisión del autor (17 y 19 oct 2026) | Ver entrada 35 |
+| D-359 | Verificación: arnés fuera del repositorio, con la secuencia exacta registrada en la entrada 35; k6 con el punto de entrada sobrescrito en la invocación, para pasar su id al lector antes de la carga; ventana cerrada 2 s después del fin de k6 | Verificación de la tarea 4.1.9 | Decisión del autor (19 oct 2026) para los 2 s; lo demás es Iniciativa | Ver entrada 35 |

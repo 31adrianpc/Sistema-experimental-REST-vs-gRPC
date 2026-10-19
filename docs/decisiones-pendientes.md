@@ -505,6 +505,12 @@ cuesta algo más en gRPC: llegó unos 0,45 s después de quedar listo el orquest
 0,3 s en REST, con la resolución de unos 60 ms que da el sondeo. Es el costo de la primera
 llamada de cada canal que ya describe esta entrada.
 
+**Arranque en frío bajo carga (tarea 4.1.9).** En `v419-grpc-2` (entrada 35), con el orquestador
+recién arrancado y k6 con 10 usuarios virtuales, hubo 806 respuestas en el primer segundo y 12 554
+por segundo de media en los primeros 10 s, frente a unas 27 700 por segundo al final de la corrida.
+Es un dato de partida para la duración del calentamiento, que se fija con las réplicas
+preliminares de WP 4.2.
+
 **Decisión (R3, 5 oct 2026).** Las observaciones se guardan completas, calentamiento incluido,
 y la fase de cada una se determina en el análisis. La duración del calentamiento se fija con el
 método de eliminación de datos iniciales de Jain (1991, pp. 424–426) sobre las réplicas
@@ -731,7 +737,8 @@ adicionales de la serie, no como resultado.
 
 ## 13. Ubicación del generador de carga
 
-**Estado:** decidido en R4 (14 oct 2026); se aplica en la tarea 4.1.9
+**Estado:** decidido en R4 (14 oct 2026) y aplicado en la tarea 4.1.9, verificado sobre `d4640bd`
+(entrada 35)
 **Momento:** WP 4.1, junto con los límites de recursos.
 
 Debe decidirse si k6 se ejecuta en el host o como un contenedor más dentro de la red de
@@ -755,6 +762,14 @@ con las CPU 6–7 (tarea 4.1.7). Se aplica en la tarea 4.1.9.
 La amenaza que declaran Vairam et al. (2026), un único equipo para todo el experimento, **se
 acota, no se elimina**: los conjuntos de CPU reparten los núcleos, pero no la caché compartida,
 ni el ancho de banda de memoria, ni la pila de red del kernel (entrada 21).
+
+**Aplicación (tarea 4.1.9).** El servicio `k6` de `deploy/compose.common.yml`, heredado por los
+dos despliegues, corre en el perfil `medicion` con las CPU 12–15, en la red del despliegue y sin
+puertos publicados, y alcanza a `orchestrator-service:8080` por su nombre. En la verificación, el
+lector leyó su CPU en su propio cgroup, junto con la de los servicios: entre 1,0 y 2,6 CPU con 10
+usuarios virtuales. Esa cifra plantea su propio riesgo de saturación, registrado en la entrada 35.
+Hay una vía de contención que los conjuntos de CPU no cubren: la escritura a disco de k6, que el
+kernel vacía en hilos no atados a ningún núcleo (entrada 35).
 
 ---
 
@@ -1451,7 +1466,8 @@ y cuenta en la tasa de error bajo carga.
 
 ## 24. Rango de identificadores utilizable por k6
 
-**Estado:** no decidido
+**Estado:** no decidido en cuanto a la regla definitiva; regla provisional aplicada en la tarea
+4.1.9. Corregida el 19 oct 2026: un identificador por encima de 2^53 no produce un 502
 **Momento:** WP 5.2, definición de escenarios de carga, para la decisión definitiva; tarea
 4.1.9, para una regla provisional que necesita el script de R4.
 
@@ -1464,7 +1480,7 @@ respuesta coincida con el de la solicitud, verificación obligatoria según la s
 Anexo D. Un identificador alterado en tránsito dispararía esa verificación y produciría un
 502 por cada solicitud afectada. Esos errores parecerían defectos del sistema medido cuando
 en realidad serían defectos del generador de carga, y contaminarían la tasa de error, que es
-criterio de validez de las corridas.
+criterio de validez de las corridas. *El párrafo es incorrecto: ver la corrección más abajo.*
 
 **A decidir:** o bien acotar los identificadores de los escenarios por debajo de 2^53, o bien
 tratarlos como texto en el generador. Cualquiera de las dos opciones debe ser idéntica en
@@ -1473,6 +1489,21 @@ ambas versiones y quedar declarada.
 **Alcance limitado al generador de carga.** El conjunto de respuestas de referencia de WP 2.2
 sí incluye `Long.MAX_VALUE`, porque lo consume JUnit y no k6. Esa elección no cambia: cubre la
 rama de truncamiento de `PayloadSizePolicy` y no interviene en las corridas de carga.
+
+**Corrección (19 oct 2026): un `productId` mayor que 2^53 no produce un 502.** JavaScript lo
+altera antes de enviarlo: el número que k6 escribe en el cuerpo ya es el redondeado al `double` más
+cercano. El orquestador recibe un identificador ya alterado, pero coherente: lo reenvía a los tres
+workers, que lo devuelven igual, y la verificación de correspondencia pasa. El efecto es una
+sustitución silenciosa con 200, porque se mide otro producto que el previsto, o un 400 si el valor
+redondeado supera el máximo de `Long`. Es peor de lo que decía esta entrada, porque no aparece en
+la tasa de error.
+
+**Regla provisional (tarea 4.1.9).** El script de k6 envía identificadores de 1 a 1000, muy por
+debajo de 2^53: el usuario virtual v (desde 1), en su iteración i (desde 0), envía
+`((i · VUS + v − 1) mod 1000) + 1`. En cada ronda, los VUS usuarios cubren identificadores
+consecutivos, y la secuencia recorre de 1 a 1000 y vuelve a empezar. Es determinista e igual en
+las dos versiones (`measurement/k6/script.js`; entrada 35). La regla definitiva se decide en
+WP 5.2, con los escenarios de carga.
 
 ---
 
@@ -2124,6 +2155,9 @@ casi nada de carga. **No es la comprobación del 5 %**, cuyo método se fija en 
 3. **El despliegue se baja con `--profile medicion down`.** Sin el perfil, `down` no elimina a
    Prometheus, y la red del despliegue queda en uso.
 
+Los requisitos que añadió la verificación de k6, entre ellos el cierre de la ventana con una lectura
+de Prometheus posterior a la última respuesta, están en la entrada 35.
+
 ---
 
 ## 34. Grafana
@@ -2217,13 +2251,264 @@ observadores, y la sobrecarga medida no sería la de la campaña.
 
 ---
 
+## 35. k6: generador de carga y registro de cada solicitud
+
+**Estado:** decidido en R4 (16 oct 2026); implementado en la tarea 4.1.9 sobre `1cb6887`,
+corregido en `f8c6cec` y verificado sobre `d4640bd`, que contiene esa corrección, con la ronda 3
+de la verificación. Sus requisitos se aplican en la tarea 4.1.12, y sus comprobaciones, en WP 4.2
+**Momento:** WP 4.1, tareas 4.1.1 y 4.1.9.
+
+El anexo H fija lo que k6 debe producir. El tiempo de respuesta es el «intervalo entre el envío de
+una solicitud por el generador de carga y la recepción completa de su respuesta» (H.2.1). El
+archivo es `solicitudes_<corrida>.csv`, de k6, con una fila por solicitud: `id_corrida` (texto),
+`t_inicio_us` (entero), `duracion_ms` (decimal) y `estado_http` (entero), con tiempos en
+microsegundos desde el 1 de enero de 1970 (UTC) y decimales con punto (H.5.3). Su número de filas
+coincide con las solicitudes enviadas que informa el propio generador (H.5.4). Esta entrada
+registra cómo se implementa.
+
+**Decisiones del chat de R4 (16 oct 2026).**
+
+- **Modelo cerrado:** N usuarios virtuales que repiten sin pausa enviar, esperar la respuesta y
+  volver a enviar (ejecutor `constant-vus`, duración fija). La concurrencia es N.
+- **Plazo de 30 s por solicitud,** por encima de los 10 s del orquestador, para que k6 nunca corte
+  una solicitud que el sistema iba a completar.
+- **`productId` determinista entre 1 y 1000,** función del usuario virtual y de la iteración, igual
+  en las dos versiones (entrada 24).
+- **Cada usuario virtual reutiliza su conexión,** como hace k6 por defecto.
+- **Solo se registra el código de estado:** el cuerpo se lee entero y se descarta sin analizarlo
+  (`discardResponseBodies`), porque bajo carga no se verifica el servicio prestado incorrectamente
+  (H.1).
+- **Contenedor efímero** del perfil `medicion`, con las CPU 12–15, imagen fijada por digest, en la
+  red del despliegue y contra `http://orchestrator-service:8080/api/products/summary`, sin puertos
+  publicados (entrada 13).
+
+**Qué mide k6 (tarea 4.1.1).** Contrastado con el código fuente de k6 v2.3.0, en el commit
+`e088784`, el mismo que informa la imagen, y con su documentación:
+
+| Pregunta | Respuesta | Fuente |
+|---|---|---|
+| Qué suma `http_req_duration` | Envío, espera y recepción: desde que k6 tiene la conexión (`GotConn`) hasta que termina de leer el cuerpo, también cuando lo descarta. Excluye `http_req_blocked`, que cubre la espera por una conexión libre y, en la primera solicitud de cada conexión, la resolución DNS y el establecimiento TCP | `lib/netext/httpext/tracer.go`, `Trail.Duration`; `request.go` llama a `Done()` después de `readResponseBody`; referencia de métricas |
+| A qué instante corresponde la marca de cada muestra | Al fin de la solicitud: `Time: tr.EndTime`, el `time.Now()` de `Done()`. El inicio es fin − duración, que es exactamente `GotConn` | `tracer.go`; la referencia de métricas dice que la marca se emite al final de la solicitud |
+| Resolución de la marca | Nanosegundos, con `timeFormat=unix_nano` en la salida CSV; la duración sale en ms con seis decimales, es decir, en ns | `internal/output/csv/config.go` y `output.go`; `metrics.D` |
+| Código de una solicitud sin respuesta | `status` 0, con el motivo en `error_code`: 1050 si vence el plazo, con una duración igual al plazo; 1212 si se rechaza la conexión, con duración 0 | `transport.go`; página de códigos de error |
+| Solicitudes enviadas | Una muestra de `http_reqs`, con valor 1, por cada solicitud terminada, con respuesta o sin ella | `tracer.go`, `SaveSamples` |
+| Intervalo por iteración | `iteration_duration`: la ejecución completa de la función del usuario virtual, incluido el JavaScript que arma el cuerpo. No se usa | referencia de métricas |
+
+`http_req_duration` coincide con H.2.1: va del envío a la recepción completa. El único matiz es la
+primera solicitud de cada conexión, que no incluye el establecimiento de la conexión, porque
+ocurre antes del envío. Una prueba de concepto aislada, contra un servidor de juguete, lo
+corroboró: en las 11 solicitudes, el inicio reconstruido cayó entre un `Date.now()` tomado justo
+antes de `http.post` y otro tomado justo después.
+
+**Implementación.**
+
+- **Versión.** k6 2.3.0, la estable vigente; la serie 1.8 solo recibe parches de seguridad. Imagen
+  `grafana/k6:2.3.0@sha256:9c2dee7f8ed74d317e4027c06a10f169b625638189de8d4555d0b3486a5aeb34`, el
+  índice multiplataforma, consultado el 16 oct 2026. Sin extensiones xk6.
+- **Script** (`measurement/k6/script.js`). `constant-vus` con `VUS` y `DURATION_S`, que recibe por
+  variables de entorno, y `gracefulStop` de 35 s: por encima del plazo de 30 s, para que toda
+  solicitud en curso al terminar la duración acabe, con respuesta o con plazo vencido, y quede
+  registrada antes del corte forzoso. Plazo de 30 s, `discardResponseBodies` y `systemTags`
+  `status` y `error_code`. Sin umbrales, sin `check()` y sin pausas.
+  `productId = ((i · VUS + v − 1) mod 1000) + 1`, con v el usuario virtual (desde 1) e i su
+  iteración (desde 0).
+- **Punto de entrada** (`measurement/k6/run.sh`). Recibe `RUN_ID`, `VUS` y `DURATION_S`, los
+  valida y se niega a arrancar si ya existe la salida en bruto, porque k6 la truncaría. Lanza k6
+  con `--summary-mode=disabled --no-thresholds --no-usage-report --include-system-env-vars=false
+  --quiet` y con la salida CSV nativa, `timeFormat=unix_nano`, comprimida por el sufijo `.gz`:
+  `runs/k6_<corrida>.csv.gz`. Sin `--no-usage-report`, k6 enviaría a Grafana un informe de uso al
+  arrancar.
+- **Servicio `k6`** en `deploy/compose.common.yml`, heredado por los dos despliegues: perfil
+  `medicion`, CPU 12–15, usuario 1000:1000, `restart: "no"`, sistema de archivos de solo lectura y
+  sin puertos. Se lanza con
+  `docker compose -f deploy/docker-compose.<versión>.yml run --rm -e RUN_ID=<id> -e VUS=<N> -e DURATION_S=<s> k6`.
+- **Conversor** (`measurement/convert_k6.py`). `t_inicio_us = (fin_ns − duración_ns) // 1000`, con
+  el fin tomado de la marca de cada muestra de `http_req_duration`. `duracion_ms` se copia con sus
+  seis decimales, y `estado_http` sale de la etiqueta `status`. En la misma pasada cuenta las
+  filas `http_reqs`, que son las solicitudes enviadas que informa k6, y escribe ese número en la
+  salida estándar. Lee en flujo, escribe el archivo completo o nada y no sobrescribe.
+- **Validador** (`measurement/validate_capture.py`). Reconoce `solicitudes_<corrida>.csv` por su
+  cabecera y recibe las solicitudes enviadas. Comprueba que las filas sean igual a las enviadas,
+  sin tolerancia; que no haya campos vacíos; que `estado_http` sea entero, y que `duracion_ms` sea
+  un decimal no negativo.
+
+**`estado_http` = 0 es la convención de k6 para una solicitud sin respuesta,** por plazo vencido o
+conexión rechazada, y no un código HTTP. Se mantiene así, declarado, y cuenta como error en la
+tasa de error bajo carga.
+
+**Que las filas coincidan con `http_reqs` comprueba la conversión, no la captura.** Las dos cifras
+salen de las mismas muestras de k6. La comprobación independiente de la captura de k6 es el
+balance de flujo contra el orquestador (H.5.4): las respuestas 200 de k6 frente al aumento de
+`scattergather_fanout_seconds_count`.
+
+**Sin resumen ni umbrales: `--summary-mode=disabled` y `--no-thresholds`.** Con el resumen o con
+los umbrales habilitados, k6 crea un ingestor de métricas que añade cada muestra a su sink
+(`internal/metrics/engine/ingester.go:90`), y el sink de las métricas de tipo Trend guarda cada
+valor para calcular percentiles (`metrics/sink.go:138`). Los umbrales están habilitados por
+defecto aunque el script no defina ninguno, y por eso hace falta también el segundo flag. En la
+primera verificación, con el resumen, la memoria anónima de k6 creció 212 B por solicitud en REST
+y 228 B en gRPC, y su `memory.current` llegó a 457 MiB en un minuto a 27 000 solicitudes por
+segundo: con 1 GiB, k6 habría muerto hacia el tercer minuto. El resumen era de donde salía
+`http_reqs.count`; ahora las solicitudes enviadas se cuentan en la salida en bruto.
+
+**Memoria de k6, medida.** En un ensayo contra gRPC, sin resumen ni umbrales, con N = 10, unas
+28 000 solicitudes por segundo y 300 s, la memoria anónima osciló entre 72 y 132 MiB con los
+ciclos del recolector de Go, sin crecer. La caché de páginas del archivo que escribe k6 se carga a
+su cgroup y crece con él, unos 2 MiB/s a ese ritmo: llegó a 620 MiB, con `memory.current` en
+755 MiB. Con un límite de prueba de 200 MiB, alcanzado a los 40 s, el kernel liberó esa caché
+—`max` de `memory.events` llegó a 6 932 a los 90 s— sin matar a k6 (`oom_kill` 0) y sin cambio
+visible en el ritmo, la mediana ni el p99. Por eso, **para vigilar k6 se usa `anon` de
+`memory.stat`, no `memory.current`**. `mem_limit` queda en 1 GiB, casi ocho veces la memoria
+anónima máxima. La primera justificación, por usuario virtual y medida en una prueba de concepto a
+pocos cientos de solicitudes por segundo, se descartó (aprendizajes de método).
+
+**Verificación.** Tres rondas. En cada versión, con el despliegue, Prometheus y el lector
+levantados, este último sobre siete contenedores, k6 incluido, y k6 con N = 10 durante 60 s:
+
+| Ronda | Corridas | Revisión | Resultado |
+|---|---|---|---|
+| 1 | `v419-rest-1`, `v419-grpc-1` | `1cb6887`, con el resumen activo | Antecedente. Validadores y balance (0) pasan. Dos problemas: k6 abrió 6 412 y 16 287 conexiones en lugar de 10, por `max-keep-alive-requests` de Tomcat (corrección de la tarea 4.1.5, entrada 9), y su memoria crecía con cada solicitud (corrección `f8c6cec`) |
+| 2 | `v419-rest-2`, `v419-grpc-2` | `d4640bd`, que contiene `f8c6cec` | REST pasa todo. gRPC pasa los validadores, pero el balance da **−33**: la ventana terminó con carga |
+| 3 | `v419-rest-3`, `v419-grpc-3` | `d4640bd`, que contiene `f8c6cec` | Pasan todo, con la ventana cerrada 2 s después del fin de k6 |
+
+**La tarea 4.1.9 se da por verificada sobre `d4640bd` con la ronda 3.** La ronda 1, sobre
+`1cb6887` y con el resumen activo, queda como antecedente: sus dos problemas motivaron las dos
+correcciones. `d4640bd` contiene la de k6, `f8c6cec`, y la de Tomcat. La ronda 2 se registra
+porque su −33 es el que motivó el cuarto requisito del final de esta entrada.
+
+En la ronda 1: 640 929 solicitudes en REST y 1 628 312 en gRPC, todas 200; mediana y p99 de
+`duracion_ms`, 0,742 y 4,277 ms en REST y 0,272 y 1,395 ms en gRPC; CPU de k6, 94 y 88 µs por
+solicitud.
+
+Rondas 2 y 3, sobre `d4640bd`; las duraciones, redondeadas a µs:
+
+| | REST-2 | gRPC-2 | REST-3 | gRPC-3 |
+|---|---|---|---|---|
+| Solicitudes, todas 200; filas `http_reqs` = filas convertidas | 647 354 | 1 448 974 | 665 044 | 1 564 940 |
+| Mediana / p99 de `duracion_ms` | 0,719 / 4,362 ms | 0,286 / 1,745 ms | 0,712 / 4,184 ms | 0,274 / 1,462 ms |
+| Validadores de los tres archivos | pasan | pasan | pasan | pasan |
+| Primera lectura de Prometheus antes de la primera solicitud | 7,604 s | 7,488 s | 8,082 s | 7,634 s |
+| Última lectura respecto de la última respuesta | +0,399 s | **−0,487 s** | +1,917 s | +2,366 s |
+| Balance de flujo | 0 | **−33** | 0 | 0 |
+| Conexiones que abre k6 | 10 | 10 | 10 | 10 |
+| Media de k6 / media del fan-out | 0,887 / 0,710 ms | 0,370 / 0,208 ms | 0,863 / 0,691 ms | 0,340 / 0,187 ms |
+| CPU de k6: porcentaje de una CPU; por solicitud | 114,5 %; 106 µs | 251,4 %; 103 µs | 116,0 %; 104 µs | 260,9 %; 99 µs |
+| `anon` de k6: media de los segundos 10–20 de carga / de los últimos 10 s | 27,6 / 27,6 MiB | 66,3 / 70,5 MiB | 32,6 / 33,1 MiB | 72,8 / 81,1 MiB |
+| `memory.current` máximo de k6 | 114 MiB | 186 MiB | 86 MiB | 230 MiB |
+| Salida en bruto por solicitud, comprimida / sin comprimir | 79,1 / 673,0 B | 78,7 / 673,0 B | 79,1 / 673,0 B | 78,6 / 673,0 B |
+
+- **Memoria anónima.** Sube durante los primeros 10 s de carga, el arranque de los usuarios
+  virtuales y del recolector, y después oscila sin tendencia. En gRPC-3, las medias por tramos de
+  10 s son 72,8, 76,6, 78,4, 75,0 y 81,1 MiB; el último tramo lo levanta un único pico de 128 MiB.
+- **Tamaño de la salida.** gzip la reduce unas 8,5 veces: un minuto de gRPC ocupa unos 125 MB
+  comprimido y 1,1 GB sin comprimir.
+
+Método del análisis:
+
+- **Balance.** Cuenta las respuestas 200 de k6 cuyo fin, `t_inicio_us + duracion_ms`, cae entre
+  la primera y la última lectura exportadas, y lo compara con el aumento de
+  `scattergather_fanout_seconds_count` entre esas dos lecturas.
+- **Media del fan-out:** aumento de `_sum` entre aumento de `_count`.
+- **CPU de k6:** diferencia de `usage_usec` entre la primera y la última pasada del lector dentro
+  de la carga.
+- **Percentiles:** por rango más cercano.
+
+**El −33 de `v419-grpc-2`.**
+
+- **Qué pasó.** La última lectura de Prometheus de la ventana cayó 0,487 s antes de la última
+  respuesta de k6, y quedaron fuera 13 487 respuestas: las que terminan, según
+  `t_inicio_us + duracion_ms`, después de la marca de esa lectura.
+- **Por qué 13 487 y no 0,487 × 24 150 ≈ 11 800.** El ritmo medio de la corrida incluye el
+  arranque en frío. Al final, el ritmo era de 27 687 por segundo, entre 2 283 y 2 920 respuestas
+  por tramo de 100 ms alrededor de la lectura, y 0,487 × 27 687 ≈ 13 487.
+- **Causa.** Sin el resumen, k6 termina en cuanto acaba la carga, y el arnés fijaba el fin de la
+  ventana unos 0,1 s después. Que cayera una lectura en ese hueco era cuestión de suerte: en
+  `v419-rest-2` cayó una a +0,399 s. En la ronda 1, escribir el resumen daba más de 1 s de margen.
+- **Por qué el desvío cabe en el efecto de borde.** Con N = 10 hay a lo sumo 10 solicitudes en
+  curso en el borde. A eso se suma el desfase de las marcas de Prometheus: ajusta la marca de cada
+  lectura hasta 2 ms para alinearla con la hora programada (opción oculta
+  `scrape.adjust-timestamps`, activa por defecto; `cmd/prometheus/main.go:609-613` en la 3.13.4).
+  A 24 000 – 27 000 solicitudes por segundo, 2 ms son unas 50.
+- **Comprobación previa.** En una subventana interior de `v419-grpc-1`, con los dos bordes en
+  carga, la diferencia fue de −11 o +12 según qué lecturas se tomaran como bordes.
+
+**Arnés de la verificación.** Es un guion fuera del repositorio; esta es su secuencia exacta en la
+ronda 3, la misma en las dos versiones. `dc` abrevia
+`docker compose -f deploy/docker-compose.<versión>.yml`.
+
+1. `dc up -d --build` y `dc up -d prometheus`.
+2. Esperar una lectura de Prometheus con `up` = 1: `docker exec <prometheus> wget -qO-
+   'http://localhost:9090/api/v1/query?query=up'`, cada segundo, hasta 60 intentos. Bastaron 7.
+3. Obtener con `docker inspect` los ids completos de los cuatro servicios y de Prometheus.
+4. Tomar `T_LAUNCH`, el instante actual en µs, y lanzar k6 con el punto de entrada sobrescrito
+   solo en la invocación:
+   `dc run -d --rm -e RUN_ID=<id> -e VUS=10 -e DURATION_S=60 --entrypoint /bin/sh k6 -c 'sleep 8; /bin/sh /opt/measurement/k6/run.sh; rc=$?; echo "k6 rc=$rc"; sleep 15; exit $rc'`.
+   La pausa inicial de 8 s permite pasar su id al lector antes de la carga; la final, de 15 s,
+   mantiene vivo su cgroup hasta que se detiene el lector.
+5. Lanzar el lector con los seis ids: `dc run -d --rm cgroup-reader <id> /runs
+   orchestrator-service=<id> catalog-service=<id> inventory-service=<id> pricing-service=<id>
+   prometheus=<id> k6=<id>`.
+6. Esperar la línea `k6 rc=` en `docker logs` del contenedor de k6.
+7. Esperar 2 s sin carga.
+8. Detener al lector con `docker stop` y tomar `T_END`, el instante actual en µs.
+9. Exportar: `dc run --rm prometheus-export <id> <T_END> <(T_END − T_LAUNCH) en s>`.
+10. Esperar a que el contenedor de k6 termine (`docker wait`) y bajar el despliegue con
+    `dc --profile medicion --profile visualizacion down`.
+11. `python3 measurement/convert_k6.py <id>`, que da las solicitudes enviadas, y
+    `python3 measurement/validate_capture.py` sobre los tres archivos.
+
+En las rondas 1 y 2 faltaba el paso 7. En la ronda 1, además, el paso 6 esperaba el archivo del
+resumen y el fin del proceso k6.
+
+**Para WP 4.2.**
+
+- **CPU de k6 por solicitud y riesgo de que k6 se sature antes que el sistema.** k6 gastó entre 88
+  y 106 µs de CPU por solicitud en las seis corridas. Con N = 10, en gRPC ya usó el 60–65 % de sus
+  4 CPU. Con unos 100 µs por solicitud, su techo ronda las 40 000 solicitudes por segundo. A mayor
+  concurrencia, k6 podría saturarse antes que el sistema y convertirse en el cuello de botella
+  medido: hay que vigilar su CPU en cada corrida y fijar un criterio de validez.
+- **Variación entre corridas.** El ritmo de gRPC varió entre unas 24 000 y 28 000 solicitudes por
+  segundo, y el costo de k6, entre 88 y 106 µs por solicitud. Se observó con el regulador de CPU en
+  `powersave` y el turbo activo, sin la configuración del equipo de la entrada 31. No se atribuye a
+  nada.
+- **Escritura a disco de k6.** A 27 000 solicitudes por segundo, k6 escribe unos 2 MiB/s
+  comprimidos. Las páginas sucias las vacía el workqueue `writeback` del kernel, cuyos hilos no
+  están atados a ningún núcleo y pueden ejecutarse en los del orquestador. Hay que comprobar su
+  costo y, si hace falta, confinarlo con `/sys/devices/virtual/workqueue/writeback/cpumask` durante
+  las sesiones (entrada 31).
+- **Arranque en frío, como dato de partida para el calentamiento (entrada 10).** En
+  `v419-grpc-2`, con el orquestador recién arrancado, hubo 806 respuestas en el primer segundo y
+  12 554 por segundo de media en los primeros 10 s, frente a unas 27 700 por segundo al final.
+
+**Requisitos del registro de ejecución (tarea 4.1.12).**
+
+1. **Orden de arranque de k6 y el lector.** `compose run` arranca la carga en cuanto crea el
+   contenedor de k6, y su id solo existe a partir de ese momento; el lector, en cambio, necesita
+   los ids al arrancar. El registro debe obtener el id de k6 antes de la carga. En la verificación
+   se resolvió sobrescribiendo el punto de entrada con una pausa inicial (paso 4 del arnés); el
+   registro necesita una solución versionada.
+2. **Fin de la ventana del cgroup de k6.** Con `--rm`, el cgroup de k6 desaparece en cuanto el
+   contenedor termina. Si el lector sigue activo, anota `contenedor_desaparecido`, faltan lecturas
+   de k6 en las últimas pasadas y el validador falla en a). El lector debe detenerse antes de que
+   desaparezca el contenedor de k6.
+3. **Balance de flujo sobre la corrida completa, con bordes sin carga y exacto.** El criterio de
+   H.5.4 se aplica entre una lectura de Prometheus anterior a la primera solicitud y otra
+   posterior a la última respuesta, y la diferencia debe ser 0. Con un borde en carga no puede ser
+   exacto: entran las solicitudes en curso y el desfase de hasta 2 ms de las marcas de Prometheus.
+4. **El registro no cierra la ventana tras un tiempo fijo.** Espera hasta que haya una lectura de
+   Prometheus posterior a la última respuesta de k6, con un límite de espera. Si se supera, la
+   corrida queda inválida, con su causa registrada. Los 2 s fijos del arnés de verificación
+   bastaron, pero no lo garantizan.
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
 
 - **Una afirmación sobre el comportamiento del sistema vale para el escenario en que se
   midió.** Extenderla a otro escenario es una inferencia, y debe marcarse como tal hasta que se
-  compruebe. Cinco afirmaciones se han corregido por no hacerlo:
+  compruebe. Seis afirmaciones se han corregido por no hacerlo:
   - El grupo de hilos de Netty del cliente gRPC (entrada 19, corregida en la tarea 2.3.4). Se
     afirmó que arrancaba completo con la primera llamada; lo que arranca los hilos es el
     reparto de los temporizadores de deadline entre sus bucles.
@@ -2248,6 +2533,11 @@ Lecciones que no son decisiones ni correcciones de un texto concreto, sino de c�
     medida. Se sustituyó por la afirmación cualitativa que de verdad sostiene la evidencia —que
     hubo descargas, luego la caché no lo contenía todo—, sin volver a construir para recuperar
     el número.
+  - La memoria de k6 (entrada 35, corregida en la tarea 4.1.9). Su límite se justificó como
+    función del número de usuarios virtuales, con una prueba de concepto contra un servidor de
+    juguete a unos cientos de solicitudes por segundo. Contra el sistema, a 10 000 – 27 000
+    solicitudes por segundo, la memoria crecía con cada solicitud por el resumen de k6, algo que
+    a aquel ritmo y en 20 s no se veía.
 
 ---
 
@@ -2357,8 +2647,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, a aplicar en la tarea 4.1.12), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12), 35 (CPU de k6 por solicitud y riesgo de saturación, variación entre corridas y escritura a disco de k6, a comprobar) |
+| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |
