@@ -255,6 +255,10 @@ estar declarados explícitamente en configuración, nunca por defecto implícito
   entre las dos versiones**.
   Sus valores, junto con los flags de la JVM, están en `deploy/compose.common.yml`, y los
   dos despliegues los heredan de ahí con `extends`.
+- Los parámetros de conexión de Tomcat (`server.tomcat.max-keep-alive-requests`,
+  `max-connections` y `accept-count`) están declarados en el `application.yml` de los cinco
+  servicios con Tomcat —los dos orquestadores y los tres workers REST— y deben ser iguales en
+  todos. La entrada 9 de `docs/decisiones-pendientes.md` explica por qué.
 - Puertos (decisión de implementación, no está en el documento de diseño):
   orchestrator 8080, catalog 8081, inventory 8082, pricing 8083.
 

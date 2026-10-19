@@ -151,7 +151,8 @@ anterior, que situaba la medición en WP 2.3.
 ## 5. Límites de recursos, imagen base y flags de JVM
 
 **Estado:** decidido en R4 (14 oct 2026) y aplicado en la tarea 4.1.5; los valores de memoria y
-de heap son tentativos y los confirma WP 4.2
+de heap son tentativos y los confirma WP 4.2. Corregido el 19 oct 2026 con los parámetros de
+conexión de Tomcat, verificados sobre `d4640bd` (entrada 9)
 **Momento:** WP 4.1 (21 sep – 11 oct 2026); confirmación de la memoria en WP 4.2.
 
 Los límites de CPU y memoria por contenedor no son detalles de despliegue: condicionan
@@ -234,6 +235,12 @@ con el árbol limpio y las ocho imágenes construidas con `--no-cache`, en las d
 **Consecuencia declarada (entradas 18 y 19).** Elegir 4 CPU para el orquestador fija en 4 los
 hilos de E/S del cliente gRPC y las arenas del asignador de buffers que escalan con ellas.
 
+**Corrección de la tarea 4.1.5 (19 oct 2026, verificada sobre `d4640bd`).** Los parámetros de esta
+entrada no incluían los de conexión de Tomcat, que seguían con su valor por defecto implícito.
+`max-keep-alive-requests`, `max-connections` y `accept-count` quedan declarados en los dos
+orquestadores y en los tres workers REST; el motivo, los valores y la medición antes y después
+están en la entrada 9.
+
 ---
 
 ## 6. Compatibilidad Mockito / JUnit
@@ -311,7 +318,11 @@ siguientes, 4.
 
 ## 9. Verificar el tope de conexiones del cliente HTTP
 
-**Estado:** pendiente
+**Estado:** parcialmente cerrada: los parámetros de conexión de Tomcat quedan declarados en la
+corrección de la tarea 4.1.5, verificada sobre `d4640bd`. Siguen abiertos los otros tres topes
+—conexiones del cliente HTTP del JDK, descriptores de archivo y puertos efímeros—, que se
+comprueban contra el nivel máximo de concurrencia de WP 5.2; lo que hace falta para cerrarla está
+al final de la entrada
 **Momento:** antes de las corridas de R6. El plan de R4 (13 oct 2026) no la incluye en la
 validación de R4.
 
@@ -333,7 +344,7 @@ en cuatro lugares distintos:
 | Conexiones concurrentes del cliente de la JDK | Orquestador | Sin verificar |
 | Descriptores de archivo | Contenedor del orquestador | Sin verificar |
 | Puertos efímeros | Kernel del host | Sin verificar |
-| `max-connections` y `accept-count` de Tomcat | Los tres workers | **Por defecto implícito** |
+| `max-connections` y `accept-count` de Tomcat | Los tres workers REST y los dos orquestadores | **Declarados** en la corrección de la tarea 4.1.5 (`d4640bd`), con su valor por defecto |
 | Flujos concurrentes por conexión, versión gRPC | Los tres workers gRPC | **Sin tope**: verificado en la tarea 2.3.4 |
 
 El cuarto merece atención especial: los `application.yml` de los workers no lo declaran, de
@@ -354,6 +365,99 @@ grpc-java 1.83.1 fija por defecto `maxConcurrentCallsPerConnection` en `Integer.
 soporte de Spring no ofrece propiedad para cambiarlo, y los workers lo anuncian así en la red
 —`SETTINGS_MAX_CONCURRENT_STREAMS` = 2 147 483 647, capturado en la tarea 2.3.4—. El cliente
 gRPC no tiene tope propio: respeta el que anuncia el servidor.
+
+**Corrección de la tarea 4.1.5 (19 oct 2026, verificada sobre `d4640bd`): conexiones de Tomcat
+declaradas.** La verificación de k6 (tarea 4.1.9, sobre `1cb6887`) encontró que k6 abría una
+conexión nueva cada 100 solicitudes, cuando se esperaba una por usuario virtual. La causa es
+`server.tomcat.max-keep-alive-requests`, que ningún servicio declaraba: con su valor por defecto,
+100, Tomcat cierra la conexión después de atender 100 solicitudes en ella. Afectaba a los dos
+tramos con Tomcat: el de k6 al orquestador, en las dos versiones, y el del orquestador a los
+workers, solo en REST, porque en gRPC el orquestador mantiene una conexión HTTP/2 por worker. En
+el tramo interno, solo REST pagaba ese costo, y no venía del protocolo, sino de un valor por
+defecto de Tomcat.
+
+Se declaran tres valores en `server.tomcat`, en el `src/main/resources/application.yml` de los
+cinco servicios con Tomcat: `rest/orchestrator-rest`, `grpc/orchestrator-grpc`,
+`rest/catalog-rest`, `rest/inventory-rest` y `rest/pricing-rest`. Los workers gRPC no usan
+Tomcat: su servidor gRPC corre sobre Netty.
+
+| Propiedad | Valor declarado | Valor por defecto |
+|---|---|---|
+| `max-keep-alive-requests` | -1, sin límite de solicitudes por conexión | 100 |
+| `max-connections` | 8192 | 8192 |
+| `accept-count` | 100 | 100 |
+
+Los valores por defecto se comprobaron en el código de la versión en uso: `TomcatServerProperties`,
+de Spring Boot 4.1.1, que los aplica sobre Tomcat 11.0.24. El -1 llega a Tomcat tal cual:
+`TomcatWebServerFactoryCustomizer` lo traslada sin la condición de valor positivo que pone a los
+otros dos. `max-connections` y `accept-count` conservan su valor; se declaran para que dejen de
+ser implícitos.
+
+**Conexiones antes y después.** Conexiones TCP de una corrida de k6 de 60 s con 10 usuarios
+virtuales, como diferencia de `ActiveOpens` y `PassiveOpens` en `/proc/<pid>/net/snmp` —los
+contadores del espacio de red del contenedor— leídos desde el equipo antes y después de la
+corrida. Antes, sobre `f8c6cec`; después, sobre `d4640bd`, con las imágenes reconstruidas:
+
+| | REST antes | REST después | gRPC antes | gRPC después |
+|---|---|---|---|---|
+| Orquestador → workers (`ActiveOpens` del orquestador) | 19 023 | 30 | 3 | 3 |
+| Cada worker (`PassiveOpens`) | 6 340 – 6 342 | 10 | 1 | 1 |
+| k6 → orquestador (`PassiveOpens` del orquestador) | 6 341 | 10 | 15 288 | 10 |
+| Solicitudes, todas 200 | 633 704 | 660 582 | 1 528 312 | 1 565 624 |
+
+El cálculo lo explica. Con el valor por defecto, cada tramo con Tomcat abre una conexión nueva
+cada 100 solicitudes, más las iniciales: 633 704 / 100 ≈ 6 337 en cada worker REST y en el
+orquestador desde k6, y tres veces eso, ≈ 19 011, del orquestador REST hacia los workers; en
+gRPC, 1 528 312 / 100 ≈ 15 283 desde k6, y 3 hacia los workers, porque gRPC no pasa por Tomcat
+en ese tramo. Con -1, cada conexión dura toda la corrida: k6 abre una por usuario virtual, y el
+orquestador REST, una por cada llamada simultánea a cada worker, 10 con 10 usuarios virtuales.
+Las diferencias de solicitudes entre corridas no se atribuyen al cambio: es una sola corrida
+de cada caso.
+
+Secuencia de cada medición, con un guion fuera del repositorio: `docker compose -f
+deploy/docker-compose.<versión>.yml up -d --build`; 10 s de espera; lectura de los contadores
+de los cuatro servicios; `docker compose -f ... run --rm -e RUN_ID=<id> -e VUS=10 -e
+DURATION_S=60 k6`; segunda lectura; `measurement/convert_k6.py` para el recuento de solicitudes;
+`down` con los perfiles `medicion` y `visualizacion`.
+
+**Suite completa sobre `d4640bd`.** `./mvnw -B -Pe2e verify` contra cada despliegue, como en la
+tarea 4.1.10: BUILD SUCCESS en las dos versiones; 54 pruebas unitarias y 12 de extremo a
+extremo —11 ejecutadas y 1 omitida a propósito, la misma de R2—, sin fallos. Corte del caso 4:
+10 007 ms en REST y 10 012 ms en gRPC; tres workers congelados: 10 012 y 10 019 ms; mediana del
+camino feliz: 4,538 y 3,869 ms. Tasa de error funcional: 0 %.
+
+**El tiempo de inactividad de las conexiones queda con su valor por defecto, en las dos
+versiones, por decisión** (autor, 19 oct 2026), no por omisión. Comprobado en el código de las
+versiones en uso:
+
+| Extremo | Versión | Tiempo de inactividad |
+|---|---|---|
+| Tomcat, en los dos orquestadores y en los workers REST | las dos | 60 s: `keep-alive-timeout` sin declarar toma el valor de `connection-timeout`, que Spring Boot no fija y Tomcat 11.0.24 pone en 60 s (`AbstractHttp11Protocol`) |
+| Cliente HTTP del JDK, en el orquestador REST | REST | 30 s: `jdk.httpclient.keepalive.timeout` (`HttpClientImpl`, OpenJDK 21) |
+| Canal gRPC del orquestador | gRPC | 20 s, declarado en `spring.grpc.client.channel.*.idle.timeout` con el valor por defecto de Spring Boot 4.1.1 (`GrpcClientProperties.Channel.Idle`); el de grpc-java 1.83.1 sería 30 min |
+| Servidor gRPC de los workers, Netty | gRPC | sin límite: `spring.grpc.server.keepalive.connection.max-idle-time` no tiene valor en Spring Boot 4.1.1, y grpc-java 1.83.1 deja `maxConnectionIdle` desactivado (`NettyServerBuilder`) |
+
+Bajo carga continua ninguno actúa, porque las conexiones nunca quedan inactivas; a lo sumo
+obligan a reconectar al inicio de cada corrida, y el calentamiento lo absorbe (entrada 10).
+
+**Qué queda abierto y qué hace falta para cerrarla.** Siguen sin verificar los otros tres topes
+de la tabla. Los tres dependen del nivel máximo de concurrencia de la campaña, que se fija en
+WP 5.2, y se comprueban antes de la campaña de R6:
+
+- **Conexiones concurrentes del cliente HTTP del JDK.** Comprobar en el código de OpenJDK 21 que
+  el cliente no limita las conexiones activas por destino, y medir, con k6 al nivel máximo, que
+  el orquestador REST abre hacia cada worker tantas conexiones como llamadas simultáneas: en la
+  medición de esta corrección, 10 con 10 usuarios virtuales.
+- **Descriptores de archivo del contenedor del orquestador.** Leer `Max open files` en
+  `/proc/<pid>/limits` del orquestador y comprobar que supera con holgura las conexiones abiertas
+  al nivel máximo: las de k6, más, en REST, las que abre hacia los workers.
+- **Puertos efímeros.** Leer `net.ipv4.ip_local_port_range` en el espacio de red de k6 y en el del
+  orquestador, y comprobar que el rango supera las conexiones salientes al nivel máximo. Con las
+  conexiones persistentes, ese consumo queda acotado por la concurrencia y no por el número de
+  solicitudes.
+
+La entrada se cierra cuando los tres estén comprobados por encima del nivel máximo, con su
+resultado registrado aquí.
 
 ---
 
@@ -2256,5 +2360,5 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (decidida; a aplicar en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (abierta: regla provisional para el script de la tarea 4.1.9), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), C3 (resuelta) |
 | Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta), 30 (abierta, ampliada) |
-| Antes de la campaña R6 | 9 (abierta, ampliada), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
+| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

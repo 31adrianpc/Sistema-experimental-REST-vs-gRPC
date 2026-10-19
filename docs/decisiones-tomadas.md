@@ -32,7 +32,7 @@ libre, aunque se inserte en medio de una sección. Una fila eliminada deja su n�
 reutilizar. En consecuencia, los identificadores de una sección no tienen por qué ser
 consecutivos ni estar ordenados, y no hay que corregirlos cuando dejen de estarlo.
 
-**Último identificador asignado: `D-317`.** Se actualiza al añadir cada fila, y es
+**Último identificador asignado: `D-339`.** Se actualiza al añadir cada fila, y es
 el que fija el siguiente número libre. No basta con tomar el mayor de los que aparecen en la
 tabla más uno: si se eliminara la fila con el número más alto, ese cálculo reutilizaría su
 identificador.
@@ -629,6 +629,9 @@ nada que corregir.
 | D-273 | Los valores comunes a los cuatro servicios se escriben una sola vez, en un fragmento YAML (`x-servicio-medido`) que cada servicio incorpora con `<<:`; cada servicio declara solo su `cpuset` | `deploy/compose.common.yml`, `x-servicio-medido` | Iniciativa | *pendiente* |
 | D-274 | Orden de la verificación en cada despliegue: cgroups, 20 solicitudes, hilos y memoria, flags de la JVM y suite. Así ni la JVM auxiliar del paso de los flags ni los reinicios de workers que provoca la suite alteran las lecturas de hilos y memoria | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
 | D-275 | Hilos contados desde el host en `/proc/<pid>/task/*/comm` y agrupados por prefijo, porque el kernel trunca los nombres a 15 caracteres y la imagen no tiene `jstack` | Verificación de la tarea 4.1.5 | Iniciativa | *pendiente* |
+| D-337 | Corrección (19 oct 2026): `server.tomcat.max-keep-alive-requests` -1, `max-connections` 8192 y `accept-count` 100 en los dos orquestadores y en los tres workers REST; los dos últimos con su valor por defecto de Spring Boot 4.1.1, para que dejen de ser implícitos | `src/main/resources/application.yml` de `orchestrator-rest`, `orchestrator-grpc`, `catalog-rest`, `inventory-rest` y `pricing-rest`, `server.tomcat` | Decisión del autor (17 oct 2026), tras la verificación de la tarea 4.1.9 | Ver entrada 9 |
+| D-338 | Tiempo de inactividad de las conexiones con su valor por defecto, en las dos versiones: 60 s en Tomcat y 30 s en el cliente HTTP del JDK; en gRPC, 20 s en el canal del cliente, declarados con el valor por defecto de Spring Boot 4.1.1 (el de grpc-java sería 30 min), y sin límite en el servidor Netty. Comprobados en el código de las versiones en uso. No actúa bajo carga continua; la reconexión al inicio de una corrida la absorbe el calentamiento | — | Decisión del autor (19 oct 2026) | Ver entrada 9 |
+| D-339 | Verificación de la corrección: conexiones TCP de una corrida de 60 s con N = 10, de `ActiveOpens` y `PassiveOpens` en `/proc/<pid>/net/snmp`, antes (`f8c6cec`) y después (`d4640bd`); suite completa sobre `d4640bd`; guion fuera del repositorio | Verificación de la corrección de la tarea 4.1.5 | Decisión del autor (17 oct 2026) para `ActiveOpens` del orquestador y la suite; `PassiveOpens` de cada servicio es Iniciativa | Ver entrada 9 |
 
 ## 21. Lector de cgroups y validador de captura (tarea 4.1.11)
 

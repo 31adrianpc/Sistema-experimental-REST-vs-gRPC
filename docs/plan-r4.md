@@ -55,6 +55,9 @@ lecturas crudas, y la tarea 4.1.7 lo aplica.
 contingencia del riesgo 1 del Anexo A: Grafana queda en paneles básicos, y su aprendizaje se
 redujo a lo que exigió la tarea 4.1.8, que lo aplica.
 
+**La tarea 4.1.5 se corrigió el 19 oct 2026**, con los parámetros de conexión de Tomcat; su revisión
+verificada pasa a ser `d4640bd` (entrada 9 de `decisiones-pendientes.md`).
+
 ## Desglose de WP 4.2
 
 | ID | Tarea | Estado |
