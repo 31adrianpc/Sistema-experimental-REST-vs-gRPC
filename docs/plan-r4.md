@@ -20,7 +20,7 @@ medición, en este repositorio, y el reporte de prueba preliminar de validación
 
 | ID | Paquete | Horas | Ventana | Estado |
 |---|---|---|---|---|
-| WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | En curso |
+| WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | Cerrado |
 | WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | Pendiente |
 
 Los desgloses y la actividad V4.1 reproducen literalmente los identificadores y los nombres
@@ -41,7 +41,7 @@ de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
 | 4.1.9 | Configurar k6 con script que envía solicitudes al orquestador y registra cada una en CSV | Cerrada |
 | 4.1.10 | Instrumentar el punto de medición del fan-out en domain y ejecutar la suite de R2 como prueba de regresión | Cerrada |
 | 4.1.11 | Implementar y verificar el lector de cgroups | Cerrada |
-| 4.1.12 | Implementar el registro de ejecución de las corridas | Pendiente |
+| 4.1.12 | Implementar el registro de ejecución de las corridas | Cerrada |
 
 **La tarea 4.1.1 está cerrada sin commit propio; no es una tarea omitida.** El aprendizaje de k6
 —qué intervalo registra, a qué instante corresponde la marca de cada muestra, con qué resolución
@@ -59,6 +59,11 @@ lecturas crudas, y la tarea 4.1.7 lo aplica.
 **La tarea 4.1.4 está cerrada sin commit propio; no es una tarea omitida.** Se aplicó la
 contingencia del riesgo 1 del Anexo A: Grafana queda en paneles básicos, y su aprendizaje se
 redujo a lo que exigió la tarea 4.1.8, que lo aplica.
+
+**La tarea 4.1.12 se verificó sobre `3c97222`** (entrada 36 de `decisiones-pendientes.md`). Se
+implementó en `b828472` y se corrigió en `3c97222`: sudo dejaba el terminal en modo crudo, y se
+añadió la negativa a correr con contenedores ajenos en marcha. Las corridas `v4112-p0001` y
+`v4112-p0002`, sobre `b828472`, son válidas y anteriores a esa corrección.
 
 **La tarea 4.1.5 se corrigió el 19 oct 2026**, con los parámetros de conexión de Tomcat; su revisión
 verificada pasa a ser `d4640bd` (entrada 9 de `decisiones-pendientes.md`).
@@ -168,3 +173,34 @@ después de la tarea 5.2.2.
 
 Las entradas 9 y 14 decían «idealmente durante la validación de R4»; este plan las deja para
 antes de la campaña de R6.
+
+**Datos de las verificaciones de WP 4.1.** No están versionados: `runs/` está en `.gitignore`, y
+los datos solo existen en el equipo de medición. Los de las tareas anteriores a la 4.1.12 están
+en `runs/wp41/`, con sus nombres originales: `v4111-*`, de la 4.1.11 (entrada 32); `v417-*`, de
+la 4.1.7 (entrada 33); `v415-*-antes` y `v415-*-despues`, de la corrección de la 4.1.5 (entrada
+9); y `v419-*-1` a `-3`, las tres rondas de la 4.1.9 (entrada 35), con los dos resúmenes de k6 de
+la ronda 1. Los de la 4.1.12 están en `runs/v4112-p*/`, una carpeta por corrida, con su fila en
+`runs/corridas.csv`, y sus listas en `runs/listas/` (entrada 36).
+
+## Ediciones del documento de tesis para la redacción de R4
+
+Cambios que las decisiones de R4 imponen al texto del documento de tesis, que no se versiona en
+este repositorio. Se aplican al redactar R4, y cada uno remite a la entrada de
+`decisiones-pendientes.md` o a la decisión que lo origina.
+
+| Lugar | Edición | Origen |
+|---|---|---|
+| Anexo A, riesgo 2 | `--cpus` y `--memory` pasan a ser conjuntos de CPU sobre núcleos P completos, sin cuota, y límite de memoria sin swap | Entradas 5 y 20; tarea 4.1.5 |
+| Anexo A, Tabla A.13 | «Retención de componentes» en lugar de «actualizaciones suspendidas»: se retienen el kernel y Docker; las actualizaciones automáticas de seguridad siguen activas para el resto | Entrada 31 |
+| Anexo H, H.2.1, uso de CPU | El denominador del porcentaje es el número de núcleos del conjunto de CPU del contenedor, no un límite de CPU, porque no hay cuota | Entradas 5 y 20 |
+| Anexo H, H.3 y Tabla H.7 | Las series del orquestador incluyen el heap usado y el reservado | Entradas 18 y 27; tarea 4.1.6 |
+| Anexo H, H.4 y Tabla H.7 | El lector lee siete contenedores —los cuatro servicios, k6, Prometheus y él mismo—, no cuatro | Entrada 32 |
+| Anexo H, H.3, Tabla H.6, fila de Grafana | Dice «Muestra las series durante las corridas; no es fuente de datos del análisis». Pasa a solo exploración manual, sobre un despliegue levantado a mano, fuera del registro de ejecución; sigue sin ser fuente de datos del análisis | Entrada 34 («Solo exploración manual»); D-318 |
+| Anexo H, H.2.5 y Tabla H.5 | Causas de invalidez nuevas: muerte de cualquier contenedor, observadores incluidos; `up` ≠ 1; límite de espera superado; cambio del estado del equipo durante la corrida; fallo de un observador, dentro de la captura. Los vencimientos se cuentan en toda la corrida, no solo en la medición. Las corridas interrumpidas y abortadas se registran como no válidas, y una abortada o un cambio del equipo detienen la sesión | Entrada 36 |
+| Anexo H, H.5.4 | El balance de flujo se comprueba sobre la corrida completa, entre una lectura de Prometheus anterior a la primera solicitud y otra posterior a la última respuesta, con 2 ms de margen, y debe ser exacto | Entradas 35 (requisito 3) y 36 |
+| Anexo H, H.5.3 | Definiciones de los campos de `corridas.csv`, con L0 —la primera solicitud registrada por k6— y el recorte de las marcas de medición a [`t_inicio_us`, `t_fin_us`]; valores definidos para los campos no obtenidos en las corridas interrumpidas y abortadas | Entrada 36, «Definiciones de los campos de `corridas.csv`» |
+| Anexo H, H.2.1, tiempo de respuesta | El anexo deja pendiente: «Qué instante exacto registra el generador de carga al inicio del intervalo se verifica en R4». Verificado: k6 registra el instante en que tiene la conexión y empieza a enviar (`GotConn`), y el fin, al terminar de leer el cuerpo; en la primera solicitud de cada conexión, el intervalo no incluye el establecimiento de la conexión, que ocurre antes del envío | Entrada 35, «Qué mide k6» |
+| Anexo H, H.5.3, `solicitudes_<corrida>.csv` | `estado_http` = 0 es la convención de k6 para una solicitud sin respuesta, por plazo vencido o conexión rechazada, y cuenta como error | Entrada 35; D-355 |
+| Anexo H, H.5.3, `orquestador_<corrida>.csv` | Se exporta también `up`; `etiquetas` se escribe como `clave=valor` ordenadas y unidas por `;`, o `-` si la serie no tiene | Entrada 33; D-303 y D-304 |
+| Anexo H, H.5.3, `contenedores_<corrida>.csv` | `memory.current` se escribe con el campo `current`; y el lector escribe además `incidencias_<corrida>.csv` | Entrada 32; D-279 y D-293 |
+| Anexo H, H.5.3 | Cada corrida guarda sus archivos en `runs/<id_corrida>/`, junto con `metadatos_<id>.json` y `registro_<id>.log` | Entrada 36 |

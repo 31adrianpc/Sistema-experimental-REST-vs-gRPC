@@ -1462,6 +1462,8 @@ límite de memoria, el mismo suceso recibe tratamiento distinto en cada versión
 como vencimiento e invalida la corrida por la regla de la entrada 16; en gRPC aparece como error
 y cuenta en la tasa de error bajo carga.
 
+**Worker detenido bajo carga (tarea 4.1.12):** ver la observación de la entrada 36.
+
 ---
 
 ## 24. Rango de identificadores utilizable por k6
@@ -1943,13 +1945,15 @@ llamadas *fail-fast*, pero el código de estado exacto no se registró, de modo 
 sigue siendo una inferencia. Su efecto sobre la campaña, si un worker muere durante una
 corrida, está en la entrada 23.
 
+**Worker detenido bajo carga (tarea 4.1.12):** ver la observación de la entrada 36.
+
 ---
 
 ## 31. Configuración del equipo durante la medición
 
 **Estado:** decidida en R4 (14 oct 2026); las retenciones de paquetes, aplicadas el 13 oct 2026;
-la frecuencia y el confinamiento del escritorio, a aplicar en cada sesión por el script de la
-tarea 4.1.12
+la frecuencia y el confinamiento del escritorio, aplicados en cada sesión por el registro de
+ejecución de la tarea 4.1.12 y verificados sobre `3c97222` (entrada 36)
 **Momento:** cada sesión de medición, desde la prueba preliminar de WP 4.2.
 
 Los parámetros del despliegue (entrada 5) no bastan: el equipo que lo ejecuta tiene su propia
@@ -1980,15 +1984,16 @@ configuración, y varias de sus partes cambian el rendimiento sin que nada lo in
 
 **Pendiente para la tarea 4.1.12:** registrar en cada corrida `uname -r`, `uname -v`, el
 gobernador, `no_turbo`, el confinamiento del escritorio y si algún contenedor murió, con su
-causa (entrada 23).
+causa (entrada 23). *Aplicado en la tarea 4.1.12: `uname -r` en `corridas.csv` y lo demás en los
+metadatos de cada corrida, con el estado al empezar y al terminar (entrada 36).*
 
 ---
 
 ## 32. Lector de cgroups
 
 **Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.11, sobre
-`a85a94d`; lo arranca y lo detiene el registro de ejecución de la tarea 4.1.12; el anexo H se
-actualiza al redactar R4
+`a85a94d`; lo arranca y lo detiene el registro de ejecución de la tarea 4.1.12, verificado sobre
+`3c97222` (entrada 36); el anexo H se actualiza al redactar R4
 **Momento:** WP 4.1, tarea 4.1.11.
 
 El anexo H (H.3, H.4 y H.5) fija qué hace el lector: cada segundo, en una sola pasada, copia
@@ -2066,7 +2071,7 @@ carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.
 
 **Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.7, sobre
 `31916fb`; lo arranca, lo exporta y lo destruye el registro de ejecución de la tarea 4.1.12, con
-los requisitos del final de esta entrada
+los requisitos del final de esta entrada, aplicados y verificados sobre `3c97222` (entrada 36)
 **Momento:** WP 4.1, tarea 4.1.7.
 
 El anexo H fija el archivo: `orquestador_<corrida>.csv`, de Prometheus, una fila por lectura de
@@ -2279,7 +2284,8 @@ tarea 4.1.12 excluye. Decisión del autor.
 
 **Estado:** decidido en R4 (16 oct 2026); implementado en la tarea 4.1.9 sobre `1cb6887`,
 corregido en `f8c6cec` y verificado sobre `d4640bd`, que contiene esa corrección, con la ronda 3
-de la verificación. Sus requisitos se aplican en la tarea 4.1.12, y sus comprobaciones, en WP 4.2
+de la verificación. Sus requisitos se aplicaron en la tarea 4.1.12, verificada sobre `3c97222`
+(entrada 36), y sus comprobaciones se hacen en WP 4.2
 **Momento:** WP 4.1, tareas 4.1.1 y 4.1.9.
 
 El anexo H fija lo que k6 debe producir. El tiempo de respuesta es el «intervalo entre el envío de
@@ -2526,6 +2532,264 @@ resumen y el fin del proceso k6.
 
 ---
 
+## 36. Registro de ejecución de las corridas
+
+**Estado:** decidido en R4 (19 y 20 oct 2026); implementado en la tarea 4.1.12 sobre `b828472`,
+corregido en `3c97222` y verificado sobre `3c97222`; el anexo H se actualiza al redactar R4
+(`plan-r4.md`, «Ediciones del documento de tesis para la redacción de R4»)
+**Momento:** WP 4.1, tarea 4.1.12.
+
+El anexo H fija las fases de una corrida (H.5.2), el registro de cada una en `corridas.csv`
+(H.5.3), la regla de registros esperados (H.5.4) y los criterios de validez (H.2.5, Tabla H.5).
+Esta entrada registra cómo se implementan, y aplica los requisitos de las entradas 31, 32, 33 y
+35 para esta tarea.
+
+**Decisiones del chat de R4 (19 y 20 oct 2026).**
+
+- **Dos niveles.** El arnés (`measurement/harness.py`) ejecuta una corrida completa a partir de
+  parámetros explícitos, ninguno con valor por defecto: serie, versión, concurrencia, payload,
+  réplica, posición y las duraciones del calentamiento, la medición y el cierre. La sesión
+  (`measurement/session.py`) recibe una lista de corridas y llama al arnés una vez por cada una,
+  en el orden del archivo y en el mismo proceso. El orden aleatorio no se genera aquí (WP 5.3).
+- **Despliegue nuevo por corrida,** levantado desde cero y bajado al terminar, con esta
+  secuencia: comprobación previa; despliegue; servicios listos sin enviarles solicitudes;
+  Prometheus hasta su primera lectura con `up` = 1; k6 retenido antes de enviar nada; el lector;
+  `t_inicio_us`; una lectura de Prometheus posterior a `t_inicio_us` y la orden de carga; la
+  carga; una lectura posterior al fin de k6; el estado final; `t_fin_us`; parada del lector y
+  después de k6; exportación, registros de los servicios y bajada con los perfiles `medicion` y
+  `visualizacion`; conversión, validadores, validez y registro. Grafana no forma parte del arnés
+  (entrada 34, «Solo exploración manual»).
+- **Procedencia.** El arnés se niega a correr si el árbol no está limpio —contando los archivos
+  sin seguimiento, que podrían entrar al contexto de construcción— o si las imágenes no salieron
+  de la revisión actual. Cada imagen construida lleva la etiqueta
+  `pe.edu.pucp.scattergather.revision`, declarada con `build.labels` en `x-servicio-medido` y en
+  el lector de `deploy/compose.common.yml` (opción A, autorizada por el autor). El valor lo fija
+  `measurement/build_images.py`, que solo construye con el árbol limpio.
+- **Equipo (entrada 31).** La sesión aplica el regulador `performance`, `no_turbo` = 1 y
+  `AllowedCPUs=16-19` en `user.slice` (`--runtime`) y lo revierte al terminar, también si falla o
+  se interrumpe. Cada corrida lee y registra el estado real al empezar y al terminar; si no
+  coincide con lo pedido, la sesión se detiene. El confinamiento del workqueue `writeback` queda
+  como opción desactivada por defecto (`--writeback-cpus`), hasta que WP 4.2 decida.
+- **Validez.** Los tres criterios de H.2.5 y cuatro causas más:
+
+  | Causa | Cálculo | Fuente |
+  |---|---|---|
+  | `tasa_error` | Solicitudes que terminan en la fase de medición con `estado_http` ≠ 200, el 0 incluido, entre todas las que terminan en ella; no pasa con el 1 % o más, ni sin solicitudes | `solicitudes_<id>.csv` |
+  | `vencimientos` | Suma de `scattergather_failures_total{cause=timeout}` de las tres ramas en la última lectura, en valor absoluto: los contadores arrancan en cero y nada pasa por el scatter-gather antes de la carga, de modo que cuenta **toda la corrida**, no solo la medición; un vencimiento durante el calentamiento deja un estado distinto en cada versión al empezar la medición | `orquestador_<id>.csv` |
+  | `captura` | Regla de series de H.5.4 en [`t_inicio_us`, `t_fin_us`] con una lectura de tolerancia, más los validadores sobre los archivos completos, que detectan una lectura que falta en medio; filas de solicitudes igual a filas `http_reqs`; balance de flujo; sin campos vacíos; y un observador que termina con error (k6, el lector, el exportador o el conversor) | los cuatro archivos y los códigos de salida |
+  | `muerte_contenedor` | Algún contenedor —los cuatro servicios, Prometheus, k6 o el lector— que no está en marcha al terminar la carga, con su causa: `OOMKilled`, código de salida e instante | `docker inspect`; `memory.events` |
+  | `up` | Alguna lectura de la ventana con `up` ≠ 1 | `orquestador_<id>.csv` |
+  | `limite_espera` | Sin la lectura de Prometheus posterior a la carga en 5 s, o k6 sin avisar de su fin en la duración más 95 s | el arnés |
+  | `equipo` | El estado real del equipo al terminar no es el pedido; además detiene la sesión | sysfs y cgroups |
+
+  El estrangulamiento de CPU no invalida: el aumento de `nr_throttled` y `throttled_usec` en la
+  ventana va a los metadatos.
+- **Balance de flujo: desviación aprobada de H.5.4.** Se comprueba sobre la corrida completa, entre
+  P_pre, la última lectura de Prometheus con marca anterior a la primera solicitud menos 2 ms, y
+  P_post, la primera con marca posterior a la última respuesta más 2 ms, y debe ser exacto: las
+  respuestas 200 de k6 frente al aumento de `scattergather_fanout_seconds_count`. Los 2 ms son el
+  ajuste de marcas de Prometheus (entrada 35). En los bordes de la medición, ese ajuste y las
+  solicitudes en curso hacen que la comprobación pueda fallar sin pérdida real.
+- **Ningún intento desaparece del registro.** H.2.5 repite una corrida inválida en otra posición
+  «para que repetir corridas no introduzca un sesgo de selección». El intento empieza al crearse
+  `runs/<id>/`, después de la comprobación previa: una negativa en la comprobación previa no
+  despliega nada y no deja fila. Desde ahí, cada intento acaba en `corridas.csv`:
+  - **completada:** los criterios deciden si es válida. Una corrida inválida no detiene la
+    sesión, salvo por la causa `equipo`;
+  - **interrumpida:** una señal (Ctrl-C, SIGTERM, SIGHUP) antes de `t_fin_us`. Causa
+    `interrumpida: señal <señal> en el paso <n> (<nombre>)`, y la sesión se detiene. Una señal
+    posterior a `t_fin_us` se atiende al terminar de registrar la corrida;
+  - **abortada:** un fallo del entorno o del arnés. Son abortos todos los fallos anteriores a la
+    carga, incluida la falta de la lectura de Prometheus previa a ella: sin carga enviada, el
+    fallo es del entorno y no de la corrida. Causa `abortada: <detalle>`, y la sesión se detiene.
+
+  En una corrida interrumpida o abortada, los campos que no se llegaron a obtener llevan un valor
+  definido, nunca vacío: `t_fin_us`, el instante de la interrupción o del aborto; `t_inicio_us`,
+  el del paso 6 o, si no se llegó, `t_fin_us`; `limite_cpu` y `limite_memoria`, `no-obtenido`
+  si no se leyeron; `solicitudes_enviadas`, las filas `http_reqs` legibles de la salida en bruto,
+  o 0. Las marcas de medición se calculan como siempre si hay L0, y sin L0 valen `t_fin_us`.
+- **Archivos.** `runs/<id>/` con todos los de la corrida y `runs/corridas.csv` con una fila por
+  intento, exactamente con los campos de H.5.3. Todo lo demás va a `metadatos_<id>.json`: los
+  parámetros, la lista y la fila de la sesión, el estado del equipo al empezar y al terminar
+  (`uname -v`, regulador, EPP, `no_turbo`, `AllowedCPUs`, `cpuset.cpus.effective` de
+  `user.slice`, máscara de `writeback`), las versiones de Docker y Compose, la procedencia de cada
+  imagen, el estado final, los límites y `memory.events` de cada contenedor, las marcas de cada
+  paso, los códigos de salida, la salida de los validadores y cada comprobación de validez. La
+  salida de cada orden y los registros de arranque de los servicios van a `registro_<id>.log`.
+
+**Definiciones de los campos de `corridas.csv`.** El anexo da su tipo y, para algunos, su
+propósito; estas definiciones se llevarán al anexo al redactar R4.
+
+| Campo | Definición |
+|---|---|
+| `id_corrida` | `<serie>-p<posición, 4 cifras>-<versión>-c<concurrencia>-<payload>-r<réplica>`. La posición lo hace único aunque se repita la réplica; la serie separa la prueba preliminar de la campaña, que vuelven a numerar las posiciones |
+| `version`, `concurrencia`, `replica`, `posicion` | Los parámetros que recibe el arnés, tal cual. La concurrencia es el número de usuarios virtuales de k6 |
+| `payload` | Una etiqueta que recibe el arnés y que solo se registra; nada actúa según su valor, porque el mecanismo de variación del tamaño es una decisión reservada |
+| `t_inicio_us`, `t_fin_us` | La ventana de la corrida, sobre la que se aplica H.5.4. Contiene toda la carga y las dos lecturas de Prometheus sin carga del balance. `t_inicio_us` se toma con el lector ya en su primera pasada; `t_fin_us`, tras la lectura posterior a la carga y el estado final, antes de detener al lector |
+| `t_inicio_medicion_us`, `t_fin_medicion_us` | L0 + calentamiento y ese instante + medición, recortados a [`t_inicio_us`, `t_fin_us`]. L0 es el inicio de la primera solicitud que registra k6, no el instante de la orden: k6 tarda en inicializarse y su duración cuenta desde el inicio del escenario. El cierre va después, todavía con carga |
+| `revision` | El hash completo del commit de HEAD |
+| `suma_domain` | SHA-256 de `BOOT-INF/lib/domain-*.jar` dentro de `/app/app.jar`, tomado de las imágenes desplegadas (el método de `verificacion-4.1.10.md`, §5.1), no de la compilación local; igual en las cuatro |
+| `imagen` | El digest de la imagen base de ejecución (`eclipse-temurin`), leído de la atestación de procedencia de las imágenes desplegadas. Los identificadores de las imágenes de servicio van a los metadatos |
+| `kernel` | `uname -r`; `uname -v` va a los metadatos |
+| `limite_cpu`, `limite_memoria` | `cpuset.cpus.effective` y `memory.max` del cgroup de cada uno de los cuatro servicios en marcha, como `servicio=valor` unidos por `;`, en el orden orquestador, catálogo, inventario, precios |
+| `solicitudes_enviadas` | El número de filas `http_reqs` de la salida en bruto de k6 |
+| `valida` | `true` o `false` |
+| `causa_invalidez` | Vacío si es válida; si no, cada causa como `código: detalle`, unidas por `; ` |
+
+**Implementación.**
+
+- **k6 retenido por su entrada estándar** (`measurement/k6/run.sh`). El lector necesita el id
+  del contenedor de k6 al arrancar, y debe leer su cgroup desde antes de la primera solicitud
+  hasta después de la última (requisitos 1 y 2 de la entrada 35). El punto de entrada escribe
+  `k6/run.sh: preparado` y espera la línea `carga`; si la entrada se cierra sin ella, sale con
+  código 3 sin enviar nada. Después lanza k6 como hijo, le reenvía SIGTERM, SIGINT y SIGHUP,
+  escribe `k6/run.sh: fin rc=<código>` y espera a que se cierre la entrada. El arnés la cierra
+  después de detener al lector, de modo que el cgroup de k6 existe en todas sus pasadas y k6
+  cumple la regla de series como los demás contenedores. Sin pausas fijas.
+- **Servicios listos sin solicitudes,** igual en las dos versiones: la línea `Started … in` de
+  Spring Boot en el registro del contenedor, que se escribe después de abrir Tomcat o el servidor
+  gRPC, y el puerto en escucha en `/proc/<pid>/net/tcp6`, legible sin privilegios. Los workers
+  gRPC no tienen servicio de salud (entrada 27), y llamar a un worker REST lo calentaría solo en
+  una versión.
+- **Prometheus consultado desde el equipo,** por la IP de su contenedor en la red del despliegue,
+  con el vector de rango `up[30s]`: sin `docker exec`, que añadiría un proceso a su cgroup, y sin
+  consultas durante la carga.
+- **Imagen base y suma de domain.** `docker save` de cada imagen de servicio da la atestación SLSA
+  que BuildKit adjunta: su lista de dependencias resueltas registra
+  `pkg:docker/eclipse-temurin@21.0.12_8-jre?digest=sha256:49e21e16…`. Es el único lugar de la
+  imagen desplegada que guarda ese digest; el almacén de containerd no es legible sin
+  privilegios. Una imagen sin atestación, o cuya atestación registra otra revisión, es un fallo
+  de procedencia; como corroboración, las capas de la imagen base, presente en el equipo, deben
+  ser las primeras de la imagen de servicio. Lo leído se guarda por id de imagen durante la
+  sesión: unos 2,4 s por imagen la primera vez.
+- **Configuración del equipo con sudo una sola vez** (`measurement/host_config.py`). La sesión
+  lanza `sudo python3 -I measurement/host_config.py hold --session-pid <pid>`, que lee el estado
+  original, aplica y espera a una señal o a la muerte de la sesión, detectada con un pidfd, y
+  entonces revierte y comprueba. sudo reenvía las señales que recibe (man sudo, «Signal
+  handling»). La sesión no se fía del ayudante: lee el estado real hasta que coincide con lo
+  pedido y, al final, con el original. Al empezar imprime el comando `restore` con el estado
+  original, por si el ayudante no pudiera revertir; todos los cambios son además de tiempo de
+  ejecución.
+- **Comprobación previa de cada corrida:** árbol limpio; imágenes con la etiqueta de HEAD, con
+  atestación, y con la misma base y la misma suma de domain en las cuatro; ningún contenedor ni
+  red de los dos proyectos; **ningún otro contenedor en marcha en el equipo**, porque correría en
+  `system.slice`, fuera del confinamiento del escritorio, y podría usar los núcleos de los
+  servicios medidos (decisión del autor, 20 oct 2026); el id no existe; el arnés corre como el
+  usuario 1000, dueño de `runs/`, y nunca como root; y un cerrojo en `runs/.lock` impide dos
+  sesiones a la vez.
+- **Observadores en etapas separadas** (`PrometheusStage`, `K6Stage`, `ReaderStage`), cada una con
+  su arranque, su parada y sus archivos, para que WP 4.2 pueda añadir un modo sin el lector ni
+  Prometheus, con el que medir la sobrecarga de la captura, sin rehacer el arnés.
+- **Pruebas unitarias** en `measurement/tests/`, con `unittest` y sin Docker ni privilegios:
+  `python3 -m unittest discover -s measurement/tests -t measurement`. Incluyen el invariante
+  `t_inicio ≤ inicio de la medición ≤ fin de la medición ≤ t_fin` en 420 combinaciones, el
+  ayudante sobre un sysfs falso —revierte ante SIGTERM, SIGINT y la muerte de la sesión— y la
+  retención de `run.sh` con un k6 falso.
+
+**Correcciones dentro de la tarea.**
+
+- **`__pycache__/` en `.gitignore`.** Al importar los módulos, Python escribe
+  `measurement/__pycache__/`, que git cuenta como archivos sin seguimiento: el arnés se habría
+  negado a correr desde su primera ejecución real. Unas corridas de humo previas, fuera del
+  repositorio, no lo detectaron porque sustituían la comprobación del árbol; se corrigió antes
+  del commit `b828472`.
+- **Modo crudo del terminal (`3c97222`).** En la primera sesión, sobre `b828472`, sudo puso el
+  terminal en modo crudo mientras vivía el ayudante, porque con `use_pty` lo hace si la entrada
+  estándar es el terminal: los saltos de línea dejaban de volver al principio de la línea. sudo
+  se lanza ahora con la entrada estándar en `/dev/null`; pide la contraseña por `/dev/tty`. No
+  afectaba a ningún dato. En el mismo commit se añadió la comprobación de contenedores ajenos.
+
+**Verificación (tarea 4.1.12, sobre `3c97222`).** Todo con el árbol limpio y las imágenes
+construidas con `build_images.py` sobre esa revisión.
+
+- **Pruebas unitarias:** 79, todas pasan.
+- **Negativas, sin pedir la contraseña,** con la sesión y la lista de la sesión A: con un archivo
+  sin seguimiento, «el árbol de trabajo no está limpio»; con `catalog-service` REST construido con
+  la etiqueta `000…0`, «scattergather-rest-catalog-service no salió de la revisión actual»; con un
+  contenedor ajeno en marcha, «hay contenedores en marcha que no son del sistema: ajeno-prueba».
+  Código 1, sin carpeta ni fila. Lo ejecutó el asistente.
+- **Tres sesiones,** lanzadas por el autor desde su terminal, todas con N = 10, calentamiento de
+  10 s, medición de 30 s y cierre de 5 s, payload `base` y la serie `v4112`; las listas están en
+  `runs/listas/`.
+
+Sesión A, las corridas de verificación:
+
+| | `v4112-p0007-rest-c10-base-r1` | `v4112-p0008-grpc-c10-base-r1` |
+|---|---|---|
+| Resultado | completada, válida | completada, válida |
+| Solicitudes enviadas = filas = respuestas 200 | 182 164 | 454 242 |
+| Balance de flujo | 0 | 0 |
+| Tasa de error en la medición | 0 de 144 952 | 0 de 368 105 |
+| Vencimientos · lecturas con `up` ≠ 1 | 0 · 0 | 0 · 0 |
+| H.5.4: lecturas esperadas · series fuera de tolerancia | 46 · 0 de 567 del lector, 0 de 25 del orquestador | 46 · 0 · 0 |
+| Validadores · códigos de salida | pasan · todos 0 | pasan · todos 0 |
+| Lectura previa · L0 · última respuesta · lectura posterior · `t_fin`, desde `t_inicio` | +0,576 · +0,634 · +45,634 · +46,576 · +46,885 s | +0,601 · +0,633 · +45,632 · +46,601 · +46,910 s |
+| Equipo al empezar y al terminar | `performance` ×20, `no_turbo` 1, `user.slice` 16-19 | igual |
+| Incidencias del lector · estrangulamiento | 0 · 0 | 0 · 0 |
+| `imagen` · `suma_domain` | `sha256:49e21e16…` · `be043c74…` | igual |
+
+La última respuesta llega 45,0 s después de L0, la suma de las tres fases. La carga cabe en la
+ventana con una lectura sin carga a cada lado.
+
+Sesión B, el worker detenido y el regulador cambiado, con un vigilante en una segunda terminal
+que detuvo `inventory-service` 20 s después del inicio de la carga de la corrida 9 y escribió
+`powersave` en el regulador de la CPU 8 20 s después del de la corrida 10:
+
+| | `v4112-p0009-rest-c10-base-r1` | `v4112-p0010-grpc-c10-base-r1` |
+|---|---|---|
+| Resultado | completada, no válida; la sesión siguió | completada, no válida; la sesión se detuvo y revirtió |
+| Causas | `muerte_contenedor: inventory-service: código de salida 143`; `vencimientos: 10`; `tasa_error: 54.9006 %`; `captura`: el validador de contenedores falla en a) y 81 campos de inventory quedan fuera de 46 ± 1 | `equipo: el estado cambió durante la corrida: regulador distinto de performance: cpu8=powersave` |
+| Incidencias del lector | `contenedor_desaparecido` de inventory a +21,8 s | ninguna |
+| Balance de flujo | 0 (37 852 = 37 852) | 0 (448 254 = 448 254) |
+
+La corrida 11 de la lista no se ejecutó: no tiene carpeta ni fila.
+
+Sesión C, Ctrl-C a +18,24 s de `t_inicio`, durante la carga de `v4112-p0012-rest-c10-base-r1`:
+fila con `interrumpida: señal SIGINT en el paso 8 (carga)`, `t_fin_us` en el instante de la
+interrupción, `t_inicio_medicion_us` = L0 + 10 s (+10,735 s) y `t_fin_medicion_us` recortado a
+`t_fin_us`; 44 890 solicitudes enviadas. El ayudante revirtió en cuanto recibió la señal, mientras
+el arnés detenía los observadores; k6 paró de forma ordenada (código 105, aborto externo) y su
+salida en bruto quedó entera; los tres validadores pasan; el despliegue se bajó sin dejar
+contenedores ni redes. La sesión salió por la interrupción.
+
+Tras cada sesión el equipo quedó en su estado original —las 20 CPU en `powersave`, `no_turbo` = 0,
+`user.slice` en 0-19 con `AllowedCPUs` vacío y la máscara de `writeback` en `fffff`—, con el
+árbol limpio y sin contenedores del sistema. sudo pidió la contraseña en la sesión A y no en las
+B y C, porque sus credenciales seguían en caché en ese terminal.
+
+**Corridas anteriores al arreglo.** `v4112-p0001-rest-c10-base-r1` y
+`v4112-p0002-grpc-c10-base-r1`, sobre `b828472`, son válidas, con balance 0 y la regla de H.5.4
+cumplida. Quedan en `corridas.csv` como corridas de `b828472`, anteriores al arreglo del modo
+crudo; la verificación de la tarea cita solo `3c97222`.
+
+**Observación, sin explicar: un worker detenido bajo carga en REST.** En `p0009`, el orquestador
+REST no esperó el plazo en todas las solicitudes: las 10 llamadas a inventory en curso al
+detenerlo, una por usuario virtual, vencieron a los 10 s (`cause=timeout`), y las 61 925
+siguientes fallaron enseguida con `cause=error` (502, mediana de 1,8 ms). En la suite de R2, con
+una sola solicitud y sin carga, el worker detenido daba vencimiento en REST (entrada 23, tabla
+de causas; entrada 30, escenario C). Es otro escenario.
+
+*Hipótesis, no verificada:* las llamadas en curso iban por conexiones abiertas cuyo otro extremo
+desapareció sin cerrarlas, y esperan el plazo; tras vencer, el cliente abre conexiones nuevas, y
+la resolución del nombre del worker en el DNS de Docker fallaría al instante con el contenedor
+detenido, lo que sería un error rápido y no un vencimiento. Con una sola solicitud y sin carga,
+en R2, se reutilizaba una conexión abierta. No se investiga ahora: no afecta a la validez,
+porque la muerte del contenedor invalida la corrida en las dos versiones, como sea que el
+orquestador clasifique el fallo.
+
+**Para WP 4.2.**
+
+- **Ritmo sin turbo.** Con `no_turbo` = 1, el ritmo es la mitad del de la tarea 4.1.9, con el
+  turbo activo: unas 4 830 solicitudes por segundo en REST y 12 270 en gRPC en la medición de la
+  sesión A, frente a unas 11 000 y 26 000. Aleja el riesgo de que k6 se sature (entrada 35).
+- **Modo sin captura,** para medir la sobrecarga: el arnés ya separa los observadores en etapas.
+- **Confinamiento del `writeback`:** preparado como opción de la sesión, sin decidir.
+
+**Datos.** Las carpetas de las corridas y `runs/corridas.csv` están en el equipo de medición y no
+se versionan (`runs/` está en `.gitignore`).
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -2671,8 +2935,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, a aplicar en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, a aplicar en la tarea 4.1.12), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida; frecuencia y confinamiento del escritorio en cada sesión, a aplicar en la tarea 4.1.12), 35 (CPU de k6 por solicitud y riesgo de saturación, variación entre corridas y escritura a disco de k6, a comprobar) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; sin Grafana en la medición de la sobrecarga, a aplicar en la tarea 4.2.1), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, opción a decidir), 36 (worker detenido bajo carga en REST, observado sin explicar), 35 (CPU de k6 por solicitud y riesgo de saturación, variación entre corridas y escritura a disco de k6, a comprobar) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

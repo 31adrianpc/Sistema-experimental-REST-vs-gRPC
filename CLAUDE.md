@@ -96,8 +96,9 @@ tesis-rest-vs-grpc/
 │   ├── inventory-grpc/
 │   └── pricing-grpc/
 ├── e2e/                     Suite de extremo a extremo, común a las dos versiones
-├── measurement/             Observadores de la medición: lector de cgroups, exportador de
-│                            Prometheus y validador de captura. No forma parte del sistema medido.
+├── measurement/             Observadores de la medición —lector de cgroups, exportador de
+│                            Prometheus, k6, validador de captura— y el registro de ejecución
+│                            de las corridas. No forma parte del sistema medido.
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
@@ -261,6 +262,12 @@ estar declarados explícitamente en configuración, nunca por defecto implícito
   todos. La entrada 9 de `docs/decisiones-pendientes.md` explica por qué.
 - Puertos (decisión de implementación, no está en el documento de diseño):
   orchestrator 8080, catalog 8081, inventory 8082, pricing 8083.
+- Las corridas de medición se ejecutan solo con el registro de ejecución
+  (`measurement/session.py`, que llama a `measurement/harness.py` por cada corrida), nunca a
+  mano: es el que aplica la configuración del equipo, comprueba la procedencia y decide la
+  validez. Las imágenes se construyen con `measurement/build_images.py`, que les pone la
+  etiqueta de la revisión; tras cualquier commit hay que reconstruirlas, o el registro se niega
+  a correr. La entrada 36 de `docs/decisiones-pendientes.md` describe la secuencia.
 
 ---
 
@@ -334,6 +341,16 @@ Maven se ejecuta con el wrapper, `./mvnw`, fijado a 3.9.16.
 
 Cada versión se despliega con su archivo de `deploy/`. Solo uno de los dos despliegues puede
 estar levantado a la vez, porque publican los mismos puertos.
+
+Una sesión de medición se lanza desde la raíz del repositorio, con el árbol limpio, las imágenes
+construidas con `python3 measurement/build_images.py` y ningún otro contenedor en marcha:
+`python3 measurement/session.py <serie> <lista.csv>`. La lista es un CSV con la cabecera
+`version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s`. La sesión
+pide la contraseña de sudo una vez, para configurar el equipo, y la revierte al terminar, también
+ante un fallo o Ctrl-C. El asistente no puede escribir esa contraseña: las sesiones las lanza el
+autor desde su terminal. Cada corrida deja sus archivos en `runs/<id_corrida>/` y una fila en
+`runs/corridas.csv`, que no se versionan. Las pruebas del registro:
+`python3 -m unittest discover -s measurement/tests -t measurement`.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.
 
 R3, la especificación del esquema de medición, está cerrado (6 oct 2026). Su producto es el
