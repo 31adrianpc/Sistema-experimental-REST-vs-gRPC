@@ -2168,7 +2168,7 @@ de Prometheus posterior a la última respuesta, están en la entrada 35.
 ## 34. Grafana
 
 **Estado:** decidido en R4 (16 oct 2026) e implementado y verificado en la tarea 4.1.8, sobre
-`9c838f7`; se usa solo en las pruebas preliminares de WP 4.2
+`9c838f7`; desde el 19 oct 2026, solo para exploración manual, fuera del arnés de la tarea 4.1.12
 **Momento:** WP 4.1, tarea 4.1.8.
 
 Grafana solo visualiza las series del orquestador que recolecta Prometheus. No es un observador
@@ -2180,6 +2180,8 @@ alcance es el de la contingencia del riesgo 1 del Anexo A: paneles básicos.
 - **Solo en las pruebas preliminares de WP 4.2, nunca en la campaña de R6.** Sus consultas
   cargan a Prometheus, que comparte las CPU 6–7 con el lector; el navegador que lo muestra es
   carga más en el equipo; y nada de lo que muestra hace falta para obtener los resultados.
+  *En cuanto a las pruebas preliminares, sustituido el 19 oct 2026: ver «Solo exploración manual»,
+  al final de esta entrada.*
 - **Contenedor.** Servicio de `deploy/compose.common.yml`, heredado por los dos despliegues, en un
   perfil de Compose propio, `visualizacion`, distinto de `medicion`: levantar la medición nunca lo
   arranca. Imagen OSS fijada por digest. Conjunto de CPU 16–19, los núcleos E, que son los del
@@ -2252,12 +2254,24 @@ completo en el navegador en las dos versiones. Cada despliegue se bajó con
 
 **Limitación de esta verificación.** El guion que la ejecutó no está versionado, y de él se
 documentaron las condiciones, no la secuencia exacta de comandos y esperas: no puede reproducirse
-paso a paso desde el repositorio. La prueba preliminar de WP 4.2 vuelve a verificar Grafana, que
-en ella se usa para seguir las corridas que lanza el arnés versionado de la tarea 4.1.12.
+paso a paso desde el repositorio. La prueba preliminar de WP 4.2 no suple esta limitación, porque
+Grafana no sigue las corridas del arnés de la tarea 4.1.12 (ver «Solo exploración manual»). La
+limitación no afecta a ningún dato: Grafana no es un observador de la medición, y el análisis
+trabaja sobre los CSV.
 
 **La sobrecarga de la captura se mide en la tarea 4.2.1 sin Grafana levantado,** porque la campaña
 no lo usa. Con Grafana en marcha, sus consultas cargarían a Prometheus, en las CPU de los
 observadores, y la sobrecarga medida no sería la de la campaña.
+
+**Solo exploración manual (19 oct 2026).** Grafana queda para explorar a mano un despliegue
+levantado a mano, fuera del arnés de la tarea 4.1.12. No puede seguir las corridas del arnés:
+cada corrida crea Prometheus vacío y recrea la red del despliegue; el arnés no empieza si queda
+algún contenedor del proyecto, y baja el despliegue con el perfil `visualizacion`; y REST y gRPC
+son proyectos distintos, con redes distintas, que publican los dos `127.0.0.1:3000`, de modo que
+un Grafana dentro de un proyecto no puede atender una lista de corridas que mezcle versiones. Que
+sobreviviera entre corridas exigiría sacarlo de los dos despliegues y que el arnés lo conectara a
+la red de cada corrida y lo desconectara antes de bajarla: hacerlo parte del arnés, que la
+tarea 4.1.12 excluye. Decisión del autor.
 
 ---
 

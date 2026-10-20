@@ -245,14 +245,19 @@ services:
 
   # Grafana (tarea 4.1.8): visualiza las series del orquestador que recolecta Prometheus. No es
   # un observador de la medición ni fuente de datos del análisis, que trabaja sobre los CSV: es
-  # un tablero para seguir a simple vista las pruebas preliminares de WP 4.2. Nunca se levanta en
-  # la campaña de R6, por tres motivos: sus consultas cargan a Prometheus, que comparte las CPU
-  # 6-7 con el lector; el navegador que lo muestra es carga más en el equipo; y nada de lo que
-  # muestra hace falta para obtener los resultados.
+  # un tablero para explorar a mano un despliegue levantado a mano, fuera del registro de
+  # ejecución (tarea 4.1.12). No puede seguir las corridas de este: cada corrida crea Prometheus
+  # vacío y recrea la red del despliegue, y el registro no empieza si queda algún contenedor del
+  # proyecto y baja el despliegue con los dos perfiles (entrada 34 de
+  # docs/decisiones-pendientes.md). Nunca se levanta en la campaña de R6, por tres motivos: sus
+  # consultas cargan a Prometheus, que comparte las CPU 6-7 con el lector; el navegador que lo
+  # muestra es carga más en el equipo; y nada de lo que muestra hace falta para obtener los
+  # resultados.
   #
-  # Perfil propio, «visualizacion», distinto de «medicion»: el registro de ejecución levanta la
-  # medición con su perfil, y así nunca arranca Grafana sin pedirlo. Se levanta aparte, con el
-  # despliegue y Prometheus en marcha, con
+  # Perfil propio, «visualizacion», distinto de «medicion»: levantar la medición nunca arranca
+  # Grafana sin pedirlo. Para explorar, se levantan a mano el despliegue, Prometheus y Grafana:
+  #   docker compose -f deploy/docker-compose.<versión>.yml up -d
+  #   docker compose -f deploy/docker-compose.<versión>.yml up -d prometheus
   #   docker compose -f deploy/docker-compose.<versión>.yml --profile visualizacion up -d grafana
   # y el despliegue se baja con los dos perfiles:
   #   docker compose -f deploy/docker-compose.<versión>.yml \

@@ -689,7 +689,7 @@ nada que corregir.
 
 | ID | Decisión | Dónde | Origen | Justificación |
 |---|---|---|---|---|
-| D-318 | Grafana solo visualiza las series del orquestador; no es fuente de datos del análisis. Se usa solo en las pruebas preliminares de WP 4.2, nunca en la campaña de R6. Paneles básicos, por la contingencia del riesgo 1 del Anexo A | `deploy/compose.common.yml`, comentario de `services.grafana` | Decisión del autor (chat de R4) | Ver entrada 34 |
+| D-318 | Grafana solo visualiza las series del orquestador; no es fuente de datos del análisis. Se usa solo para exploración manual, sobre un despliegue levantado a mano y fuera del arnés de la tarea 4.1.12; nunca en la campaña de R6. Paneles básicos, por la contingencia del riesgo 1 del Anexo A | `deploy/compose.common.yml`, comentario de `services.grafana` | Decisión del autor (chat de R4) | Ver entrada 34 |
 | D-319 | Servicio en el archivo común, heredado por los dos despliegues, en un perfil propio, `visualizacion`, distinto de `medicion` | `deploy/compose.common.yml`, `services.grafana.profiles`; `services.grafana.extends` en los dos archivos de Compose | Decisión del autor (chat de R4) | Ver entrada 34 |
 | D-320 | Conjunto de CPU 16–19, los núcleos E, `restart: "no"` y límite de memoria justificado | `deploy/compose.common.yml`, `services.grafana.cpuset` y `restart` | Decisión del autor (chat de R4) | Ver entrada 34 |
 | D-321 | Único puerto publicado fuera de los servicios medidos, `127.0.0.1:3000`; acceso anónimo con rol Viewer, sin formulario ni inicio de sesión ni autenticación básica | `deploy/compose.common.yml`, `services.grafana.ports` y `GF_AUTH_*` | Decisión del autor (chat de R4) | Ver entrada 34 |
