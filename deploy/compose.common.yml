@@ -8,7 +8,9 @@
 # de docs/decisiones-pendientes.md.
 #
 # De los cuatro servicios medidos solo hay aquí parámetros: ni construcción, ni puertos, ni
-# red. Los observadores, al final del archivo, son la excepción: el lector de cgroups
+# red. La única excepción es la etiqueta de revisión que llevan sus imágenes, que no cambia
+# nada de lo que se ejecuta (tarea 4.1.12). Los observadores, al final del archivo, son la
+# otra excepción: el lector de cgroups
 # (tarea 4.1.11), Prometheus y su exportador (tarea 4.1.7) y el generador de carga, k6
 # (tarea 4.1.9), no forman parte del sistema medido y no difieren entre versiones, de modo que
 # se declaran completos, con su imagen o su construcción.
@@ -32,6 +34,17 @@ x-servicio-medido: &servicio-medido
     # crezca ni se contraiga durante la corrida, y la JVM termina ante un OutOfMemoryError en
     # lugar de seguir en un estado degradado. Valores tentativos: WP 4.2 los confirma.
     JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+  # Revisión del repositorio de la que sale la imagen (tarea 4.1.12). Se combina con el
+  # contexto y el Dockerfile que declara cada despliegue. El registro de ejecución se niega a
+  # correr si la etiqueta de alguna imagen no es la revisión actual. El valor lo fija
+  # measurement/build_images.py, que solo construye con el árbol limpio; construida de otro modo,
+  # la imagen queda con «sin-revision». Es un metadato de la imagen, no una capa: no cambia la
+  # caché de construcción, ni el jar de domain, ni nada de lo que se ejecuta. Lleva valor por
+  # defecto, y no «:?», porque Compose interpola el archivo entero en cada orden, también en
+  # down y en la suite.
+  build:
+    labels:
+      pe.edu.pucp.scattergather.revision: ${SCATTERGATHER_REVISION:-sin-revision}
 
 # CPU: conjuntos de CPU sobre núcleos P completos, sin cuota (ni cpus ni cpu_quota). Con
 # cuota, el planificador alternaría los hilos entre núcleos P y E, de velocidad distinta, y
@@ -67,14 +80,17 @@ services:
   # segundo cpu.stat, memory.stat y memory.current de cada contenedor. Los dos despliegues lo
   # heredan con extends, y su imagen sale del mismo Dockerfile. Está en el perfil «medicion»,
   # de modo que no arranca con el sistema ni durante la suite: lo arranca y lo detiene el
-  # registro de ejecución (tarea 4.1.12), con
-  #   docker compose -f deploy/docker-compose.<versión>.yml run -d cgroup-reader \
-  #     <id_corrida> /runs <servicio>=<id completo del contenedor> ...
+  # registro de ejecución (measurement/harness.py, tarea 4.1.12), con
+  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm -T --name <nombre> \
+  #     cgroup-reader <id_corrida> /runs/<id_corrida> <servicio>=<id completo del contenedor> ...
   # y con docker stop, que le envía SIGTERM.
   cgroup-reader:
     profiles: ["medicion"]
     build:
       context: ../measurement/cgroup-reader
+      # La misma etiqueta de revisión que los servicios medidos (x-servicio-medido).
+      labels:
+        pe.edu.pucp.scattergather.revision: ${SCATTERGATHER_REVISION:-sin-revision}
     # Espacio de nombres de cgroup del equipo. Con el propio, que es el valor por defecto,
     # Docker monta en /sys/fs/cgroup solo el cgroup del contenedor; con el del equipo, monta la
     # jerarquía completa, en solo lectura. Es todo lo que hace falta para leer los demás
@@ -103,10 +119,10 @@ services:
   # medidas del fan-out en orchestrator-service:8080/metrics. Configuración en
   # prometheus/prometheus.yml. Está en el perfil «medicion» y vive lo que dura una corrida:
   # arranca vacío, y al terminar, después de exportar, se destruye con sus datos. Lo arranca y
-  # lo destruye el registro de ejecución (tarea 4.1.12), con
+  # lo destruye el registro de ejecución (measurement/harness.py, tarea 4.1.12), con
   #   docker compose -f deploy/docker-compose.<versión>.yml up -d prometheus
-  #   docker compose -f deploy/docker-compose.<versión>.yml rm -sf prometheus
-  # Un down sin --profile medicion no lo elimina, y la red del despliegue queda en uso.
+  # y con el down del despliegue, con los perfiles medicion y visualizacion. Un down sin
+  # --profile medicion no lo elimina, y la red del despliegue queda en uso.
   prometheus:
     profiles: ["medicion"]
     # Versión 3.13.4, de la rama 3.13, la de soporte extendido (LTS) vigente, con correcciones
@@ -156,13 +172,13 @@ services:
           size: 67108864
           mode: 0o1777
 
-  # Exportador de Prometheus (tarea 4.1.7): copia a runs/orquestador_<corrida>.csv las lecturas
-  # crudas de una corrida. Contenedor efímero en la red del despliegue, porque Prometheus no
+  # Exportador de Prometheus (tarea 4.1.7): copia a runs/<corrida>/orquestador_<corrida>.csv las
+  # lecturas crudas de una corrida. Contenedor efímero en la red del despliegue, porque Prometheus no
   # publica puertos, y en el perfil «medicion». Usa la misma imagen base del lector de cgroups,
   # con el mismo digest, y monta el programa en lugar de construir una imagen: no instala nada
   # sobre la base. Lo ejecuta el registro de ejecución (tarea 4.1.12) después de la corrida y
   # antes de destruir Prometheus, con
-  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm prometheus-export \
+  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm -T prometheus-export \
   #     <id_corrida> <fin_us> <duración_s>
   prometheus-export:
     profiles: ["medicion"]
@@ -195,11 +211,12 @@ services:
   # registra cada solicitud. Contenedor efímero en la red del despliegue, en el perfil
   # «medicion», que alcanza al orquestador por su nombre de servicio, sin puertos publicados
   # (entrada 13 de docs/decisiones-pendientes.md). Lo lanza el registro de ejecución
-  # (tarea 4.1.12), con
-  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm \
+  # (measurement/harness.py, tarea 4.1.12), con la entrada estándar conectada, con
+  #   docker compose -f deploy/docker-compose.<versión>.yml run --rm -T --name <nombre> \
   #     -e RUN_ID=<id_corrida> -e VUS=<N> -e DURATION_S=<duración_s> k6
-  # y deja en runs/ la salida en bruto, que measurement/convert_k6.py convierte en
-  # solicitudes_<corrida>.csv. El script y el punto de entrada están en measurement/k6/.
+  # y deja en runs/<corrida>/ la salida en bruto, que measurement/convert_k6.py convierte en
+  # solicitudes_<corrida>.csv. El script y el punto de entrada están en measurement/k6/; el
+  # punto de entrada retiene a k6 por su entrada estándar antes y después de la carga.
   k6:
     profiles: ["medicion"]
     # Versión 2.3.0, la estable vigente; la serie 1.8 solo recibe parches de seguridad. Fijada

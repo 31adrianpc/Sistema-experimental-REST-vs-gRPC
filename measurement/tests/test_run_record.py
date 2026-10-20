@@ -1,0 +1,197 @@
+"""Pruebas de run_record: parámetros, id, lista de la sesión, marcas y corridas.csv."""
+
+import csv
+import itertools
+import os
+import tempfile
+import unittest
+
+import run_record
+from run_record import CORRIDAS_HEADER, RunParams, measurement_marks
+
+S = 1_000_000
+
+
+def params(**overrides):
+    values = dict(series="v4112", version="rest", concurrency=10, payload="base", replica=1,
+                  position=1, warmup_s=10, measurement_s=30, cooldown_s=5)
+    values.update(overrides)
+    return RunParams(**values)
+
+
+def row_values(**overrides):
+    values = dict(t_start_us=1_000 * S, t_measure_start_us=1_011 * S,
+                  t_measure_end_us=1_041 * S, t_end_us=1_050 * S, revision="a" * 40,
+                  domain_sum="b" * 64, image="sha256:" + "c" * 64, kernel="7.0.0-38-generic",
+                  cpu_limits="orchestrator-service=8-11;catalog-service=0-1;"
+                             "inventory-service=2-3;pricing-service=4-5",
+                  memory_limits="orchestrator-service=1073741824;catalog-service=1073741824;"
+                                "inventory-service=1073741824;pricing-service=1073741824",
+                  requests_sent=1234, valid=True, causes=[])
+    values.update(overrides)
+    return values
+
+
+class RunParamsTest(unittest.TestCase):
+
+    def test_id(self):
+        self.assertEqual(params().run_id, "v4112-p0001-rest-c10-base-r1")
+        self.assertEqual(params(position=12345, version="grpc").run_id,
+                         "v4112-p12345-grpc-c10-base-r1")
+
+    def test_duration(self):
+        self.assertEqual(params().duration_s, 45)
+        self.assertEqual(params(warmup_s=0, cooldown_s=0).duration_s, 30)
+
+    def test_rejects_invalid(self):
+        for bad in (dict(series="V4"), dict(series="v-4"), dict(version="http"),
+                    dict(payload="Base"), dict(payload=""), dict(concurrency=0),
+                    dict(replica=-1), dict(position=0), dict(measurement_s=0),
+                    dict(warmup_s=-1), dict(cooldown_s=-1), dict(concurrency=True),
+                    dict(concurrency="10")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                params(**bad)
+
+
+class RunListTest(unittest.TestCase):
+
+    def write(self, text):
+        f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False)
+        f.write(text)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    HEADER = "version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s\n"
+
+    def test_valid_list_keeps_order(self):
+        path = self.write(self.HEADER + "grpc,10,base,1,2,10,30,5\nrest,10,base,1,1,10,30,5\n")
+        runs = run_record.parse_run_list(path, "v4112")
+        self.assertEqual([r.run_id for r in runs],
+                         ["v4112-p0002-grpc-c10-base-r1", "v4112-p0001-rest-c10-base-r1"])
+
+    def test_wrong_header(self):
+        path = self.write("version,concurrencia\nrest,10\n")
+        with self.assertRaisesRegex(ValueError, "cabecera"):
+            run_record.parse_run_list(path, "v4112")
+
+    def test_reports_every_error_with_its_line(self):
+        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5\n"
+                                        "rest,diez,base,1,2,10,30,5\n"
+                                        "soap,10,base,1,3,10,30,5\n"
+                                        "rest,10,base,1,1,10,30,5\n"
+                                        "rest,10,base,1\n")
+        with self.assertRaises(ValueError) as caught:
+            run_record.parse_run_list(path, "v4112")
+        message = str(caught.exception)
+        for expected in ("línea 3", "línea 4", "línea 5: posición 1 repetida", "línea 6"):
+            self.assertIn(expected, message)
+
+    def test_no_defaults(self):
+        path = self.write(self.HEADER + "rest,10,base,1,1,,30,5\n")
+        with self.assertRaisesRegex(ValueError, "calentamiento_s"):
+            run_record.parse_run_list(path, "v4112")
+
+    def test_empty_list(self):
+        path = self.write(self.HEADER)
+        with self.assertRaisesRegex(ValueError, "ninguna corrida"):
+            run_record.parse_run_list(path, "v4112")
+
+
+class MeasurementMarksTest(unittest.TestCase):
+
+    def test_completed_run(self):
+        self.assertEqual(measurement_marks(100 * S, 200 * S, 110 * S, 10, 30),
+                         (120 * S, 150 * S))
+
+    def test_interrupted_during_warmup(self):
+        self.assertEqual(measurement_marks(100 * S, 115 * S, 110 * S, 10, 30), (115 * S, 115 * S))
+
+    def test_interrupted_during_measurement(self):
+        self.assertEqual(measurement_marks(100 * S, 130 * S, 110 * S, 10, 30), (120 * S, 130 * S))
+
+    def test_without_load_start(self):
+        self.assertEqual(measurement_marks(100 * S, 130 * S, None, 10, 30), (130 * S, 130 * S))
+
+    def test_invariant_holds_in_every_case(self):
+        """t_inicio ≤ inicio de la medición ≤ fin de la medición ≤ t_fin, en todas las filas."""
+        starts = (0, 7 * S, 100 * S)
+        lengths = (0, 1, S // 2, 5 * S, 60 * S)
+        load_offsets = (None, -3 * S, 0, 1, S, 9 * S, 70 * S)
+        durations = ((0, 1), (10, 30), (60, 300), (0, 600))
+        for start, length, offset, (warmup, measure) in itertools.product(
+                starts, lengths, load_offsets, durations):
+            end = start + length
+            load = None if offset is None else start + offset
+            m0, m1 = measurement_marks(start, end, load, warmup, measure)
+            with self.subTest(start=start, end=end, load=load, warmup=warmup, measure=measure):
+                self.assertLessEqual(start, m0)
+                self.assertLessEqual(m0, m1)
+                self.assertLessEqual(m1, end)
+
+
+class RowTest(unittest.TestCase):
+
+    def test_valid_row(self):
+        row = run_record.make_row(params(), **row_values())
+        self.assertEqual(tuple(row), CORRIDAS_HEADER)
+        self.assertEqual(row["valida"], "true")
+        self.assertEqual(row["causa_invalidez"], "")
+        self.assertEqual(row["id_corrida"], "v4112-p0001-rest-c10-base-r1")
+
+    def test_invalid_row_joins_causes(self):
+        row = run_record.make_row(params(), **row_values(
+            valid=False, causes=["tasa_error: 2 %", "muerte_contenedor: inventory-service"]))
+        self.assertEqual(row["valida"], "false")
+        self.assertEqual(row["causa_invalidez"],
+                         "tasa_error: 2 %; muerte_contenedor: inventory-service")
+
+    def test_invalid_row_needs_a_cause(self):
+        with self.assertRaisesRegex(ValueError, "causa"):
+            run_record.make_row(params(), **row_values(valid=False, causes=[]))
+
+    def test_no_empty_fields(self):
+        with self.assertRaisesRegex(ValueError, "imagen vacío"):
+            run_record.make_row(params(), **row_values(image=""))
+
+    def test_marks_must_be_ordered(self):
+        with self.assertRaisesRegex(ValueError, "marcas"):
+            run_record.make_row(params(), **row_values(t_measure_end_us=1_060 * S))
+
+    def test_negative_integer_rejected(self):
+        with self.assertRaisesRegex(ValueError, "solicitudes_enviadas"):
+            run_record.make_row(params(), **row_values(requests_sent=-1))
+
+
+class RegistryTest(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = os.path.join(self.dir.name, "corridas.csv")
+
+    def test_creates_with_header_and_appends(self):
+        first = run_record.make_row(params(), **row_values())
+        second = run_record.make_row(params(position=2), **row_values(
+            valid=False, causes=["interrumpida: señal SIGINT en el paso 8 (carga)"]))
+        run_record.append_row(self.path, first)
+        run_record.append_row(self.path, second)
+        with open(self.path, newline="") as f:
+            rows = list(csv.reader(f))
+        self.assertEqual(tuple(rows[0]), CORRIDAS_HEADER)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(run_record.recorded_ids(self.path),
+                         {first["id_corrida"], second["id_corrida"]})
+
+    def test_refuses_foreign_header(self):
+        with open(self.path, "w") as f:
+            f.write("id,otra\n")
+        with self.assertRaisesRegex(ValueError, "cabecera"):
+            run_record.append_row(self.path, run_record.make_row(params(), **row_values()))
+
+    def test_no_registry_no_ids(self):
+        self.assertEqual(run_record.recorded_ids(self.path), set())
+
+
+if __name__ == "__main__":
+    unittest.main()

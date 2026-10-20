@@ -24,7 +24,8 @@ Uso:
     duración_s   duración de la ventana, en segundos, con punto decimal y como mucho tres
                  decimales.
 
-Salida, en /runs, el directorio de corridas montado en el contenedor:
+Salida, en /runs/<corrida>/, el directorio de la corrida dentro del de corridas montado en el
+contenedor, que debe existir (lo crea el registro de ejecución, tarea 4.1.12):
     orquestador_<corrida>.csv   id_corrida, t_us, metrica, etiquetas, valor
 
 Una fila por lectura de una serie (H.5.3), ordenadas por t_us y, dentro de cada lectura, por
@@ -58,7 +59,8 @@ from decimal import Decimal, InvalidOperation
 # Prometheus, por la red del despliegue: no publica puertos.
 PROMETHEUS_URL = "http://prometheus:9090"
 
-# Directorio de corridas montado en el contenedor (deploy/compose.common.yml).
+# Directorio de corridas montado en el contenedor (deploy/compose.common.yml). Cada corrida
+# escribe en su propio subdirectorio, /runs/<corrida>/.
 OUT_DIR = "/runs"
 
 SELECTOR = '{__name__=~"scattergather_.*|up"}'
@@ -203,10 +205,14 @@ def rows_from(response, run_id):
     return rows
 
 
+def output_path(run_id):
+    return os.path.join(OUT_DIR, run_id, f"orquestador_{run_id}.csv")
+
+
 def write(run_id, rows):
     """Escribe el CSV completo o nada, sin sobrescribir uno existente. Devuelve su ruta."""
-    path = os.path.join(OUT_DIR, f"orquestador_{run_id}.csv")
-    temp_path = os.path.join(OUT_DIR, f".orquestador_{run_id}.csv.tmp")
+    path = output_path(run_id)
+    temp_path = os.path.join(OUT_DIR, run_id, f".orquestador_{run_id}.csv.tmp")
     try:
         with open(temp_path, "x", newline="") as f:
             try:
@@ -228,9 +234,11 @@ def write(run_id, rows):
 def main(argv):
     try:
         run_id, end_ms, duration_ms = parse_args(argv)
-        path = os.path.join(OUT_DIR, f"orquestador_{run_id}.csv")
-        # Comprobación temprana, para no consultar a Prometheus en vano. La que garantiza que
+        path = output_path(run_id)
+        # Comprobaciones tempranas, para no consultar a Prometheus en vano. La que garantiza que
         # no se sobrescribe es el enlace de write.
+        if not os.path.isdir(os.path.dirname(path)):
+            raise UsageError(f"no existe el directorio de la corrida: {os.path.dirname(path)}")
         if os.path.exists(path):
             raise UsageError(f"ya existe: {path}")
         rows = rows_from(query(end_ms, duration_ms), run_id)

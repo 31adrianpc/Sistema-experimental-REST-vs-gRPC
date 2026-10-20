@@ -16,6 +16,11 @@ buildNumber.properties
 hs_err_pid*.log
 replay_pid*.log
 
+# Python: el bytecode que escribe el intérprete al importar los módulos de measurement/. Sin
+# esta línea, la primera ejecución del registro de ejecución dejaría el árbol con archivos sin
+# seguimiento, y el registro se negaría a correr (tarea 4.1.12).
+__pycache__/
+
 # IntelliJ IDEA
 .idea/
 *.iml

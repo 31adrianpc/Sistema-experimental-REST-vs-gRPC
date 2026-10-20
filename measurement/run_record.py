@@ -1,0 +1,284 @@
+"""Parámetros de una corrida, lista de la sesión y registro en corridas.csv (tarea 4.1.12).
+
+Lo usan measurement/harness.py y measurement/session.py. No ejecuta nada: valida, calcula y
+escribe. Las decisiones están en docs/decisiones-pendientes.md, en la entrada del registro de
+ejecución.
+
+corridas.csv tiene una fila por intento de corrida, con exactamente los campos de la sección
+H.5.3 del anexo H, en su orden. Ningún intento desaparece del registro: una corrida interrumpida o
+abortada se escribe igual, como no válida, con los campos que no se llegaron a obtener en un valor
+definido y nunca vacíos.
+
+Usa solo la biblioteca estándar de Python.
+"""
+
+import csv
+import os
+import re
+from dataclasses import dataclass
+
+# Sistema medido (anexo D y deploy/), en el orden en que se escriben los límites.
+SERVICES = ("orchestrator-service", "catalog-service", "inventory-service", "pricing-service")
+VERSIONS = ("rest", "grpc")
+
+# Campos de corridas.csv (anexo H, H.5.3), en este orden.
+CORRIDAS_HEADER = (
+    "id_corrida", "version", "concurrencia", "payload", "replica", "posicion",
+    "t_inicio_us", "t_inicio_medicion_us", "t_fin_medicion_us", "t_fin_us",
+    "revision", "suma_domain", "imagen", "kernel", "limite_cpu", "limite_memoria",
+    "solicitudes_enviadas", "valida", "causa_invalidez")
+INTEGER_FIELDS = ("concurrencia", "replica", "posicion", "t_inicio_us", "t_inicio_medicion_us",
+                  "t_fin_medicion_us", "t_fin_us", "solicitudes_enviadas")
+
+# Cabecera de la lista de corridas que recibe la sesión.
+RUN_LIST_HEADER = ("version", "concurrencia", "payload", "replica", "posicion",
+                   "calentamiento_s", "medicion_s", "cierre_s")
+
+# Valor de un campo de texto que no se llegó a obtener en una corrida interrumpida o abortada.
+NOT_OBTAINED = "no-obtenido"
+
+# La serie y el payload forman parte del id de corrida, que forma parte de nombres de archivo y
+# de contenedor: solo minúsculas y dígitos.
+LABEL_PATTERN = re.compile(r"[a-z0-9]+")
+POSITIVE = re.compile(r"[1-9][0-9]*")
+NON_NEGATIVE = re.compile(r"0|[1-9][0-9]*")
+
+US_PER_S = 1_000_000
+
+
+@dataclass(frozen=True)
+class RunParams:
+    """Parámetros de una corrida, tal como los recibe el arnés. Ninguno tiene valor por defecto.
+
+    payload es una etiqueta que solo se registra: el mecanismo de variación del tamaño es una
+    decisión reservada (CLAUDE.md), y nada actúa según su valor.
+    """
+    series: str
+    version: str
+    concurrency: int
+    payload: str
+    replica: int
+    position: int
+    warmup_s: int
+    measurement_s: int
+    cooldown_s: int
+
+    def __post_init__(self):
+        errors = []
+        if not LABEL_PATTERN.fullmatch(self.series):
+            errors.append(f"serie no válida (solo minúsculas y dígitos): {self.series!r}")
+        if self.version not in VERSIONS:
+            errors.append(f"versión no válida: {self.version!r}")
+        if not LABEL_PATTERN.fullmatch(self.payload):
+            errors.append(f"payload no válido (solo minúsculas y dígitos): {self.payload!r}")
+        for name in ("concurrency", "replica", "position", "measurement_s"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                errors.append(f"{name} debe ser un entero positivo: {value!r}")
+        for name in ("warmup_s", "cooldown_s"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                errors.append(f"{name} debe ser un entero no negativo: {value!r}")
+        if errors:
+            raise ValueError("; ".join(errors))
+
+    @property
+    def run_id(self):
+        """<serie>-p<posición, 4 cifras>-<versión>-c<concurrencia>-<payload>-r<réplica>.
+
+        La posición hace único el id dentro de una serie aunque la réplica se repita: una
+        corrida inválida se repite en otra posición. La serie separa la prueba preliminar de la
+        campaña, que vuelven a numerar las posiciones.
+        """
+        return (f"{self.series}-p{self.position:04d}-{self.version}-c{self.concurrency}-"
+                f"{self.payload}-r{self.replica}")
+
+    @property
+    def duration_s(self):
+        """Duración de la carga de k6: calentamiento, medición y cierre."""
+        return self.warmup_s + self.measurement_s + self.cooldown_s
+
+    def as_metadata(self):
+        return {
+            "serie": self.series, "version": self.version, "concurrencia": self.concurrency,
+            "payload": self.payload, "replica": self.replica, "posicion": self.position,
+            "calentamiento_s": self.warmup_s, "medicion_s": self.measurement_s,
+            "cierre_s": self.cooldown_s,
+        }
+
+
+def parse_run_list(path, series):
+    """Corridas de la lista de una sesión, en el orden del archivo.
+
+    CSV con la cabecera RUN_LIST_HEADER y una corrida por fila, todos los campos obligatorios.
+    Valida la lista entera antes de devolver nada, y reúne todos los errores con su línea.
+    """
+    errors = []
+    runs = []
+    with open(path, newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None or tuple(header) != RUN_LIST_HEADER:
+            raise ValueError(f"{path}: la cabecera debe ser {','.join(RUN_LIST_HEADER)}; es "
+                             f"{header}")
+        for row in reader:
+            line = reader.line_num
+            if not row or all(not cell.strip() for cell in row):
+                errors.append(f"línea {line}: vacía")
+                continue
+            if len(row) != len(RUN_LIST_HEADER):
+                errors.append(f"línea {line}: {len(row)} campos, se esperaban "
+                              f"{len(RUN_LIST_HEADER)}")
+                continue
+            values = dict(zip(RUN_LIST_HEADER, row))
+            bad = [name for name in ("concurrencia", "replica", "posicion", "medicion_s")
+                   if not POSITIVE.fullmatch(values[name])]
+            bad += [name for name in ("calentamiento_s", "cierre_s")
+                    if not NON_NEGATIVE.fullmatch(values[name])]
+            if bad:
+                errors.append(f"línea {line}: no son enteros válidos: {', '.join(bad)}")
+                continue
+            try:
+                runs.append((line, RunParams(
+                    series=series, version=values["version"],
+                    concurrency=int(values["concurrencia"]), payload=values["payload"],
+                    replica=int(values["replica"]), position=int(values["posicion"]),
+                    warmup_s=int(values["calentamiento_s"]),
+                    measurement_s=int(values["medicion_s"]), cooldown_s=int(values["cierre_s"]))))
+            except ValueError as e:
+                errors.append(f"línea {line}: {e}")
+    if not runs and not errors:
+        errors.append("la lista no tiene ninguna corrida")
+    seen_positions = {}
+    seen_ids = {}
+    for line, params in runs:
+        if params.position in seen_positions:
+            errors.append(f"línea {line}: posición {params.position} repetida (línea "
+                          f"{seen_positions[params.position]})")
+        seen_positions.setdefault(params.position, line)
+        if params.run_id in seen_ids:
+            errors.append(f"línea {line}: id {params.run_id} repetido")
+        seen_ids.setdefault(params.run_id, line)
+    if errors:
+        raise ValueError(f"{path}: " + "; ".join(errors))
+    return [params for _, params in runs]
+
+
+def measurement_marks(t_start_us, t_end_us, load_start_us, warmup_s, measurement_s):
+    """Marcas de la fase de medición (anexo H, H.5.2), recortadas a la ventana de la corrida.
+
+    El inicio de la carga, L0, es el instante de inicio de la primera solicitud que registra k6.
+    La medición empieza en L0 + calentamiento y dura lo que diga medición. Las dos marcas se
+    recortan a [t_inicio_us, t_fin_us], de modo que en todas las filas se cumple
+    t_inicio ≤ inicio de la medición ≤ fin de la medición ≤ t_fin, también en una corrida
+    interrumpida antes de terminar la medición. Sin L0 —ninguna solicitud registrada— la fase de
+    medición es vacía y se sitúa al final de la ventana: las dos marcas valen t_fin_us.
+    """
+    if load_start_us is None:
+        return t_end_us, t_end_us
+    start = min(max(load_start_us + warmup_s * US_PER_S, t_start_us), t_end_us)
+    end = min(start + measurement_s * US_PER_S, t_end_us)
+    return start, end
+
+
+def make_row(params, *, t_start_us, t_measure_start_us, t_measure_end_us, t_end_us, revision,
+             domain_sum, image, kernel, cpu_limits, memory_limits, requests_sent, valid,
+             causes):
+    """Fila de corridas.csv como diccionario de cadenas, ya comprobada con check_row."""
+    row = {
+        "id_corrida": params.run_id,
+        "version": params.version,
+        "concurrencia": str(params.concurrency),
+        "payload": params.payload,
+        "replica": str(params.replica),
+        "posicion": str(params.position),
+        "t_inicio_us": str(t_start_us),
+        "t_inicio_medicion_us": str(t_measure_start_us),
+        "t_fin_medicion_us": str(t_measure_end_us),
+        "t_fin_us": str(t_end_us),
+        "revision": revision,
+        "suma_domain": domain_sum,
+        "imagen": image,
+        "kernel": kernel,
+        "limite_cpu": cpu_limits,
+        "limite_memoria": memory_limits,
+        "solicitudes_enviadas": str(requests_sent),
+        "valida": "true" if valid else "false",
+        "causa_invalidez": "" if valid else "; ".join(causes),
+    }
+    problems = check_row(row)
+    if problems:
+        raise ValueError(f"fila de {params.run_id} no válida: " + "; ".join(problems))
+    return row
+
+
+def check_row(row):
+    """Problemas de una fila de corridas.csv; vacía si cumple el formato de H.5.3 y H.5.4.
+
+    Sin campos vacíos salvo causa_invalidez en las válidas; enteros donde H.5.3 pide enteros;
+    valida true o false; y el orden de las cuatro marcas de tiempo.
+    """
+    problems = []
+    if tuple(row) != CORRIDAS_HEADER:
+        problems.append("los campos no son los de H.5.3, en su orden")
+        return problems
+    for name, value in row.items():
+        if name != "causa_invalidez" and value == "":
+            problems.append(f"{name} vacío")
+    for name in INTEGER_FIELDS:
+        if not NON_NEGATIVE.fullmatch(row[name]):
+            problems.append(f"{name} no es un entero no negativo: {row[name]!r}")
+    if row["valida"] not in ("true", "false"):
+        problems.append(f"valida no es true ni false: {row['valida']!r}")
+    elif row["valida"] == "true" and row["causa_invalidez"] != "":
+        problems.append("una corrida válida no lleva causa de invalidez")
+    elif row["valida"] == "false" and row["causa_invalidez"] == "":
+        problems.append("una corrida no válida lleva su causa")
+    if not problems:
+        marks = [int(row[name]) for name in ("t_inicio_us", "t_inicio_medicion_us",
+                                             "t_fin_medicion_us", "t_fin_us")]
+        if marks != sorted(marks):
+            problems.append("las marcas no cumplen t_inicio ≤ inicio de la medición ≤ fin de la "
+                            f"medición ≤ t_fin: {marks}")
+    return problems
+
+
+def read_header(path):
+    """Cabecera de corridas.csv, o None si no existe el archivo."""
+    try:
+        with open(path, newline="") as f:
+            return next(csv.reader(f), None)
+    except FileNotFoundError:
+        return None
+
+
+def check_registry(path):
+    """Comprueba que corridas.csv no existe o tiene la cabecera de H.5.3. Lanza ValueError."""
+    header = read_header(path)
+    if header is not None and tuple(header) != CORRIDAS_HEADER:
+        raise ValueError(f"{path} no tiene la cabecera de H.5.3: {header}")
+
+
+def recorded_ids(path):
+    """ids de corrida ya registrados en corridas.csv."""
+    if read_header(path) is None:
+        return set()
+    with open(path, newline="") as f:
+        return {row["id_corrida"] for row in csv.DictReader(f)}
+
+
+def append_row(path, row):
+    """Añade la fila al final de corridas.csv, creándolo con su cabecera si no existe.
+
+    Una sola escritura por fila, vaciada al disco antes de volver: el registro principal no
+    debe perder un intento aunque el equipo se apague después.
+    """
+    check_registry(path)
+    new = read_header(path) is None
+    with open(path, "a", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        if new:
+            writer.writerow(CORRIDAS_HEADER)
+        writer.writerow([row[name] for name in CORRIDAS_HEADER])
+        f.flush()
+        os.fsync(f.fileno())
