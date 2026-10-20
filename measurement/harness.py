@@ -12,8 +12,9 @@ Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
 
  0. Comprobación previa, sin desplegar nada. Si falla, no hay intento ni fila, y la sesión se
     detiene: árbol limpio; imágenes con la etiqueta de HEAD y con atestación; la misma suma de
-    domain y la misma base en las cuatro; ningún contenedor ni red de los dos proyectos; el id no
-    existe; el estado real del equipo es el pedido.
+    domain y la misma base en las cuatro; ningún contenedor ni red de los dos proyectos; ningún
+    otro contenedor en marcha en el equipo; el id no existe; el estado real del equipo es el
+    pedido.
     Superada, se crea runs/<id>/: desde ahí el intento queda siempre registrado.
  1. Despliegue: docker compose up de los cuatro servicios.
  2. Servicios listos, sin enviarles ninguna solicitud: la línea «Started … in» de Spring Boot en
@@ -563,6 +564,37 @@ class Preflight:
     system: dict
 
 
+def foreign_running(listing):
+    """Contenedores en marcha que no son de los dos proyectos del sistema.
+
+    listing es la salida de docker ps con el formato «nombre<TAB>proyecto de Compose», con el
+    proyecto vacío si el contenedor no es de Compose.
+    """
+    projects = set(provenance.PROJECTS.values())
+    foreign = []
+    for line in listing.splitlines():
+        if not line.strip():
+            continue
+        name, _, project = line.partition("\t")
+        if project.strip() not in projects:
+            foreign.append(name.strip() + (f" (proyecto {project.strip()})"
+                                           if project.strip() else ""))
+    return foreign
+
+
+def check_no_foreign_containers():
+    """Ningún otro contenedor en marcha: correría en system.slice, fuera del confinamiento del
+    escritorio, y podría usar los núcleos de los servicios medidos."""
+    listing = command(["docker", "ps", "--format",
+                       '{{.Names}}\t{{.Label "com.docker.compose.project"}}'])
+    if listing.returncode != 0:
+        raise EnvironmentFailure(f"Docker no responde: {last_line(listing.stderr)}")
+    foreign = foreign_running(listing.stdout)
+    if foreign:
+        raise EnvironmentFailure("hay contenedores en marcha que no son del sistema: "
+                                 + ", ".join(foreign))
+
+
 def preflight(params, ctx):
     """Paso 0. Lanza HarnessError o ProvenanceError si la corrida no puede empezar."""
     if os.getuid() != OWNER_UID:
@@ -592,6 +624,7 @@ def preflight(params, ctx):
             raise EnvironmentFailure(f"quedan contenedores o redes del proyecto {project}: "
                                      f"bájalo con --profile medicion --profile visualizacion "
                                      f"down")
+    check_no_foreign_containers()
     images = provenance.check_version(params.version, head, ctx.cache)
     host = host_config.read_state()
     found = host_config.mismatches(host, ctx.requested)

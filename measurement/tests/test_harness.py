@@ -46,6 +46,20 @@ class ReadinessTest(unittest.TestCase):
             self.assertEqual(harness.listening_ports(43, proc), set())
 
 
+class ForeignContainersTest(unittest.TestCase):
+
+    def test_only_system_projects_allowed(self):
+        listing = ("scattergather-rest-orchestrator-service-1\tscattergather-rest\n"
+                   "scattergather-grpc-k6-x\tscattergather-grpc\n"
+                   "tasfb2b-backend\tpdds\n"
+                   "upbeat_goldberg\t\n")
+        self.assertEqual(harness.foreign_running(listing),
+                         ["tasfb2b-backend (proyecto pdds)", "upbeat_goldberg"])
+
+    def test_nothing_running(self):
+        self.assertEqual(harness.foreign_running(""), [])
+
+
 class K6MarkersTest(unittest.TestCase):
 
     def test_end_marker(self):

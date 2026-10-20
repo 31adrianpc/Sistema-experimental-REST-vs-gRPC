@@ -17,9 +17,11 @@ corrida.
 
 Secuencia:
  1. Valida la lista entera y comprueba que ninguno de sus ids existe.
- 2. Comprueba la procedencia de las imágenes de las versiones de la lista: árbol limpio,
+ 2. Comprueba que no hay en marcha ningún contenedor ajeno al sistema, que correría fuera del
+    confinamiento, y la procedencia de las imágenes de las versiones de la lista: árbol limpio,
     etiqueta de revisión, atestación, suma de domain. Antes de pedir la contraseña, de modo que
-    un rechazo no toca el equipo.
+    un rechazo no toca el equipo. El registro de ejecución repite las dos comprobaciones antes de
+    cada corrida.
  3. Aplica la configuración del equipo de la entrada 31 —regulador performance, no_turbo = 1,
     user.slice en las CPU 16-19 y, si se pide, el writeback en las CPU indicadas— con
     measurement/host_config.py, lanzado una sola vez con sudo, que pide la contraseña en la
@@ -78,11 +80,16 @@ def wait_state(predicate, helper, timeout):
 
 def start_helper(writeback_cpus):
     """Lanza host_config.py con sudo, en el grupo de procesos de la terminal: sudo necesita la
-    terminal para pedir la contraseña, y así un Ctrl-C le llega y lo reenvía al programa."""
+    terminal para pedir la contraseña, y así un Ctrl-C le llega.
+
+    La entrada estándar es /dev/null. sudo pide la contraseña por /dev/tty, no por la entrada
+    estándar; y con use_pty, si la entrada estándar es la terminal, sudo la pone en modo crudo
+    mientras vive el programa, y los saltos de línea de la sesión dejan de volver al principio de
+    la línea. El programa no lee su entrada."""
     args = ["sudo", "python3", "-I", str(HOST_CONFIG), "hold", "--session-pid", str(os.getpid())]
     if writeback_cpus is not None:
         args += ["--writeback-cpus", writeback_cpus]
-    return subprocess.Popen(args)
+    return subprocess.Popen(args, stdin=subprocess.DEVNULL)
 
 
 def stop_helper(helper):
@@ -133,6 +140,7 @@ def main(argv):
             if taken:
                 raise harness.HarnessError("ya existen las corridas " + ", ".join(taken))
 
+            harness.check_no_foreign_containers()
             head = provenance.git_head(REPO)
             ctx = HarnessContext(requested=requested, guard=guard)
             for version in sorted({p.version for p in runs}):
