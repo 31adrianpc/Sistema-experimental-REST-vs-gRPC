@@ -1953,7 +1953,9 @@ corrida, está en la entrada 23.
 
 **Estado:** decidida en R4 (14 oct 2026); las retenciones de paquetes, aplicadas el 13 oct 2026;
 la frecuencia y el confinamiento del escritorio, aplicados en cada sesión por el registro de
-ejecución de la tarea 4.1.12 y verificados sobre `3c97222` (entrada 36)
+ejecución de la tarea 4.1.12 y verificados sobre `3c97222` (entrada 36); el confinamiento del
+`writeback`, decidido el 22 oct 2026, aplicado en cada sesión desde la tarea 4.2.1 y verificado
+sobre `b85bb6d` con la serie `v421` (entrada 36)
 **Momento:** cada sesión de medición, desde la prueba preliminar de WP 4.2.
 
 Los parámetros del despliegue (entrada 5) no bastan: el equipo que lo ejecuta tiene su propia
@@ -1968,6 +1970,25 @@ configuración, y varias de sus partes cambian el rendimiento sin que nada lo in
   con `systemctl set-property --runtime`, de modo que el escritorio no use los núcleos P de los
   contenedores (entrada 5). No se confina `system.slice`, porque contiene a los contenedores y un
   grupo hijo no puede usar CPU que su padre no tenga.
+- **Volcado al disco (decidido el 22 oct 2026).** Durante cada sesión, el workqueue `writeback`
+  del kernel se confina a las CPU 16–19, las mismas del escritorio, escribiendo su máscara en
+  `/sys/devices/virtual/workqueue/writeback/cpumask`. Es fijo, como `no_turbo`: si el archivo no
+  existe, la configuración del equipo falla y no se lanza ninguna corrida. Lo aplica, lo comprueba
+  y lo revierte el registro de ejecución desde la tarea 4.2.1, verificado sobre `b85bb6d` con la
+  serie `v421` (entrada 36).
+  - *Mecanismo.* k6 y el lector escriben sus archivos en la caché de páginas; el flusher que las
+    lleva al disco es trabajo del workqueue `writeback` (`bdi_wq`, `fs/fs-writeback.c`), creado
+    con `WQ_UNBOUND | WQ_SYSFS` en `mm/backing-dev.c` (kernel v7.0). Sus hilos son del kernel: no
+    están en `user.slice` ni en el cgroup de ningún contenedor, y podían ejecutarse en las CPU del
+    orquestador. La máscara fija a sus trabajadores con `set_cpus_allowed_ptr`
+    (`pool_allowed_cpus`, `kernel/workqueue.c`, v7.0): es una restricción firme, no una
+    preferencia.
+  - *Sin medición previa de su costo.* Confinar es simétrico entre versiones, reversible y sin
+    costo: ninguna medición habría cambiado la decisión.
+  - *Limitación.* No quedan confinados el hilo del journal del sistema de archivos ni las
+    interrupciones del disco.
+  - *Fuente.* Se leyó la fuente oficial del kernel v7.0, no la del kernel de Ubuntu
+    `7.0.0-38-generic`.
 - **Retenciones de paquetes (13 oct 2026).** Para que el entorno no cambie entre corridas:
   - el kernel `7.0.0-38-generic`: imagen, módulos, cabeceras y metapaquetes
     `generic-hwe-24.04`, incluidos los de NVIDIA;
@@ -2498,6 +2519,47 @@ resumen y el fin del proceso k6.
   4 CPU. Con unos 100 µs por solicitud, su techo ronda las 40 000 solicitudes por segundo. A mayor
   concurrencia, k6 podría saturarse antes que el sistema y convertirse en el cuello de botella
   medido: hay que vigilar su CPU en cada corrida y fijar un criterio de validez.
+
+  **Decidido (decisión del autor, 22 oct 2026).**
+  - **N es la concurrencia ofrecida,** el número de usuarios virtuales.
+  - **Por corrida, en la fase de medición,** se calculan N_ef = X·R (ley de Little), Z = N/X − R
+    (ley del tiempo de respuesta interactivo, anexo H, H.2.4) y la utilización de k6 como
+    fracción de sus 4 CPU. Van al reporte, no a la validez.
+  - **El déficit de N_ef de gRPC frente a REST** es una amenaza a la validez, que se declara con
+    su magnitud.
+  - **Criterio de saturación:** k6 no es el cuello de botella mientras su utilización sea menor
+    que la del orquestador, ambas como fracción de su conjunto de CPU. Se apoya en el análisis de
+    cuellos de botella de Jain (1991): las utilizaciones son proporcionales a las demandas,
+    U_i = X·D_i (p. 558, ecuación 33.2), y el dispositivo de mayor demanda total tiene la mayor
+    utilización y es el cuello de botella, con la cota X ≤ 1/D_max (pp. 563–564, sección 33.6,
+    ecuación 33.10).
+  - **Es una adaptación.** En el modelo de Jain, los usuarios y su tiempo de reflexión forman un
+    centro de retardo, que no puede ser cuello de botella (p. 563, nota 1). Aquí, los usuarios
+    virtuales comparten las 4 CPU de k6, y Z crece con la carga de k6 —81 µs en REST frente a
+    91 µs en gRPC en la sesión A—, lo que corresponde a un centro con cola. Por eso la CPU de k6 se
+    trata como un dispositivo más y se compara su utilización con la del orquestador, ambas como
+    fracción de su conjunto de CPU.
+
+  **Datos de la sesión A de la tarea 4.1.12** (`v4112-p0007-rest-c10-base-r1` y
+  `v4112-p0008-grpc-c10-base-r1`, N = 10, sin turbo; entrada 36):
+
+  | | REST | gRPC |
+  |---|---|---|
+  | X | 4 832/s | 12 270/s |
+  | R | 1,988 ms | 0,724 ms |
+  | N_ef = X·R | 9,61 | 8,88 |
+  | Z | 81 µs | 91 µs |
+  | Z por tramos de 5 s | 80–86 µs | 84–93 µs |
+  | Utilización de k6 | 27 % | 64 % |
+  | Utilización del orquestador | 97 % | 88 % |
+
+  Método, con un guion que no se versiona: la fase de medición es
+  [`t_inicio_medicion_us`, `t_fin_medicion_us`) de `corridas.csv`; una solicitud pertenece a la
+  fase en que termina (`t_inicio_us + duracion_ms`); X son las solicitudes de la fase entre 30 s;
+  R, la media de `duracion_ms`; la CPU, la diferencia de `usage_usec` entre la primera y la última
+  pasada del lector dentro de la fase, entre el tiempo transcurrido y el número de CPU del
+  conjunto. N_ef, calculado también por integración —el tiempo total en curso de las solicitudes
+  dentro de la fase entre 30 s—, da 9,607 y 8,882, igual que X·R.
 - **Variación entre corridas.** El ritmo de gRPC varió entre unas 24 000 y 28 000 solicitudes por
   segundo, y el costo de k6, entre 88 y 106 µs por solicitud. Se observó con el regulador de CPU en
   `powersave` y el turbo activo, sin la configuración del equipo de la entrada 31. No se atribuye a
@@ -2506,10 +2568,16 @@ resumen y el fin del proceso k6.
   comprimidos. Las páginas sucias las vacía el workqueue `writeback` del kernel, cuyos hilos no
   están atados a ningún núcleo y pueden ejecutarse en los del orquestador. Hay que comprobar su
   costo y, si hace falta, confinarlo con `/sys/devices/virtual/workqueue/writeback/cpumask` durante
-  las sesiones (entrada 31).
+  las sesiones (entrada 31). *Resuelto en la tarea 4.2.1: confinado sin medir antes su costo, fijo
+  en las CPU 16–19 (entrada 31).*
 - **Arranque en frío, como dato de partida para el calentamiento (entrada 10).** En
   `v419-grpc-2`, con el orquestador recién arrancado, hubo 806 respuestas en el primer segundo y
   12 554 por segundo de media en los primeros 10 s, frente a unas 27 700 por segundo al final.
+
+**Para WP 5.2.**
+
+- **Margen del orquestador.** Con N = 10, el orquestador ya usa el 97 % (REST) y el 88 % (gRPC)
+  de sus 4 CPU en la sesión A de la tarea 4.1.12.
 
 **Requisitos del registro de ejecución (tarea 4.1.12).**
 
@@ -2536,9 +2604,11 @@ resumen y el fin del proceso k6.
 ## 36. Registro de ejecución de las corridas
 
 **Estado:** decidido en R4 (19 y 20 oct 2026); implementado en la tarea 4.1.12 sobre `b828472`,
-corregido en `3c97222` y verificado sobre `3c97222`; el anexo H se actualiza al redactar R4
-(`plan-r4.md`, «Ediciones del documento de tesis para la redacción de R4»)
-**Momento:** WP 4.1, tarea 4.1.12.
+corregido en `3c97222` y verificado sobre `3c97222`; el registro por serie y el `writeback` fijo,
+decididos el 22 oct 2026, implementados en la tarea 4.2.1 sobre `b85bb6d` y verificados sobre esa
+revisión con la serie `v421`; el anexo H se actualiza al redactar R4 (`plan-r4.md`, «Ediciones
+del documento de tesis para la redacción de R4»)
+**Momento:** WP 4.1, tarea 4.1.12; WP 4.2, tarea 4.2.1.
 
 El anexo H fija las fases de una corrida (H.5.2), el registro de cada una en `corridas.csv`
 (H.5.3), la regla de registros esperados (H.5.4) y los criterios de validez (H.2.5, Tabla H.5).
@@ -2570,7 +2640,9 @@ Esta entrada registra cómo se implementan, y aplica los requisitos de las entra
   `AllowedCPUs=16-19` en `user.slice` (`--runtime`) y lo revierte al terminar, también si falla o
   se interrumpe. Cada corrida lee y registra el estado real al empezar y al terminar; si no
   coincide con lo pedido, la sesión se detiene. El confinamiento del workqueue `writeback` queda
-  como opción desactivada por defecto (`--writeback-cpus`), hasta que WP 4.2 decida.
+  como opción desactivada por defecto (`--writeback-cpus`), hasta que WP 4.2 decida. *Desde la
+  tarea 4.2.1, el `writeback` se confina siempre a las CPU 16–19 y la opción ya no existe
+  (entrada 31; «Registro por serie y `writeback` fijo», más abajo).*
 - **Validez.** Los tres criterios de H.2.5 y cuatro causas más:
 
   | Causa | Cálculo | Fuente |
@@ -2610,7 +2682,8 @@ Esta entrada registra cómo se implementan, y aplica los requisitos de las entra
   si no se leyeron; `solicitudes_enviadas`, las filas `http_reqs` legibles de la salida en bruto,
   o 0. Las marcas de medición se calculan como siempre si hay L0, y sin L0 valen `t_fin_us`.
 - **Archivos.** `runs/<id>/` con todos los de la corrida y `runs/corridas.csv` con una fila por
-  intento, exactamente con los campos de H.5.3. Todo lo demás va a `metadatos_<id>.json`: los
+  intento, exactamente con los campos de H.5.3 (*desde la tarea 4.2.1, `runs/<serie>/corridas.csv`,
+  uno por serie; «Registro por serie y `writeback` fijo», más abajo*). Todo lo demás va a `metadatos_<id>.json`: los
   parámetros, la lista y la fila de la sesión, el estado del equipo al empezar y al terminar
   (`uname -v`, regulador, EPP, `no_turbo`, `AllowedCPUs`, `cpuset.cpus.effective` de
   `user.slice`, máscara de `writeback`), las versiones de Docker y Compose, la procedencia de cada
@@ -2778,16 +2851,80 @@ en R2, se reutilizaba una conexión abierta. No se investiga ahora: no afecta a 
 porque la muerte del contenedor invalida la corrida en las dos versiones, como sea que el
 orquestador clasifique el fallo.
 
+**Registro por serie y `writeback` fijo (tarea 4.2.1, decisiones del autor del 22 oct 2026).**
+
+- **Un registro por serie.** El anexo H, Tabla H.10, da a `corridas.csv` el alcance «Corrida,
+  para toda la campaña»: el registro de la campaña solo debe contener sus corridas. Cada serie
+  tiene el suyo, `runs/<serie>/corridas.csv`, con la misma cabecera y el mismo formato; las
+  carpetas de corrida siguen en `runs/<id_corrida>/`, y `runs/.lock` y `runs/listas/` no cambian.
+  La comprobación previa de los ids, el registro de la fila y la comprobación de la lista en la
+  sesión usan el registro de la serie; la unicidad del id se comprueba contra ese registro y
+  contra la existencia de `runs/<id>/`. La serie se valida con la misma regla de siempre antes de
+  construir ninguna ruta con ella, también al invocar el arnés directamente.
+- **Negativas, en la comprobación previa y antes de pedir la contraseña,** sin carpeta ni fila y
+  con código 1: si existe `runs/corridas.csv`, el registro antiguo, común a todas las series, con
+  un mensaje que pide migrarlo; y si existe `runs/<serie>/` sin `corridas.csv`, como
+  `runs/listas/` o `runs/wp41/`, que la regla de la serie admite: «runs/<serie>/ existe y no es el
+  registro de una serie». `runs/<serie>/` se crea solo al escribir la primera fila de la serie,
+  para que un fallo anterior no deje una carpeta vacía que bloquee la serie.
+- **`writeback` fijo** en las CPU 16–19 (entrada 31): el estado pedido lo incluye siempre, la
+  comparación con lo pedido también, y se elimina `--writeback-cpus` de la sesión, del arnés y
+  del ayudante. Si no existe la máscara, la sesión se niega antes de pedir la contraseña y el
+  ayudante no aplica nada.
+- **Pruebas unitarias:** 91, todas pasan (79 antes).
+
+**Verificación (tarea 4.2.1, sobre `b85bb6d`).** Con el árbol limpio y las imágenes construidas con
+`build_images.py` sobre esa revisión.
+
+- **Negativa,** con `runs/corridas.csv` todavía en su sitio, ejecutada por el asistente:
+  `python3 measurement/session.py v421 runs/listas/v421-humo.csv` respondió «detengo la sesión:
+  existe runs/corridas.csv, el registro antiguo, común a todas las series: hay que migrarlo al
+  registro de su serie, runs/<serie>/corridas.csv, antes de correr», con código 1, sin pedir la
+  contraseña, sin carpeta y sin fila.
+- **Migración del registro de la tarea 4.1.12.** Sus siete ids empiezan por `v4112-`. Se movió
+  `runs/corridas.csv` a `runs/v4112/corridas.csv`, con el mismo SHA-256 antes y después:
+  `83f47cae835cdf9d13a241c8e5d324c6704fd8be82fee0b2a7ad15c9d122048e`. Las carpetas de corrida no
+  se tocaron.
+- **Una sesión,** lanzada por el autor desde su terminal con `runs/listas/v421-humo.csv`: N = 10,
+  calentamiento de 10 s, medición de 30 s, cierre de 5 s, payload `base`, una corrida por versión.
+
+| | `v421-p0001-rest-c10-base-r1` | `v421-p0002-grpc-c10-base-r1` |
+|---|---|---|
+| Resultado | completada, válida | completada, válida |
+| Solicitudes enviadas = filas = respuestas 200 | 178 124 | 465 698 |
+| Balance de flujo | 0 | 0 |
+| Tasa de error en la medición | 0 de 140 367 | 0 de 377 956 |
+| Vencimientos · lecturas con `up` ≠ 1 | 0 · 0 | 0 · 0 |
+| H.5.4: lecturas esperadas · series fuera de tolerancia | 46 · 0 de 567 del lector, 0 de 25 del orquestador | igual |
+| Validadores · códigos de salida | pasan · todos 0 | pasan · todos 0 |
+| Lectura previa · L0 · última respuesta · lectura posterior · `t_fin`, desde `t_inicio` | +0,611 · +0,810 · +45,807 · +46,611 · +46,857 s | +0,660 · +0,736 · +45,734 · +46,660 · +46,924 s |
+| Equipo al empezar y al terminar | `performance` ×20, `no_turbo` 1, `user.slice` 16-19, `writeback` `f0000` (CPU 16-19) | igual |
+| Incidencias del lector · estrangulamiento | 0 · 0 | 0 · 0 |
+| `imagen` · `suma_domain` | `sha256:49e21e16…` · `be043c74…` | igual |
+
+`runs/v421/corridas.csv` tiene la cabecera de H.5.3 una sola vez y las dos filas, que cumplen el
+formato de H.5.3 y H.5.4; `runs/corridas.csv` ya no existe. Tras la sesión, el equipo quedó en su
+estado original —las 20 CPU en `powersave`, `no_turbo` = 0, `user.slice` en 0-19 con
+`AllowedCPUs` vacío y la máscara de `writeback` en `fffff`—, con el árbol limpio y sin
+contenedores ni redes del sistema.
+
 **Para WP 4.2.**
 
 - **Ritmo sin turbo.** Con `no_turbo` = 1, el ritmo es la mitad del de la tarea 4.1.9, con el
   turbo activo: unas 4 830 solicitudes por segundo en REST y 12 270 en gRPC en la medición de la
   sesión A, frente a unas 11 000 y 26 000. Aleja el riesgo de que k6 se sature (entrada 35).
+
+  **Corrección (26 oct 2026): sin turbo, el riesgo de que k6 se sature no se aleja.** La última
+  frase de esta viñeta es falsa. Sin turbo, k6 también se ralentiza: unos 210 µs de CPU por
+  solicitud en gRPC, frente a unos 100 µs con turbo. Su utilización sigue en el 64 %, como con
+  turbo, y Z se duplicó, de 39–43 a 81–91 µs (entrada 35).
 - **Modo sin captura,** para medir la sobrecarga: el arnés ya separa los observadores en etapas.
-- **Confinamiento del `writeback`:** preparado como opción de la sesión, sin decidir.
+- **Confinamiento del `writeback`:** preparado como opción de la sesión, sin decidir. *Resuelto en
+  la tarea 4.2.1: fijo en las CPU 16–19 en cada sesión (entrada 31).*
 
 **Datos.** Las carpetas de las corridas y `runs/corridas.csv` están en el equipo de medición y no
-se versionan (`runs/` está en `.gitignore`).
+se versionan (`runs/` está en `.gitignore`). *Desde la tarea 4.2.1, el registro de la tarea
+4.1.12 está en `runs/v4112/corridas.csv`, y el de la serie `v421`, en `runs/v421/corridas.csv`.*
 
 ---
 
@@ -2937,7 +3074,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
 | WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; memoria y heap tentativos, a confirmar en WP 4.2, ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; desde el 19 oct 2026, solo exploración manual, fuera del arnés de la tarea 4.1.12; la medición de la sobrecarga de la tarea 4.2.1 no lo incluye si se hace con el arnés, que nunca levanta Grafana; ampliada), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, opción a decidir), 35 (CPU de k6 por solicitud y riesgo de saturación, variación entre corridas y escritura a disco de k6, a comprobar), 36 (worker detenido bajo carga en REST, observado sin explicar) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` bajo carga y al criterio de la comprobación e) del validador, ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación); variación entre corridas, a comprobar en la sesión preliminar; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada) |
 | Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

@@ -21,7 +21,7 @@ medición, en este repositorio, y el reporte de prueba preliminar de validación
 | ID | Paquete | Horas | Ventana | Estado |
 |---|---|---|---|---|
 | WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | Cerrado |
-| WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | Pendiente |
+| WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | En curso |
 
 Los desgloses y la actividad V4.1 reproducen literalmente los identificadores y los nombres
 de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
@@ -72,7 +72,7 @@ verificada pasa a ser `d4640bd` (entrada 9 de `decisiones-pendientes.md`).
 
 | ID | Tarea | Estado |
 |---|---|---|
-| 4.2.1 | Definir parámetros de la prueba preliminar de validación y comprobaciones trasladadas de R3 | Pendiente |
+| 4.2.1 | Definir parámetros de la prueba preliminar de validación y comprobaciones trasladadas de R3 | En curso |
 | 4.2.2 | Ejecutar prueba preliminar sobre versión REST y verificar captura según la regla de registros esperados | Pendiente |
 | 4.2.3 | Ejecutar prueba preliminar sobre versión gRPC y verificar captura según la regla de registros esperados | Pendiente |
 | 4.2.4 | Corregir errores de configuración detectados durante pruebas preliminares | Pendiente |
@@ -180,7 +180,9 @@ en `runs/wp41/`, con sus nombres originales: `v4111-*`, de la 4.1.11 (entrada 32
 la 4.1.7 (entrada 33); `v415-*-antes` y `v415-*-despues`, de la corrección de la 4.1.5 (entrada
 9); y `v419-*-1` a `-3`, las tres rondas de la 4.1.9 (entrada 35), con los dos resúmenes de k6 de
 la ronda 1. Los de la 4.1.12 están en `runs/v4112-p*/`, una carpeta por corrida, con su fila en
-`runs/corridas.csv`, y sus listas en `runs/listas/` (entrada 36).
+`runs/v4112/corridas.csv`, y sus listas en `runs/listas/` (entrada 36). Desde la tarea 4.2.1 cada
+serie tiene su propio registro, `runs/<serie>/corridas.csv`; el de la 4.1.12 estaba en
+`runs/corridas.csv` y se movió ahí sin cambios, con el SHA-256 comprobado.
 
 ## Ediciones del documento de tesis para la redacción de R4
 
@@ -190,7 +192,7 @@ este repositorio. Se aplican al redactar R4, y cada uno remite a la entrada de
 
 | Lugar | Edición | Origen |
 |---|---|---|
-| Anexo A, riesgo 2 | `--cpus` y `--memory` pasan a ser conjuntos de CPU sobre núcleos P completos, sin cuota, y límite de memoria sin swap | Entradas 5 y 20; tarea 4.1.5 |
+| Anexo A, riesgo 2 | `--cpus` y `--memory` pasan a ser conjuntos de CPU sobre núcleos P completos, sin cuota, y límite de memoria sin swap. Además, en cada sesión el registro de ejecución fija la configuración del equipo: regulador performance y no_turbo = 1, user.slice confinado a las CPU 16–19 y el workqueue writeback del kernel en las mismas CPU; el hilo del journal del sistema de archivos y las interrupciones del disco quedan fuera, como limitación | Entradas 5 y 20; tarea 4.1.5; entrada 31; tarea 4.2.1 |
 | Anexo A, Tabla A.13 | «Retención de componentes» en lugar de «actualizaciones suspendidas»: se retienen el kernel y Docker; las actualizaciones automáticas de seguridad siguen activas para el resto | Entrada 31 |
 | Anexo H, H.2.1, uso de CPU | El denominador del porcentaje es el número de núcleos del conjunto de CPU del contenedor, no un límite de CPU, porque no hay cuota | Entradas 5 y 20 |
 | Anexo H, H.3 y Tabla H.7 | Las series del orquestador incluyen el heap usado y el reservado | Entradas 18 y 27; tarea 4.1.6 |
@@ -203,4 +205,6 @@ este repositorio. Se aplican al redactar R4, y cada uno remite a la entrada de
 | Anexo H, H.5.3, `solicitudes_<corrida>.csv` | `estado_http` = 0 es la convención de k6 para una solicitud sin respuesta, por plazo vencido o conexión rechazada, y cuenta como error | Entrada 35; D-355 |
 | Anexo H, H.5.3, `orquestador_<corrida>.csv` | Se exporta también `up`; `etiquetas` se escribe como `clave=valor` ordenadas y unidas por `;`, o `-` si la serie no tiene | Entrada 33; D-303 y D-304 |
 | Anexo H, H.5.3, `contenedores_<corrida>.csv` | `memory.current` se escribe con el campo `current`; y el lector escribe además `incidencias_<corrida>.csv` | Entrada 32; D-279 y D-293 |
-| Anexo H, H.5.3 | Cada corrida guarda sus archivos en `runs/<id_corrida>/`, junto con `metadatos_<id>.json` y `registro_<id>.log` | Entrada 36 |
+| Anexo H, H.5.3 | Cada corrida guarda sus archivos en `runs/<id_corrida>/`, junto con `metadatos_<id>.json` y `registro_<id>.log`, y el registro de cada serie está en `runs/<serie>/corridas.csv`, de modo que la campaña tiene el suyo | Entrada 36; tarea 4.2.1 |
+| Anexo H, H.2.4, balance de flujo | Dice que el balance se aplica «en la fase de medición» y que es «la base de la regla de registros esperados de H.5». Al editar H.5.4, revisar esa frase para que no contradiga la comprobación sobre la corrida completa | Entradas 35 y 36 |
+| Anexo H, H.2.4, ley del tiempo de respuesta interactivo | Z no es constante aunque k6 no se sature, porque crece con la carga de k6; la concurrencia del diseño es la ofrecida, y N_ef = X·R y Z se informan por corrida. El déficit de N_ef entre versiones se declara como amenaza a la validez | Entrada 35; tarea 4.2.1 |
