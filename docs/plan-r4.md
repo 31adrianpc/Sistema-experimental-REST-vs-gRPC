@@ -75,7 +75,7 @@ verificada pasa a ser `d4640bd` (entrada 9 de `decisiones-pendientes.md`).
 | 4.2.1 | Definir parámetros de la prueba preliminar de validación y comprobaciones trasladadas de R3 | En curso |
 | 4.2.2 | Ejecutar prueba preliminar sobre versión REST y verificar captura según la regla de registros esperados | Pendiente |
 | 4.2.3 | Ejecutar prueba preliminar sobre versión gRPC y verificar captura según la regla de registros esperados | Pendiente |
-| 4.2.4 | Corregir errores de configuración detectados durante pruebas preliminares | Pendiente |
+| 4.2.4 | Corregir errores de configuración detectados durante pruebas preliminares | En curso |
 
 ## Actividad de verificación del curso
 
@@ -195,6 +195,7 @@ este repositorio. Se aplican al redactar R4, y cada uno remite a la entrada de
 | Anexo A, riesgo 2 | `--cpus` y `--memory` pasan a ser conjuntos de CPU sobre núcleos P completos, sin cuota, y límite de memoria sin swap. Además, en cada sesión el registro de ejecución fija la configuración del equipo: regulador performance y no_turbo = 1, user.slice confinado a las CPU 16–19 y el workqueue writeback del kernel en las mismas CPU; el hilo del journal del sistema de archivos y las interrupciones del disco quedan fuera, como limitación | Entradas 5 y 20; tarea 4.1.5; entrada 31; tarea 4.2.1 |
 | Anexo A, Tabla A.13 | «Retención de componentes» en lugar de «actualizaciones suspendidas»: se retienen el kernel y Docker; las actualizaciones automáticas de seguridad siguen activas para el resto | Entrada 31 |
 | Anexo H, H.2.1, uso de CPU | El denominador del porcentaje es el número de núcleos del conjunto de CPU del contenedor, no un límite de CPU, porque no hay cuota | Entradas 5 y 20 |
+| Anexo H, H.2.1, uso de memoria | Sin -XX:+AlwaysPreTouch, el heap reservado se ocupa al usarse: anon sube durante la carga hasta una meseta. El nivel de la métrica refleja la configuración del heap, y la diferencia entre versiones mezcla la memoria fuera del heap y las regiones del heap que estrena G1, sin poder separarlas. La ocupación del heap del orquestador queda como dato auxiliar, y el calentamiento debe cubrir la subida de la memoria | Entradas 5 y 18; tarea 4.2.4 |
 | Anexo H, H.3 y Tabla H.7 | Las series del orquestador incluyen el heap usado y el reservado | Entradas 18 y 27; tarea 4.1.6 |
 | Anexo H, H.4 y Tabla H.7 | El lector lee siete contenedores —los cuatro servicios, k6, Prometheus y él mismo—, no cuatro | Entrada 32 |
 | Anexo H, H.3, Tabla H.6, fila de Grafana | Dice «Muestra las series durante las corridas; no es fuente de datos del análisis». Pasa a solo exploración manual, sobre un despliegue levantado a mano, fuera del registro de ejecución; sigue sin ser fuente de datos del análisis | Entrada 34 («Solo exploración manual»); D-318 |
