@@ -1,13 +1,15 @@
-"""Parámetros de una corrida, lista de la sesión y registro en corridas.csv (tarea 4.1.12).
+"""Parámetros de una corrida, lista de la sesión y registro en corridas.csv (tareas 4.1.12 y
+4.2.1).
 
 Lo usan measurement/harness.py y measurement/session.py. No ejecuta nada: valida, calcula y
 escribe. Las decisiones están en docs/decisiones-pendientes.md, en la entrada del registro de
 ejecución.
 
-corridas.csv tiene una fila por intento de corrida, con exactamente los campos de la sección
-H.5.3 del anexo H, en su orden. Ningún intento desaparece del registro: una corrida interrumpida o
-abortada se escribe igual, como no válida, con los campos que no se llegaron a obtener en un valor
-definido y nunca vacíos.
+Cada serie tiene su propio registro, runs/<serie>/corridas.csv, de modo que el de la campaña solo
+contiene sus corridas (tarea 4.2.1). Tiene una fila por intento de corrida, con exactamente los
+campos de la sección H.5.3 del anexo H, en su orden. Ningún intento desaparece del registro: una
+corrida interrumpida o abortada se escribe igual, como no válida, con los campos que no se llegaron
+a obtener en un valor definido y nunca vacíos.
 
 Usa solo la biblioteca estándar de Python.
 """
@@ -16,10 +18,15 @@ import csv
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 # Sistema medido (anexo D y deploy/), en el orden en que se escriben los límites.
 SERVICES = ("orchestrator-service", "catalog-service", "inventory-service", "pricing-service")
 VERSIONS = ("rest", "grpc")
+
+# Nombre del registro de una serie, en runs/<serie>/. Hasta la tarea 4.2.1 había un solo registro
+# para todas las series, con el mismo nombre, directamente en runs/.
+REGISTRY_NAME = "corridas.csv"
 
 # Campos de corridas.csv (anexo H, H.5.3), en este orden.
 CORRIDAS_HEADER = (
@@ -243,6 +250,31 @@ def check_row(row):
     return problems
 
 
+def series_registry(runs_dir, series):
+    """Ruta del registro de la serie, runs/<serie>/corridas.csv, si la serie puede correr.
+
+    Valida la serie antes de construir ninguna ruta con ella. Lanza ValueError si la serie no es
+    válida; si existe el registro antiguo, runs/corridas.csv, común a todas las series; si
+    runs/<serie>/ existe y no contiene corridas.csv, como runs/listas/; o si el registro de la
+    serie no tiene la cabecera de H.5.3. No crea nada: runs/<serie>/ se crea al escribir la
+    primera fila de la serie.
+    """
+    if not isinstance(series, str) or not LABEL_PATTERN.fullmatch(series):
+        raise ValueError(f"serie no válida (solo minúsculas y dígitos): {series!r}")
+    runs_dir = Path(runs_dir)
+    legacy = runs_dir / REGISTRY_NAME
+    if legacy.exists():
+        raise ValueError(f"existe {runs_dir.name}/{REGISTRY_NAME}, el registro antiguo, común a "
+                         f"todas las series: hay que migrarlo al registro de su serie, "
+                         f"{runs_dir.name}/<serie>/{REGISTRY_NAME}, antes de correr")
+    directory = runs_dir / series
+    path = directory / REGISTRY_NAME
+    if directory.exists() and not path.is_file():
+        raise ValueError(f"{runs_dir.name}/{series}/ existe y no es el registro de una serie")
+    check_registry(path)
+    return path
+
+
 def read_header(path):
     """Cabecera de corridas.csv, o None si no existe el archivo."""
     try:
@@ -270,11 +302,14 @@ def recorded_ids(path):
 def append_row(path, row):
     """Añade la fila al final de corridas.csv, creándolo con su cabecera si no existe.
 
-    Una sola escritura por fila, vaciada al disco antes de volver: el registro principal no
-    debe perder un intento aunque el equipo se apague después.
+    Crea también la carpeta de la serie si no existe: solo aquí, al escribir la primera fila, para
+    que un fallo anterior no deje una carpeta vacía que bloquee la serie. Una sola escritura por
+    fila, vaciada al disco antes de volver: el registro principal no debe perder un intento aunque
+    el equipo se apague después.
     """
     check_registry(path)
     new = read_header(path) is None
+    Path(path).parent.mkdir(exist_ok=True)
     with open(path, "a", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
         if new:

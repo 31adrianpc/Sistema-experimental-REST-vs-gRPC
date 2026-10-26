@@ -1,11 +1,16 @@
 """Pruebas de las piezas del arnés que no necesitan Docker."""
 
+import contextlib
+import io
 import os
 import signal
 import tempfile
 import unittest
+from pathlib import Path
 
 import harness
+import run_record
+import session
 
 # Líneas reales del arranque de los servicios (bloque 1 de la tarea 4.1.12).
 REST_STARTED = ("2026-10-19T22:26:01.654Z  INFO 1 --- [orchestrator-service] [           main] "
@@ -138,6 +143,76 @@ class SignalGuardTest(unittest.TestCase):
             os.kill(os.getpid(), signal.SIGHUP)
             signal.sigtimedwait([], 0)
         self.assertEqual(self.guard.deferred, "SIGHUP")
+
+
+class RegistryRefusalTest(unittest.TestCase):
+    """La sesión y el arnés se niegan en la comprobación previa, antes de pedir la contraseña
+    y sin dejar carpeta ni fila (tarea 4.2.1)."""
+
+    def setUp(self):
+        signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        previous = {sig: signal.getsignal(sig) for sig in signals}
+        self.addCleanup(lambda: [signal.signal(s, h) for s, h in previous.items()])
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.runs = Path(self.dir.name) / "runs"
+        for name, value in (("RUNS_DIR", self.runs), ("LOCK_FILE", self.runs / ".lock"),
+                            ("OWNER_UID", os.getuid())):
+            self.addCleanup(setattr, harness, name, getattr(harness, name))
+            setattr(harness, name, value)
+        self.helpers = []
+        self.addCleanup(setattr, session, "start_helper", session.start_helper)
+        session.start_helper = lambda: self.helpers.append(True)
+        self.run_list = Path(self.dir.name) / "v421-humo.csv"
+        self.run_list.write_text(",".join(run_record.RUN_LIST_HEADER) + "\n"
+                                 "rest,10,base,1,1,10,30,5\ngrpc,10,base,1,2,10,30,5\n")
+
+    def session(self, series):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = session.main([series, str(self.run_list)])
+        return code, out.getvalue()
+
+    def harness(self, series):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = harness.main(["--series", series, "--version", "rest", "--concurrency", "10",
+                                 "--payload", "base", "--replica", "1", "--position", "1",
+                                 "--warmup-s", "10", "--measurement-s", "30",
+                                 "--cooldown-s", "5"])
+        return code, err.getvalue()
+
+    def contents(self):
+        return sorted(p.relative_to(self.runs).as_posix() for p in self.runs.rglob("*"))
+
+    def test_old_registry_present(self):
+        self.runs.mkdir()
+        (self.runs / "corridas.csv").write_text(",".join(run_record.CORRIDAS_HEADER) + "\n")
+        for run in (self.session, self.harness):
+            code, text = run("v421")
+            self.assertEqual(code, 1)
+            self.assertIn("registro antiguo", text)
+            self.assertIn("migrarlo", text)
+        self.assertEqual(self.helpers, [])
+        self.assertEqual(self.contents(), [".lock", "corridas.csv"])
+
+    def test_listas_directory_is_not_a_registry(self):
+        (self.runs / "listas").mkdir(parents=True)
+        (self.runs / "listas" / "v421-humo.csv").write_text("")
+        for run in (self.session, self.harness):
+            code, text = run("listas")
+            self.assertEqual(code, 1)
+            self.assertIn("runs/listas/ existe y no es el registro de una serie", text)
+        self.assertEqual(self.helpers, [])
+        self.assertEqual(self.contents(), [".lock", "listas", "listas/v421-humo.csv"])
+
+    def test_invalid_series_rejected_before_any_path(self):
+        for run in (self.session, self.harness):
+            code, text = run("../x")
+            self.assertEqual(code, 1)
+            self.assertIn("serie no válida", text)
+        self.assertEqual(self.helpers, [])
+        self.assertFalse(self.runs.exists())
 
 
 if __name__ == "__main__":

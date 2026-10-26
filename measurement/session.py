@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""Sesión de medición: una lista de corridas, en el orden dado (tarea 4.1.12).
+"""Sesión de medición: una lista de corridas, en el orden dado (tareas 4.1.12 y 4.2.1).
 
 Recibe una lista de corridas y llama al registro de ejecución (measurement/harness.py) una vez
 por cada una, en el orden del archivo. El orden aleatorio no se genera aquí: lo trae la lista
 (WP 5.3).
 
 Uso:
-    python3 measurement/session.py <serie> <lista.csv> [--writeback-cpus <lista de CPU>]
+    python3 measurement/session.py <serie> <lista.csv>
 
 La lista es un CSV con la cabecera
 
     version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s
 
 y una corrida por fila, todos los campos obligatorios. La serie forma parte del id de cada
-corrida.
+corrida, y sus corridas se registran en runs/<serie>/corridas.csv.
 
 Secuencia:
- 1. Valida la lista entera y comprueba que ninguno de sus ids existe.
+ 1. Valida la lista entera, comprueba que la serie puede usar su registro —no existe el registro
+    antiguo, runs/corridas.csv, ni una carpeta runs/<serie>/ que no lo contenga— y que ninguno de
+    los ids de la lista existe en él ni como carpeta.
  2. Comprueba que no hay en marcha ningún contenedor ajeno al sistema, que correría fuera del
     confinamiento, y la procedencia de las imágenes de las versiones de la lista: árbol limpio,
     etiqueta de revisión, atestación, suma de domain. Antes de pedir la contraseña, de modo que
     un rechazo no toca el equipo. El registro de ejecución repite las dos comprobaciones antes de
     cada corrida.
  3. Aplica la configuración del equipo de la entrada 31 —regulador performance, no_turbo = 1,
-    user.slice en las CPU 16-19 y, si se pide, el writeback en las CPU indicadas— con
+    user.slice y el workqueue writeback del kernel en las CPU 16-19— con
     measurement/host_config.py, lanzado una sola vez con sudo, que pide la contraseña en la
     terminal. Espera a que el estado real coincida con lo pedido. Imprime antes el comando para
     restaurar a mano el estado original.
@@ -54,7 +56,7 @@ import harness
 import host_config
 import provenance
 import run_record
-from harness import REGISTRY, REPO, RUNS_DIR, HarnessContext, Interrupted, SignalGuard
+from harness import REPO, HarnessContext, Interrupted, SignalGuard
 
 HOST_CONFIG = REPO / "measurement" / "host_config.py"
 APPLY_TIMEOUT_S = 300
@@ -78,7 +80,7 @@ def wait_state(predicate, helper, timeout):
     return None
 
 
-def start_helper(writeback_cpus):
+def start_helper():
     """Lanza host_config.py con sudo, en el grupo de procesos de la terminal: sudo necesita la
     terminal para pedir la contraseña, y así un Ctrl-C le llega.
 
@@ -87,8 +89,6 @@ def start_helper(writeback_cpus):
     mientras vive el programa, y los saltos de línea de la sesión dejan de volver al principio de
     la línea. El programa no lee su entrada."""
     args = ["sudo", "python3", "-I", str(HOST_CONFIG), "hold", "--session-pid", str(os.getpid())]
-    if writeback_cpus is not None:
-        args += ["--writeback-cpus", writeback_cpus]
     return subprocess.Popen(args, stdin=subprocess.DEVNULL)
 
 
@@ -111,9 +111,6 @@ def parse_args(argv):
                                      description="Ejecuta una lista de corridas.")
     parser.add_argument("series", metavar="serie")
     parser.add_argument("run_list", metavar="lista.csv")
-    parser.add_argument("--writeback-cpus", default=None,
-                        help="confina el workqueue writeback a estas CPU; desactivado por "
-                             "defecto")
     return parser.parse_args(argv)
 
 
@@ -123,7 +120,7 @@ def main(argv):
     guard.install()
     try:
         runs = run_record.parse_run_list(args.run_list, args.series)
-        requested = host_config.requested_state(args.writeback_cpus)
+        requested = host_config.requested_state()
     except (OSError, ValueError) as e:
         say(f"lista no válida: {e}")
         return 1
@@ -134,9 +131,10 @@ def main(argv):
     code = 0
     try:
         with harness.runs_lock():
-            existing = run_record.recorded_ids(REGISTRY)
+            registry = harness.series_registry(args.series)
+            existing = run_record.recorded_ids(registry)
             taken = [p.run_id for p in runs
-                     if p.run_id in existing or (RUNS_DIR / p.run_id).exists()]
+                     if p.run_id in existing or (harness.RUNS_DIR / p.run_id).exists()]
             if taken:
                 raise harness.HarnessError("ya existen las corridas " + ", ".join(taken))
 
@@ -153,11 +151,14 @@ def main(argv):
             initial = host_config.read_state()
             if initial["intel_pstate_status"] != host_config.PSTATE_MODE:
                 raise harness.HostError(f"intel_pstate no está en modo {host_config.PSTATE_MODE}")
+            if initial["writeback_cpumask"] is None:
+                raise harness.HostError(f"no existe /{host_config.WRITEBACK_CPUMASK}: no se puede "
+                                        f"confinar el writeback")
             restore = json.dumps(host_config.restore_state(initial), separators=(",", ":"))
             say("si la configuración del equipo no se revirtiera, restáurala con:")
             print(f"  sudo python3 -I {HOST_CONFIG} restore --state '{restore}'", flush=True)
             say("aplico la configuración del equipo; sudo pedirá la contraseña")
-            helper = start_helper(args.writeback_cpus)
+            helper = start_helper()
             if wait_state(lambda s: not host_config.mismatches(s, requested), helper,
                           APPLY_TIMEOUT_S) is None:
                 raise harness.HostError("la configuración del equipo no llegó a aplicarse")

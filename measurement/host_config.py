@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Configuración del equipo durante las sesiones de medición (tarea 4.1.12).
+"""Configuración del equipo durante las sesiones de medición (tareas 4.1.12 y 4.2.1).
 
 Aplica y revierte la configuración de la entrada 31 de docs/decisiones-pendientes.md: regulador
-performance y no_turbo = 1 en intel_pstate, y user.slice confinado a las CPU 16-19, los núcleos
-E, para que el escritorio no use los núcleos P de los contenedores. Como opción desactivada por
-defecto, confina además el workqueue writeback del kernel a un conjunto de CPU (entrada 35),
-hasta que WP 4.2 decida si hace falta. Y lee el estado real del equipo, sin privilegios, para que
-el registro de ejecución lo compare con lo pedido y lo registre.
+performance y no_turbo = 1 en intel_pstate, y user.slice y el workqueue writeback del kernel
+confinados a las CPU 16-19, los núcleos E, para que ni el escritorio ni el volcado al disco de la
+caché de páginas usen los núcleos P de los contenedores. Y lee el estado real del equipo, sin
+privilegios, para que el registro de ejecución lo compare con lo pedido y lo registre.
 
 Dos usos.
 
@@ -16,7 +15,7 @@ usuario.
 
 Como programa, con privilegios. La sesión lo lanza una sola vez con sudo, que pide la contraseña:
 
-    sudo python3 -I measurement/host_config.py hold --session-pid <pid> [--writeback-cpus <lista>]
+    sudo python3 -I measurement/host_config.py hold --session-pid <pid>
 
 Lee el estado original, aplica la configuración y espera, sin consumir CPU, a una señal
 (SIGTERM, SIGINT o SIGHUP) o a que termine el proceso de la sesión. Entonces revierte a los
@@ -33,6 +32,8 @@ ejecución: un reinicio del equipo también los deshace.
 
 Con -I, Python no añade el directorio del programa a sys.path. Por eso el programa, que corre como
 root, es autónomo: no importa nada del repositorio.
+
+Si no existe la máscara del workqueue writeback, no aplica nada y sale con código 2.
 
 Sale con código 0 si aplicó y revirtió, o restauró, y el estado final es el original; con 1 si el
 estado final no es el original; y con 2 si no pudo aplicar o los argumentos no son válidos.
@@ -63,6 +64,7 @@ PSTATE_MODE = "active"
 GOVERNOR = "performance"
 NO_TURBO_ON = "1"
 DESKTOP_CPUS = "16-19"
+WRITEBACK_CPUS = "16-19"
 
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 CPU_NAME = re.compile(r"cpu[0-9]+")
@@ -87,17 +89,6 @@ def parse_cpu_list(text):
         first, _, last = part.partition("-")
         cpus.update(range(int(first), int(last or first) + 1))
     return cpus
-
-
-def format_cpu_list(cpus):
-    """Lista de CPU en el formato del kernel: rangos unidos por comas."""
-    ranges = []
-    for cpu in sorted(cpus):
-        if ranges and cpu == ranges[-1][1] + 1:
-            ranges[-1][1] = cpu
-        else:
-            ranges.append([cpu, cpu])
-    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
 
 
 def cpus_to_mask(cpus):
@@ -163,18 +154,14 @@ def read_state(root="/", systemctl="systemctl"):
     }
 
 
-def requested_state(writeback_cpus=None):
-    """Lo que se pide durante una sesión. writeback_cpus es una lista de CPU, o None."""
-    if writeback_cpus is not None:
-        if not parse_cpu_list(writeback_cpus):
-            raise ValueError("la lista de CPU del writeback no puede estar vacía")
-        writeback_cpus = format_cpu_list(parse_cpu_list(writeback_cpus))
+def requested_state():
+    """Lo que se pide durante una sesión."""
     return {
         "intel_pstate_status": PSTATE_MODE,
         "governor": GOVERNOR,
         "no_turbo": NO_TURBO_ON,
         "user_slice_cpus": DESKTOP_CPUS,
-        "writeback_cpus": writeback_cpus,
+        "writeback_cpus": WRITEBACK_CPUS,
     }
 
 
@@ -196,11 +183,10 @@ def mismatches(state, requested):
     if effective is None or parse_cpu_list(effective) != parse_cpu_list(
             requested["user_slice_cpus"]):
         found.append(f"user.slice en las CPU {effective!r}, no {requested['user_slice_cpus']!r}")
-    if requested["writeback_cpus"] is not None:
-        mask = state["writeback_cpumask"]
-        if mask is None or mask_to_cpus(mask) != parse_cpu_list(requested["writeback_cpus"]):
-            found.append(f"writeback en la máscara {mask!r}, no en las CPU "
-                         f"{requested['writeback_cpus']!r}")
+    mask = state["writeback_cpumask"]
+    if mask is None or mask_to_cpus(mask) != parse_cpu_list(requested["writeback_cpus"]):
+        found.append(f"writeback en la máscara {mask!r}, no en las CPU "
+                     f"{requested['writeback_cpus']!r}")
     return found
 
 
@@ -253,11 +239,10 @@ def apply(requested, root="/", systemctl="systemctl"):
         _write(root, f"{CPU_DIR}/{cpu}/{GOVERNOR_FILE}", requested["governor"])
     _write(root, NO_TURBO, requested["no_turbo"])
     _set_allowed_cpus(requested["user_slice_cpus"], systemctl)
-    if requested["writeback_cpus"] is not None:
-        _write(root, WRITEBACK_CPUMASK, cpus_to_mask(parse_cpu_list(requested["writeback_cpus"])))
+    _write(root, WRITEBACK_CPUMASK, cpus_to_mask(parse_cpu_list(requested["writeback_cpus"])))
 
 
-def revert(original, writeback_changed, root="/", systemctl="systemctl"):
+def revert(original, root="/", systemctl="systemctl"):
     """Vuelve a los valores originales. Intenta cada uno aunque falle otro; devuelve los errores."""
     errors = []
 
@@ -275,7 +260,7 @@ def revert(original, writeback_changed, root="/", systemctl="systemctl"):
     attempt("no_turbo", lambda: _write(root, NO_TURBO, original["no_turbo"]))
     attempt("AllowedCPUs de user.slice",
             lambda: _set_allowed_cpus(original["user_slice_allowed_cpus"], systemctl))
-    if writeback_changed and original["writeback_cpumask"] is not None:
+    if original["writeback_cpumask"] is not None:
         attempt("máscara de writeback",
                 lambda: _write(root, WRITEBACK_CPUMASK, original["writeback_cpumask"]))
     return errors
@@ -286,9 +271,9 @@ def report(message):
     print(f"{NAME}: {message}", file=sys.stderr, flush=True)
 
 
-def finish_revert(original, writeback_changed, root, systemctl):
+def finish_revert(original, root, systemctl):
     """Revierte, relee el estado y comprueba que es el original. Devuelve el código de salida."""
-    errors = revert(original, writeback_changed, root, systemctl)
+    errors = revert(original, root, systemctl)
     for error in errors:
         report(f"error al revertir: {error}")
     try:
@@ -304,7 +289,7 @@ def finish_revert(original, writeback_changed, root, systemctl):
     return 0
 
 
-def hold(session_pid, writeback_cpus, root="/", systemctl="systemctl"):
+def hold(session_pid, root="/", systemctl="systemctl"):
     """Aplica, espera a una señal o a la muerte de la sesión, y revierte."""
     received = []
 
@@ -322,20 +307,26 @@ def hold(session_pid, writeback_cpus, root="/", systemctl="systemctl"):
     except ProcessLookupError:
         report(f"no existe el proceso de la sesión, {session_pid}: no se aplica nada")
         return 2
-    requested = requested_state(writeback_cpus)
+    requested = requested_state()
     original = read_state(root, systemctl)
     report("estado original: " + json.dumps(restore_state(original), sort_keys=True))
+    if original["writeback_cpumask"] is None:
+        # Sin el archivo, la escritura no confinaría nada: en sysfs fallaría, y en otra raíz
+        # crearía un archivo nuevo. Se comprueba antes de cambiar nada.
+        report(f"no existe /{WRITEBACK_CPUMASK}: no se puede confinar el writeback; no se aplica "
+               f"nada")
+        return 2
 
     try:
         apply(requested, root, systemctl)
     except (OSError, subprocess.CalledProcessError) as e:
         detail = e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) else e
         report(f"no se pudo aplicar la configuración: {detail}")
-        finish_revert(original, writeback_cpus is not None, root, systemctl)
+        finish_revert(original, root, systemctl)
         return 2
     report("configuración aplicada: regulador " + requested["governor"] + ", no_turbo "
            + requested["no_turbo"] + ", user.slice en las CPU " + requested["user_slice_cpus"]
-           + ("" if writeback_cpus is None else f", writeback en las CPU {writeback_cpus}"))
+           + ", writeback en las CPU " + requested["writeback_cpus"])
 
     reason = None
     while not received:
@@ -347,7 +338,7 @@ def hold(session_pid, writeback_cpus, root="/", systemctl="systemctl"):
     if received:
         reason = f"señal {signal.Signals(received[0]).name}"
     report(f"{reason}: revierto")
-    return finish_revert(original, writeback_cpus is not None, root, systemctl)
+    return finish_revert(original, root, systemctl)
 
 
 def parse_args(argv):
@@ -361,7 +352,6 @@ def parse_args(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     hold_parser = commands.add_parser("hold", help="aplica, espera y revierte")
     hold_parser.add_argument("--session-pid", type=int, required=True)
-    hold_parser.add_argument("--writeback-cpus", default=None)
     restore_parser = commands.add_parser("restore", help="restaura un estado guardado")
     restore_parser.add_argument("--state", required=True,
                                 help="JSON con governors, no_turbo, user_slice_allowed_cpus y "
@@ -375,13 +365,7 @@ def main(argv):
         report("hace falta ejecutarlo como root (con sudo)")
         return 2
     if args.command == "hold":
-        if args.writeback_cpus is not None:
-            try:
-                requested_state(args.writeback_cpus)
-            except ValueError as e:
-                report(str(e))
-                return 2
-        return hold(args.session_pid, args.writeback_cpus, args.root, args.systemctl)
+        return hold(args.session_pid, args.root, args.systemctl)
     try:
         state = json.loads(args.state)
         original = {key: state[key] for key in
@@ -393,7 +377,7 @@ def main(argv):
         report(f"estado no válido: {e}")
         return 2
     original["user_slice_cpuset_cpus_effective"] = None
-    return finish_revert(original, True, args.root, args.systemctl)
+    return finish_revert(original, args.root, args.systemctl)
 
 
 if __name__ == "__main__":

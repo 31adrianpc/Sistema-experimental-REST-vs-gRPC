@@ -5,6 +5,7 @@ import itertools
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import run_record
 from run_record import CORRIDAS_HEADER, RunParams, measurement_marks
@@ -191,6 +192,76 @@ class RegistryTest(unittest.TestCase):
 
     def test_no_registry_no_ids(self):
         self.assertEqual(run_record.recorded_ids(self.path), set())
+
+
+class SeriesRegistryTest(unittest.TestCase):
+    """Un registro por serie, runs/<serie>/corridas.csv (tarea 4.2.1)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.runs = Path(self.dir.name) / "runs"
+        self.runs.mkdir()
+
+    def rows(self, path):
+        with open(path, newline="") as f:
+            return list(csv.reader(f))
+
+    def test_path_of_the_series_and_nothing_created(self):
+        path = run_record.series_registry(self.runs, "v421")
+        self.assertEqual(path, self.runs / "v421" / "corridas.csv")
+        self.assertEqual(os.listdir(self.runs), [])
+
+    def test_two_runs_of_a_series_share_one_file_and_one_header(self):
+        path = run_record.series_registry(self.runs, "v421")
+        first = run_record.make_row(params(series="v421"), **row_values())
+        run_record.append_row(path, first)
+        path = run_record.series_registry(self.runs, "v421")
+        second = run_record.make_row(params(series="v421", position=2, version="grpc"),
+                                     **row_values())
+        run_record.append_row(path, second)
+        rows = self.rows(self.runs / "v421" / "corridas.csv")
+        self.assertEqual([tuple(r) for r in rows].count(CORRIDAS_HEADER), 1)
+        self.assertEqual(tuple(rows[0]), CORRIDAS_HEADER)
+        self.assertEqual([r[0] for r in rows[1:]],
+                         ["v421-p0001-rest-c10-base-r1", "v421-p0002-grpc-c10-base-r1"])
+        self.assertFalse((self.runs / "corridas.csv").exists())
+
+    def test_two_series_do_not_mix(self):
+        for series in ("v421", "v422"):
+            run_record.append_row(run_record.series_registry(self.runs, series),
+                                  run_record.make_row(params(series=series), **row_values()))
+        self.assertEqual(run_record.recorded_ids(self.runs / "v421" / "corridas.csv"),
+                         {"v421-p0001-rest-c10-base-r1"})
+        self.assertEqual(run_record.recorded_ids(self.runs / "v422" / "corridas.csv"),
+                         {"v422-p0001-rest-c10-base-r1"})
+
+    def test_refuses_with_the_old_registry(self):
+        (self.runs / "corridas.csv").write_text(",".join(CORRIDAS_HEADER) + "\n")
+        with self.assertRaisesRegex(ValueError, "registro antiguo.*migrarlo"):
+            run_record.series_registry(self.runs, "v421")
+        self.assertFalse((self.runs / "v421").exists())
+
+    def test_refuses_a_directory_that_is_not_a_registry(self):
+        (self.runs / "listas").mkdir()
+        (self.runs / "listas" / "v421-humo.csv").write_text("")
+        with self.assertRaisesRegex(ValueError,
+                                    r"^runs/listas/ existe y no es el registro de una serie$"):
+            run_record.series_registry(self.runs, "listas")
+        (self.runs / "wp41").mkdir()
+        with self.assertRaisesRegex(ValueError, "runs/wp41/ existe y no es el registro"):
+            run_record.series_registry(self.runs, "wp41")
+
+    def test_refuses_a_foreign_header(self):
+        (self.runs / "v421").mkdir()
+        (self.runs / "v421" / "corridas.csv").write_text("id,otra\n")
+        with self.assertRaisesRegex(ValueError, "cabecera"):
+            run_record.series_registry(self.runs, "v421")
+
+    def test_invalid_series_rejected_before_any_path(self):
+        for series in ("../x", "V421", "", "v4.2", "a/b", None):
+            with self.assertRaisesRegex(ValueError, "serie no válida"):
+                run_record.series_registry(Path("/no/existe"), series)
 
 
 if __name__ == "__main__":

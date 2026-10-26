@@ -74,7 +74,6 @@ class CpuListTest(unittest.TestCase):
         self.assertEqual(host_config.parse_cpu_list("16-19"), {16, 17, 18, 19})
         self.assertEqual(host_config.parse_cpu_list("0-1,4"), {0, 1, 4})
         self.assertEqual(host_config.parse_cpu_list(""), set())
-        self.assertEqual(host_config.format_cpu_list({0, 1, 4, 16, 17, 18, 19}), "0-1,4,16-19")
         self.assertEqual(host_config.cpus_to_mask({16, 17, 18, 19}), "f0000")
         self.assertEqual(host_config.mask_to_cpus("fffff"), set(range(20)))
         self.assertEqual(host_config.mask_to_cpus("00000000,000f0000"), {16, 17, 18, 19})
@@ -91,34 +90,39 @@ class StateTest(FakeHost):
         self.assertEqual(state["no_turbo"], "0")
         self.assertEqual(state["user_slice_allowed_cpus"], "")
         self.assertEqual(state["user_slice_cpuset_cpus_effective"], "0-19")
+        self.assertEqual(state["writeback_cpumask"], "fffff")
 
     def test_mismatches(self):
         requested = host_config.requested_state()
         found = host_config.mismatches(self.state(), requested)
-        self.assertEqual(len(found), 3)
+        self.assertEqual(len(found), 4)
         host_config.apply(requested, self.root, self.systemctl)
         self.assertEqual(host_config.mismatches(self.state(), requested), [])
         self.put(f"{host_config.CPU_DIR}/cpu8/{host_config.GOVERNOR_FILE}", "powersave")
         self.assertEqual(host_config.mismatches(self.state(), requested),
                          ["regulador distinto de performance: cpu8=powersave"])
 
-    def test_writeback_only_when_requested(self):
-        requested = host_config.requested_state("16-19")
-        host_config.apply(host_config.requested_state(), self.root, self.systemctl)
-        self.assertEqual(len(host_config.mismatches(self.state(), requested)), 1)
+    def test_writeback_always_requested(self):
+        requested = host_config.requested_state()
+        self.assertEqual(requested["writeback_cpus"], "16-19")
         host_config.apply(requested, self.root, self.systemctl)
         self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "f0000")
         self.assertEqual(host_config.mismatches(self.state(), requested), [])
-        with self.assertRaises(ValueError):
-            host_config.requested_state("")
+        self.put(host_config.WRITEBACK_CPUMASK, "fffff")
+        self.assertEqual(host_config.mismatches(self.state(), requested),
+                         ["writeback en la máscara 'fffff', no en las CPU '16-19'"])
+        os.remove(os.path.join(self.root, host_config.WRITEBACK_CPUMASK))
+        self.assertEqual(host_config.mismatches(self.state(), requested),
+                         ["writeback en la máscara None, no en las CPU '16-19'"])
 
     def test_apply_and_revert(self):
         original = self.state()
-        host_config.apply(host_config.requested_state("16-19"), self.root, self.systemctl)
+        host_config.apply(host_config.requested_state(), self.root, self.systemctl)
         self.assertEqual(self.get(host_config.NO_TURBO), "1")
         self.assertEqual(self.get(f"{host_config.USER_SLICE}/cpuset.cpus.effective"), "16-19")
+        self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "f0000")
         self.assertNotEqual(host_config.differences(self.state(), original), [])
-        errors = host_config.revert(original, True, self.root, self.systemctl)
+        errors = host_config.revert(original, self.root, self.systemctl)
         self.assertEqual(errors, [])
         self.assertEqual(host_config.differences(self.state(), original), [])
         self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "fffff")
@@ -151,32 +155,51 @@ class HoldTest(FakeHost):
             time.sleep(0.05)
         self.fail("no se aplicó la configuración")
 
+    def assert_reverted(self, process, original):
+        self.assertEqual(process.wait(timeout=10), 0, process.stderr.read())
+        self.assertEqual(host_config.differences(self.state(), original), [])
+        self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "fffff")
+
     def test_reverts_on_sigterm(self):
         original = self.state()
-        process = self.hold(os.getpid(), "--writeback-cpus", "16-19")
+        process = self.hold(os.getpid())
         self.wait_applied(process)
         self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "f0000")
         process.send_signal(signal.SIGTERM)
-        self.assertEqual(process.wait(timeout=10), 0, process.stderr.read())
-        self.assertEqual(host_config.differences(self.state(), original), [])
+        self.assert_reverted(process, original)
 
     def test_reverts_on_sigint(self):
         original = self.state()
         process = self.hold(os.getpid())
         self.wait_applied(process)
+        self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "f0000")
         process.send_signal(signal.SIGINT)
-        self.assertEqual(process.wait(timeout=10), 0, process.stderr.read())
-        self.assertEqual(host_config.differences(self.state(), original), [])
+        self.assert_reverted(process, original)
 
     def test_reverts_when_the_session_dies(self):
         original = self.state()
         session = subprocess.Popen(["sleep", "60"])
         process = self.hold(session.pid)
         self.wait_applied(process)
+        self.assertEqual(self.get(host_config.WRITEBACK_CPUMASK), "f0000")
         session.kill()
         session.wait()
-        self.assertEqual(process.wait(timeout=10), 0, process.stderr.read())
-        self.assertEqual(host_config.differences(self.state(), original), [])
+        self.assert_reverted(process, original)
+
+    def test_nothing_applied_without_writeback_mask(self):
+        os.remove(os.path.join(self.root, host_config.WRITEBACK_CPUMASK))
+        before = self.state()
+        process = self.hold(os.getpid())
+        self.assertEqual(process.wait(timeout=10), 2)
+        self.assertIn("writeback", process.stderr.read())
+        self.assertEqual(self.state(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.root, host_config.WRITEBACK_CPUMASK)))
+
+    def test_hold_has_no_writeback_option(self):
+        process = self.hold(os.getpid(), "--writeback-cpus", "16-19")
+        self.assertEqual(process.wait(timeout=10), 2)
+        self.assertIn("unrecognized arguments", process.stderr.read())
+        self.assertEqual(self.get(host_config.NO_TURBO), "0")
 
     def test_nothing_applied_without_session(self):
         session = subprocess.Popen(["true"])
@@ -187,7 +210,7 @@ class HoldTest(FakeHost):
 
     def test_restore(self):
         original = self.state()
-        host_config.apply(host_config.requested_state("16-19"), self.root, self.systemctl)
+        host_config.apply(host_config.requested_state(), self.root, self.systemctl)
         saved = json.dumps(host_config.restore_state(original))
         result = subprocess.run(
             [sys.executable, PROGRAM, "--root", self.root, "--systemctl", self.systemctl,

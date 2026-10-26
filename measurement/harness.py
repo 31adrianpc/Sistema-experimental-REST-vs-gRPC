@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Registro de ejecución: una corrida completa (tarea 4.1.12).
+"""Registro de ejecución: una corrida completa (tareas 4.1.12 y 4.2.1).
 
 Ejecuta UNA corrida a partir de parámetros explícitos, ninguno con valor por defecto: versión,
 concurrencia, payload, réplica, posición y las duraciones del calentamiento, la medición y el
 cierre, además de la serie, que forma parte del id. Cada corrida levanta los servicios desde cero
 y los baja al terminar (anexo H, H.5.2). Deja todos sus archivos en runs/<id_corrida>/ y una fila
-en runs/corridas.csv con los campos de H.5.3. Lo llama measurement/session.py, una vez por
-corrida y en el mismo proceso; también puede ejecutarse solo, con el equipo ya configurado.
+en el registro de su serie, runs/<serie>/corridas.csv, con los campos de H.5.3. Lo llama
+measurement/session.py, una vez por corrida y en el mismo proceso; también puede ejecutarse solo,
+con el equipo ya configurado.
 
 Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
 
  0. Comprobación previa, sin desplegar nada. Si falla, no hay intento ni fila, y la sesión se
     detiene: árbol limpio; imágenes con la etiqueta de HEAD y con atestación; la misma suma de
     domain y la misma base en las cuatro; ningún contenedor ni red de los dos proyectos; ningún
-    otro contenedor en marcha en el equipo; el id no existe; el estado real del equipo es el
-    pedido.
+    otro contenedor en marcha en el equipo; no existe el registro antiguo, runs/corridas.csv, ni
+    una carpeta runs/<serie>/ que no sea el registro de la serie; el id no existe; el estado real
+    del equipo es el pedido.
     Superada, se crea runs/<id>/: desde ahí el intento queda siempre registrado.
  1. Despliegue: docker compose up de los cuatro servicios.
  2. Servicios listos, sin enviarles ninguna solicitud: la línea «Started … in» de Spring Boot en
@@ -32,7 +34,8 @@ Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
 11. Parada del lector y, después, de k6, cuyo cgroup existe así en todas las pasadas del lector.
 12. Exportación de Prometheus en (t_inicio_us, t_fin_us], registros de los servicios y bajada del
     despliegue con los perfiles medicion y visualizacion.
-13. Conversión de k6, validadores, criterios de validez, metadatos y fila de corridas.csv.
+13. Conversión de k6, validadores, criterios de validez, metadatos y fila del registro de la
+    serie.
 
 Los pasos 11 a 13 se ejecutan siempre, también ante un error o una interrupción, y una señal que
 llegue durante ellos se atiende al terminar la corrida.
@@ -51,7 +54,6 @@ Resultado de cada intento:
 Uso:
     harness.py --series <serie> --version <rest|grpc> --concurrency <N> --payload <etiqueta>
                --replica <r> --position <p> --warmup-s <s> --measurement-s <s> --cooldown-s <s>
-               [--writeback-cpus <lista de CPU>]
 
 Sale con 0 si la corrida se completó, sea válida o no; con 1 si se negó a correr o la corrida
 se abortó o pide detener la sesión; y con 130 si se interrumpió.
@@ -89,7 +91,6 @@ from run_record import NOT_OBTAINED, SERVICES, RunParams
 REPO = Path(__file__).resolve().parent.parent
 MEASUREMENT = REPO / "measurement"
 RUNS_DIR = REPO / "runs"
-REGISTRY = RUNS_DIR / "corridas.csv"
 LOCK_FILE = RUNS_DIR / ".lock"
 COMPOSE_FILES = {"rest": "deploy/docker-compose.rest.yml",
                  "grpc": "deploy/docker-compose.grpc.yml"}
@@ -562,6 +563,7 @@ class Preflight:
     images: dict
     host: dict
     system: dict
+    registry: Path
 
 
 def foreign_running(listing):
@@ -595,17 +597,23 @@ def check_no_foreign_containers():
                                  + ", ".join(foreign))
 
 
+def series_registry(series):
+    """Registro de la serie, runs/<serie>/corridas.csv. Lanza EnvironmentFailure si la serie no
+    puede correr: registro antiguo presente, carpeta de la serie sin registro o cabecera ajena."""
+    try:
+        return run_record.series_registry(RUNS_DIR, series)
+    except ValueError as e:
+        raise EnvironmentFailure(str(e)) from None
+
+
 def preflight(params, ctx):
     """Paso 0. Lanza HarnessError o ProvenanceError si la corrida no puede empezar."""
     if os.getuid() != OWNER_UID:
         raise EnvironmentFailure(f"el arnés corre como el usuario {OWNER_UID}, dueño de runs/; "
                                  f"este proceso es el usuario {os.getuid()}")
+    registry = series_registry(params.series)
     run_dir = RUNS_DIR / params.run_id
-    try:
-        run_record.check_registry(REGISTRY)
-    except ValueError as e:
-        raise EnvironmentFailure(str(e)) from None
-    if run_dir.exists() or params.run_id in run_record.recorded_ids(REGISTRY):
+    if run_dir.exists() or params.run_id in run_record.recorded_ids(registry):
         raise HarnessError(f"la corrida {params.run_id} ya existe")
     changes = provenance.git_changes(REPO)
     if changes:
@@ -637,11 +645,11 @@ def preflight(params, ctx):
         "compose": command(["docker", "compose", "version", "--short"]).stdout.strip(),
         "python": sys.version.split()[0],
     }
-    return Preflight(head=head, images=images, host=host, system=system)
+    return Preflight(head=head, images=images, host=host, system=system, registry=registry)
 
 
 class Attempt:
-    """Un intento de corrida, desde que se crea su carpeta hasta su fila en corridas.csv."""
+    """Un intento de corrida, desde que se crea su carpeta hasta su fila en el registro."""
 
     def __init__(self, params, ctx, pre):
         self.params, self.ctx, self.pre = params, ctx, pre
@@ -1050,9 +1058,10 @@ class Attempt:
             json.dump(meta, f, ensure_ascii=False, indent=1, default=str)
             f.write("\n")
         os.replace(temp, path)
-        run_record.append_row(REGISTRY, row)
+        run_record.append_row(self.pre.registry, row)
         state = "válida" if row["valida"] == "true" else "NO válida: " + row["causa_invalidez"]
-        self.log.event(f"registrada en {REGISTRY.name}: {state}")
+        self.log.event(f"registrada en {self.pre.registry.relative_to(RUNS_DIR.parent)}: "
+                       f"{state}")
         return row
 
 
@@ -1082,7 +1091,7 @@ def run(params, ctx):
     """Ejecuta una corrida. Devuelve RunResult, o lanza Interrupted tras registrarla."""
     pre = preflight(params, ctx)
     # La carpeta y el registro se crean sin que una señal pueda cortar entre medias: desde que
-    # existe la carpeta, el intento tiene que acabar en corridas.csv.
+    # existe la carpeta, el intento tiene que acabar en el registro de la serie.
     with ctx.guard.shield():
         attempt = Attempt(params, ctx, pre)
     interrupted = ctx.guard.deferred
@@ -1147,8 +1156,6 @@ def parse_args(argv):
     parser.add_argument("--warmup-s", required=True, type=int)
     parser.add_argument("--measurement-s", required=True, type=int)
     parser.add_argument("--cooldown-s", required=True, type=int)
-    parser.add_argument("--writeback-cpus", default=None,
-                        help="CPU del writeback que la sesión pidió; sin él no se comprueba")
     return parser.parse_args(argv)
 
 
@@ -1162,8 +1169,7 @@ def main(argv):
                            replica=args.replica, position=args.position,
                            warmup_s=args.warmup_s, measurement_s=args.measurement_s,
                            cooldown_s=args.cooldown_s)
-        ctx = HarnessContext(requested=host_config.requested_state(args.writeback_cpus),
-                             guard=guard)
+        ctx = HarnessContext(requested=host_config.requested_state(), guard=guard)
         with runs_lock():
             result = run(params, ctx)
     except ValueError as e:
