@@ -78,6 +78,52 @@ class UnpairedIntervalTest(unittest.TestCase):
         self.assertIsNone(an.unpaired_ci([1, 2], []))
 
 
+class OverheadVerdictTest(unittest.TestCase):
+    """Resultado de la sobrecarga frente al 5 % de H.5.1: cumple, no cumple o no concluyente."""
+
+    def test_verdict_of_the_interval(self):
+        self.assertEqual(an.overhead_verdict(0.01, 0.049), an.COMPLIES)
+        self.assertEqual(an.overhead_verdict(0.051, 0.09), an.FAILS)
+        self.assertEqual(an.overhead_verdict(0.03, 0.07), an.INCONCLUSIVE)
+        # Un extremo igual al 5 %: el intervalo lo contiene.
+        self.assertEqual(an.overhead_verdict(0.01, 0.05), an.INCONCLUSIVE)
+        self.assertEqual(an.overhead_verdict(0.05, 0.09), an.INCONCLUSIVE)
+        self.assertIsNone(an.overhead_verdict(None, None))
+
+    def run_stub(self, version, capture, x):
+        return type("RunStub", (), dict(version=version, capture=capture, x=x, valid=True,
+                                        concurrency=10, r={50: 1.0}, utilization={}))()
+
+    def test_one_case_of_each_result_in_sobrecarga_csv(self):
+        """X con captura 99, 100 y 101 en las tres versiones ficticias. Con varianzas iguales
+        (s²/n = 1/3), s = √(2/3), ν = 6 y t = 2,447: el intervalo de la diferencia es
+        d ∓ 1,998. d = 2: [0,002; 3,998]/102, superior 3,9 %: cumple. d = 10: [8,0; 12,0]/110,
+        inferior 7,3 %: no cumple. d = 5,3: [3,3; 7,3]/105,3, de 3,1 % a 6,9 %: no
+        concluyente."""
+        runs = []
+        for version, shift in (("rest", 2.0), ("grpc", 10.0)):
+            runs += [self.run_stub(version, "si", x) for x in (99.0, 100.0, 101.0)]
+            runs += [self.run_stub(version, "no", x + shift) for x in (99.0, 100.0, 101.0)]
+        with tempfile.TemporaryDirectory() as d:
+            results = an.overhead(runs, Path(d))
+            with open(Path(d) / "sobrecarga.csv") as f:
+                rows = {r["version"]: r for r in csv.DictReader(f)}
+            self.assertEqual(results["rest"]["resultado"], an.COMPLIES)
+            self.assertEqual(rows["rest"]["resultado_h51"], "cumple")
+            self.assertEqual(rows["rest"]["nu_usado"], "6")
+            self.assertEqual(results["grpc"]["resultado"], an.FAILS)
+            self.assertEqual(rows["grpc"]["resultado_h51"], "no cumple")
+            runs = [self.run_stub("rest", "si", x) for x in (99.0, 100.0, 101.0)]
+            runs += [self.run_stub("rest", "no", x + 5.3) for x in (99.0, 100.0, 101.0)]
+            results = an.overhead(runs, Path(d))
+            with open(Path(d) / "sobrecarga.csv") as f:
+                row = next(csv.DictReader(f))
+        self.assertEqual(results["rest"]["resultado"], an.INCONCLUSIVE)
+        self.assertEqual(row["resultado_h51"], "no concluyente")
+        self.assertAlmostEqual(float(row["reduccion_inferior"]), (5.3 - 2.447 * math.sqrt(2 / 3))
+                               / 105.3, places=5)
+
+
 class WarmupTest(unittest.TestCase):
     """Eliminación de datos iniciales y regla del codo (decisión del autor, 26 oct 2026) sobre
     trayectorias sintéticas de 90 s, con l_max = 60."""

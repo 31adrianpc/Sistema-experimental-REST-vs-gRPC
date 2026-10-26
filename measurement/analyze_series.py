@@ -40,8 +40,9 @@ Archivos:
    eliminación de datos iniciales (Jain, 1991, pp. 424–426) para l = 0…l_max sobre el promedio,
    con l_max = 60 o, en trayectorias más cortas, su longitud menos 10; el codo y el calentamiento
    propuesto.
-3. sobrecarga.csv: X con captura y sin ella, con N = 10, y el intervalo de confianza de su
-   diferencia para observaciones no pareadas (Jain, 1991, §13.4.2, p. 210).
+3. sobrecarga.csv: X con captura y sin ella, con N = 10, el intervalo de confianza de su
+   diferencia para observaciones no pareadas (Jain, 1991, §13.4.2, p. 210) y el resultado frente a
+   H.5.1: cumple, no cumple o no concluyente.
 4. varianza.csv: media, desviación y coeficiente de variación entre réplicas.
 5. indicador_r4.csv: las comprobaciones de captura de cada corrida con captura.
 
@@ -105,10 +106,27 @@ NO_TRANSIENT = 0.01
 KNEE_MARGIN_S = 5
 WARMUP_ROUNDING_S = 5
 
-# Sobrecarga de la captura (anexo H, H.5.1): con N = 10, se cumple si el extremo superior de la
-# reducción relativa del throughput es menor que el 5 % (Jain, 1991, Tabla 7.1, p. 100).
+# Sobrecarga de la captura (anexo H, H.5.1), con N = 10, frente al 5 % (Jain, 1991, Tabla 7.1,
+# p. 100), con tres resultados fijados antes de la sesión v422 (decisión del autor, 26 oct 2026):
+# cumple si el extremo superior de la reducción relativa del throughput es menor que el 5 % (se
+# mantiene 1 s); no cumple si el extremo inferior es mayor (el intervalo pasa a 2 s en las dos
+# versiones); y no concluyente si el intervalo contiene el 5 %: la diferencia frente al valor de
+# referencia no es significativa y hacen falta más corridas (Jain, 1991, p. 210, paso 7).
 OVERHEAD_CONCURRENCY = 10
 OVERHEAD_LIMIT = 0.05
+COMPLIES, FAILS, INCONCLUSIVE = "cumple", "no cumple", "no concluyente"
+
+
+def overhead_verdict(low, high, limit=OVERHEAD_LIMIT):
+    """Resultado frente a H.5.1 del intervalo [low, high] de la reducción relativa del
+    throughput: cumple, no cumple o no concluyente; None sin intervalo."""
+    if low is None or high is None:
+        return None
+    if high < limit:
+        return COMPLIES
+    if low > limit:
+        return FAILS
+    return INCONCLUSIVE
 
 # Cuantiles t[0,975; ν] para ν = 1…30. Los grados no enteros se redondean hacia abajo (entrada 5).
 T_975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306,
@@ -654,7 +672,7 @@ def overhead(runs, out_dir):
         mean_no = mean(x_no)
         notes = []
         reduction = low = high = None
-        complies = None
+        verdict = None
         if ci is None:
             notes.append("menos de dos corridas válidas en algún modo: sin intervalo")
             if x_si and x_no:
@@ -664,16 +682,16 @@ def overhead(runs, out_dir):
                 notes.append(ci["nota"])
             reduction = ci["diferencia"] / mean_no
             low, high = ci["inferior"] / mean_no, ci["superior"] / mean_no
-            complies = high < OVERHEAD_LIMIT
+            verdict = overhead_verdict(low, high)
         results[version] = {"reduccion": reduction, "inferior": low, "superior": high,
-                            "cumple": complies, "n": (len(x_si), len(x_no))}
+                            "resultado": verdict, "n": (len(x_si), len(x_no))}
         rows.append([
             version, len(x_si), fmt(mean(x_si), 1), fmt(sample_sd(x_si), 1),
             len(x_no), fmt(mean_no, 1), fmt(sample_sd(x_no), 1),
             fmt(None if not (x_si and x_no) else mean_no - mean(x_si), 1),
             fmt(ci and ci["s"], 2), fmt(ci and ci["nu"], 3), fmt(ci and ci["nu_usado"]),
             fmt(ci and ci["t"], 3), fmt(ci and ci["inferior"], 1), fmt(ci and ci["superior"], 1),
-            fmt(reduction, 5), fmt(low, 5), fmt(high, 5), fmt(complies),
+            fmt(reduction, 5), fmt(low, 5), fmt(high, 5), fmt(verdict),
             fmt(mean([r.r.get(50) for r in with_capture if r.r.get(50) is not None]), 4),
             fmt(mean([r.r.get(50) for r in without if r.r.get(50) is not None]), 4),
             fmt(mean([r.utilization[READER] for r in with_capture
@@ -685,7 +703,7 @@ def overhead(runs, out_dir):
               ["version", "n_si", "x_media_si", "x_desv_si", "n_no", "x_media_no", "x_desv_no",
                "diferencia_no_menos_si", "s", "nu", "nu_usado", "t_0975", "ic_inferior",
                "ic_superior", "reduccion", "reduccion_inferior", "reduccion_superior",
-               "cumple_h51", "r_mediana_media_si_ms", "r_mediana_media_no_ms",
+               "resultado_h51", "r_mediana_media_si_ms", "r_mediana_media_no_ms",
                "u_lector_media_si", "u_prometheus_media_si", "nota"], rows)
     return results
 
@@ -812,12 +830,12 @@ def print_summary(series, runs, out_dir, knees, proposal, note, overhead_results
         print(f"  {version} c{concurrency}: " + ", ".join(items))
     print(f"  propuesto: {'indeterminado' if proposal is None else f'{proposal} s'}"
           + (f" ({note})" if note else ""))
-    print(f"Sobrecarga (N = {OVERHEAD_CONCURRENCY}; cumple H.5.1 si el extremo superior de la "
-          f"reducción < {OVERHEAD_LIMIT:.0%}):")
+    print(f"Sobrecarga (N = {OVERHEAD_CONCURRENCY}; frente al {OVERHEAD_LIMIT:.0%} de H.5.1: "
+          f"cumple, no cumple o no concluyente):")
     for version, res in overhead_results.items():
         print(f"  {version}: n = {res['n'][0]} con captura, {res['n'][1]} sin; reducción "
               f"{percent(res['reduccion'], 2)} (IC 95 %: {percent(res['inferior'], 2)} a "
-              f"{percent(res['superior'], 2)}); cumple: {fmt(res['cumple'])}")
+              f"{percent(res['superior'], 2)}); resultado: {fmt(res['resultado'])}")
     print(f"Indicador de R4: {count} corridas con captura; todas cumplen las comprobaciones de "
           f"captura: {fmt(complies)}")
     print(f"Archivos en {out_dir}")
