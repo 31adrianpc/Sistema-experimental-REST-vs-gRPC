@@ -345,13 +345,16 @@ estar levantado a la vez, porque publican los mismos puertos.
 Una sesión de medición se lanza desde la raíz del repositorio, con el árbol limpio, las imágenes
 construidas con `python3 measurement/build_images.py` y ningún otro contenedor en marcha:
 `python3 measurement/session.py <serie> <lista.csv>`. La lista es un CSV con la cabecera
-`version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s`. La sesión
+`version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura`;
+`captura` es `si` o `no`, sin valor por defecto, y una corrida `no` no levanta ni el lector de
+cgroups ni Prometheus (entrada 37 de `docs/decisiones-pendientes.md`). La sesión
 pide la contraseña de sudo una vez, para configurar el equipo —regulador `performance`,
 `no_turbo` = 1, y `user.slice` y el workqueue `writeback` del kernel confinados a las CPU 16-19—, y
 la revierte al terminar, también ante un fallo o Ctrl-C. El asistente no puede escribir esa
 contraseña: las sesiones las lanza el autor desde su terminal. Cada corrida deja sus archivos en
 `runs/<id_corrida>/` y una fila en el registro de su serie, `runs/<serie>/corridas.csv`, que no se
-versionan. Las pruebas del registro:
+versionan. Una serie se analiza con `python3 measurement/analyze_series.py <serie>`, que escribe
+en `runs/<serie>/analisis/` y no modifica nada de lo leído. Las pruebas del registro:
 `python3 -m unittest discover -s measurement/tests -t measurement`.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.
 

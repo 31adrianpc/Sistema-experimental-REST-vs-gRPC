@@ -580,7 +580,8 @@ resultado registrado aquí.
 
 ## 10. Calentamiento previo a la medición
 
-**Estado:** método decidido en R3 (5 oct 2026); duración pendiente (R4 y R5)
+**Estado:** método decidido en R3 (5 oct 2026) y concretado en la tarea 4.2.1 (entrada 37);
+duración pendiente de la sesión preliminar `v422` (R4) y de R5
 **Momento:** R4, réplicas preliminares, para medir la duración del calentamiento; WP 5.2 para
 fijarla en los escenarios.
 
@@ -634,6 +635,12 @@ método de eliminación de datos iniciales de Jain (1991, pp. 424–426) sobre l
 preliminares de R4, y se aplica igual en las dos versiones a partir de R5. Se descarta también
 el tramo final de cada corrida (p. 429). Jain presenta estos métodos para simulación; su uso
 sobre corridas medidas se declara como adaptación.
+
+**Método concretado en la tarea 4.2.1 (decisión del autor, 26 oct 2026).** Trayectorias por
+segundos desde L0 del tiempo medio de respuesta y de la memoria de cada servicio, promediadas
+entre réplicas; regla del codo proporcional al transitorio, con el 99 % de |rc(l_max)|; y el
+máximo de los codos de todas las combinaciones, redondeado a un múltiplo de 5 s. Está en la
+entrada 37, decisión 5, y lo calcula `measurement/analyze_series.py`.
 
 ---
 
@@ -1254,7 +1261,8 @@ que el 0,03 %. La comprobación sigue abierta para los niveles de la sesión pre
 ## 19. Hilos de plataforma internos de la biblioteca de red
 
 **Estado:** a registrar como limitación; número del lado gRPC medido en la tarea 2.3.3 y
-medido de nuevo en contenedores, con los límites definitivos, en la tarea 4.1.5
+medido de nuevo en contenedores, con los límites definitivos, en la tarea 4.1.5; contado bajo
+carga, en el paso 10 de cada corrida, desde la tarea 4.2.1
 **Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2; validación de
 R4 para el número definitivo.
 
@@ -1324,7 +1332,8 @@ configuración idiomática, que es el argumento con el que la entrada 2 mantuvo 
 acepta y se declara.
 
 **Señalado para R4:** medir los números dentro de los contenedores, con los límites
-definitivos, en el orquestador y en los workers.
+definitivos, en el orquestador y en los workers. *Medidos en la tarea 4.1.5 y, bajo carga, desde
+la tarea 4.2.1 (más abajo; entrada 37).*
 
 **Medido en la tarea 4.1.5 sobre `fa808ee` (16 oct 2026), en contenedores y con los límites
 definitivos** (entrada 5): 4 CPU para el orquestador y 2 para cada worker. Hilos de plataforma de cada
@@ -1362,6 +1371,40 @@ Los tres workers de cada versión dieron el mismo recuento.
 - **Sin explicar.** El orquestador REST tiene 5 portadores de hilos virtuales y el gRPC 4, con
   el mismo paralelismo de 4. El quinto puede ser un portador de compensación, que el
   planificador crea cuando un hilo virtual bloquea su portador, pero no se ha trazado.
+
+**Recuento bajo carga en el paso 10 (tarea 4.2.1, sobre `0859702`).** Desde la tarea 4.2.1, el
+registro de ejecución lee en cada corrida, con la carga ya terminada, `/proc/<pid>/task/*/comm`
+del proceso principal de cada servicio y guarda el total y el recuento por nombre en los
+metadatos (entrada 37, decisión 9). En las cuatro corridas de la serie `v421s`, con N = 10 y 45 s
+de carga, frente a la tabla anterior, medida tras 20 solicitudes (anterior / bajo carga):
+
+| Grupo de hilos | Orquestador REST | Orquestador gRPC | Worker REST | Worker gRPC |
+|---|---|---|---|---|
+| E/S del cliente: selectores del `HttpClient` / event loops de Netty | 3 / 3 | 4 / 4 | — | — |
+| `grpc-default-executor` | — | 3 / 3 | — | — |
+| Servidor: Tomcat, aceptación y sondeo | 2 / 2 | 2 / 2 | 2 / 2 | — |
+| Servidor: Netty, aceptación y E/S | — | — | — | 1 y 1 / 1 y 1 |
+| Tomcat, auxiliares | 3 / 3 | 3 / 3 | 3 / 3 | — |
+| Ciclo de vida del servidor gRPC de Spring | — | — | — | 1 / 1 |
+| Portadores de hilos virtuales (`ForkJoinPool-1-…`) | 5 / 5 | 4 / 4 | **2 / 10–11** | 2 / 2 |
+| `commonPool` y planificador de retardos de `CompletableFuture` | 3 y 1 / 3 y 1 | — | — | — |
+| Recolector: `GC Thread` / otros de G1 | 4/4 / 4/4 | 4/4 / 4/4 | 2/4 / 2/4 | 2/4 / 2/4 |
+| Resto de la JVM | **15 / 14** | **15 / 14** | 14 / 14 | 14 / 14 |
+| **Total** | 40 / **39** | 39 / **38** | 27 / **35–36** | 25 / 25 |
+
+Los recuentos fueron iguales en las corridas con captura y sin ella, salvo en el worker REST, y
+ninguna lectura falló ni encontró hilos que terminaran al leerlos.
+
+- **Workers REST: 10 u 11 portadores de hilos virtuales, frente a 2.** El número varía entre
+  corridas: catalog tuvo 11 en `v421s-p0001` y 10 en `v421s-p0002`; inventory y pricing, 10 en
+  las dos. En los workers gRPC no ocurre: siguen con 2. *Hipótesis, no verificada:* son portadores
+  de compensación, que el planificador crea cuando un hilo virtual bloquea su portador; remite a
+  la entrada 14 (fijación de hilos virtuales), que sigue abierta.
+- **Orquestadores: un hilo menos en el resto de la JVM,** 14 frente a 15, en las dos versiones.
+  *Hipótesis, no verificada:* el número dinámico de hilos compiladores de la JVM.
+- **Lo que se confirma bajo carga:** los 3 selectores del cliente REST, los 4 event loops y los 3
+  hilos del executor por defecto del orquestador gRPC, y el único hilo de E/S de Netty de cada
+  worker gRPC.
 
 ---
 
@@ -2263,7 +2306,9 @@ worker detenido esperan el timeout. La diferencia de memoria de la comprobación
 entrada 18.
 
 La CPU del lector es una primera referencia de su sobrecarga, con cinco contenedores y casi sin
-carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1.
+carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1. *Fijado en la
+tarea 4.2.1: reducción del throughput entre corridas con captura y sin ella, con N = 10 y tres
+resultados posibles (entrada 37, decisión 4).*
 
 ---
 
@@ -2347,6 +2392,7 @@ vale 60, el total enviado. En el paso 2, la lectura siguiente a la reanudación 
 (en REST, 0,19 s después), y las tres solicitudes enviadas durante la pausa tardaron 3,0, 2,05 y
 1,05 s y terminaron en 200. La CPU de Prometheus es una primera referencia de su sobrecarga, con
 casi nada de carga. **No es la comprobación del 5 %**, cuyo método se fija en la tarea 4.2.1.
+*Fijado en la tarea 4.2.1: entrada 37, decisión 4.*
 
 **Limitación de esta verificación.** El guion que la ejecutó no está versionado, y de él se
 documentaron las condiciones, no la secuencia exacta de comandos y esperas: no puede reproducirse
@@ -3107,6 +3153,267 @@ se versionan (`runs/` está en `.gitignore`). *Desde la tarea 4.2.1, el registro
 
 ---
 
+## 37. Prueba preliminar de validación
+
+**Estado:** decidido por el autor el 26 oct 2026; implementado en la tarea 4.2.1 en `0859702`, con
+el resultado de la sobrecarga en tres casos en `18f6c46`, y verificado sobre `0859702` con la
+serie `v421s`; la sesión preliminar, `v422`, se ejecuta en las tareas 4.2.2 y 4.2.3
+**Momento:** WP 4.2, tarea 4.2.1.
+
+Esta entrada fija los parámetros de la prueba preliminar y el método con que se analiza:
+sobrecarga de la captura, calentamiento, niveles y réplicas, memoria e hilos. Añade al registro
+de ejecución (entrada 36) un modo sin captura y la lectura de los hilos, y al repositorio el
+análisis de una serie, `measurement/analyze_series.py`, que solo usa la biblioteca estándar.
+
+**Decisión 4 — sobrecarga de la captura.** El anexo H, en H.5.1, dice: «El intervalo de 1 s es
+provisional: si la sobrecarga medida en R4 supera el 5 % (Tabla 7.1, p. 100), se amplía, con el
+mismo valor en ambas versiones».
+
+- **Qué se quita y qué no.** Una corrida sin captura no levanta ni el lector de cgroups ni
+  Prometheus. k6 registra igual en los dos modos, y Micrometer sigue en el orquestador, porque
+  forma parte del sistema medido en las dos versiones (entrada 23).
+- **Con qué se compara.** El throughput X, calculado con los datos de k6 —respuestas 200 de la
+  fase de medición entre su duración—, entre corridas con captura y sin ella: tres de cada modo
+  por versión, con N = 10.
+- **Criterio, con tres resultados fijados antes de la sesión `v422`.** La reducción relativa es
+  (media_no − media_si) / media_no, y sus extremos son los del intervalo de confianza del 95 % de
+  la diferencia divididos entre la misma media.
+  - *Cumple:* el extremo superior de la reducción es menor que 0,05. Se mantiene 1 s.
+  - *No cumple:* el extremo inferior es mayor que 0,05. El intervalo de muestreo pasa a 2 s en
+    las dos versiones y se vuelve a medir.
+  - *No concluyente:* el intervalo contiene 0,05. Se ejecutan 3 corridas más con captura y 3 sin
+    ella por versión, con N = 10, y se decide con n = 6. Si sigue sin ser concluyente, se decide
+    por la estimación puntual y se declara como limitación.
+- **Por qué tres resultados.** Con n = 3 el intervalo es ancho (t[0,975; 4] = 2,776), y exigir
+  que su extremo superior quede por debajo del 5 % obligaría a ampliar el intervalo de muestreo
+  por falta de corridas, no por la captura. Si el intervalo contiene el valor de referencia, la
+  diferencia no es significativa y hacen falta más datos (Jain, 1991, p. 210, paso 7). La regla
+  se fijó antes de `v422` a la vista de la verificación con `v421s`, que dio una reducción del
+  4,84 % en REST y del 3,28 % en gRPC con una corrida por modo: se cita como motivo, no como
+  resultado.
+- **Intervalo.** Observaciones no pareadas, según Jain (1991), sección 13.4.2, «Unpaired
+  Observations», p. 210, pasos 4 a 6: s = √(s_a²/n_a + s_b²/n_b) y
+  ν = (s_a²/n_a + s_b²/n_b)² / [(1/(n_a+1))·(s_a²/n_a)² + (1/(n_b+1))·(s_b²/n_b)²] − 2; intervalo
+  (media_no − media_si) ∓ t[0,975; ν]·s. Los cuantiles salen de una tabla fija de 0,975 con ν de 1
+  a 30, y ν se redondea hacia abajo, con la convención de la entrada 5 (D-394). Si ν < 1, se usa
+  ν = 1 y se anota; si ν > 30, se usa 30 y se anota. *Inferencia matemática, no medida:* con esta
+  fórmula ν ≥ min(n_a, n_b) − 1, de modo que con dos o más corridas por modo la primera regla
+  nunca actúa. Las varianzas y ν se calculan con fracciones exactas sobre los valores de X, para
+  que un ν que vale exactamente un entero no pierda un grado por el redondeo binario.
+- **Adaptación de Jain.** Para los monitores software, la Tabla 7.1 (p. 100) dice «Less than 5%
+  adequate», y la sección 7.5 define su costo como los recursos que el monitor consume «that
+  would otherwise be available to the users» (p. *pendiente: la indica el autor*). Medirlo como
+  reducción del throughput lo hace operativo, e incluye lo que la suma de la CPU del lector y de
+  Prometheus no incluiría: la atención a `/metrics` dentro del orquestador, cada segundo, y la
+  interferencia en la caché.
+- **Solo con N = 10.** El costo de la captura es fijo por segundo, y su efecto sobre X es máximo
+  donde el orquestador está saturado: el 97 % y el 88 % de sus 4 CPU en la sesión A (entrada 35).
+  Es un razonamiento declarado, no medido; si los resultados lo piden, se añade N = 50.
+- **Datos complementarios** en `sobrecarga.csv`: la media de las medianas de R en los dos modos y
+  la utilización del lector y de Prometheus en las corridas con captura, como fracción de su
+  conjunto de CPU (6–7). En `v421s`, el lector usó el 0,12 % y Prometheus entre el 0,08 y el
+  0,10 %.
+
+**Decisión 5 — calentamiento** (entrada 10). Método de eliminación de datos iniciales de Jain
+(1991, pp. 424–426), adaptado a corridas medidas, como ya declaraba la entrada 10.
+
+- **Trayectorias.** Para cada combinación de versión y N con captura, por intervalos de 1 s desde
+  L0, hasta L0 + calentamiento + medición: el tiempo medio de respuesta de las respuestas 200,
+  cada una asignada al segundo en que termina, y la memoria, `anon + kernel + sock`, de cada uno
+  de los cuatro servicios, con cada pasada del lector asignada al segundo
+  ⌊(t − L0) / 1 s⌋. La memoria se añade al tiempo de respuesta porque el heap se ocupa durante la
+  carga (entrada 18): un calentamiento que estabilizara solo R dejaría la subida de la memoria
+  dentro de la medición. Se promedian segundo a segundo entre las réplicas de la combinación.
+- **Eliminación.** Para l = 0…l_max, la media de la trayectoria promedio sin sus l primeros
+  segundos y el cambio relativo rc(l) = (media_l − media_0) / media_0. l_max = 60 en `v422`; con
+  trayectorias más cortas, l_max = longitud − 10.
+- **Codo.** El menor l en [0, l_max] con |rc(l)| ≥ 0,99 · |rc(l_max)|. Sin transitorio: si
+  max |rc(l)| < 0,01 en todo [0, l_max], el codo es 0. Sin codo: si el codo pasa de l_max − 5, la
+  trayectoria no se estabilizó. Los umbrales son una elección propia: Jain presenta estos métodos
+  como heurísticos (p. 423).
+- **Calentamiento propuesto.** El máximo de los codos de todas las combinaciones y trayectorias,
+  redondeado hacia arriba a un múltiplo de 5 s. Si alguna trayectoria no tiene codo, el
+  calentamiento queda indeterminado, y `calentamiento.csv` informa las trayectorias sin codo y,
+  aparte, el máximo de las demás.
+- **Por qué el 99 % y no un umbral absoluto.** La primera regla, sustituida antes del commit A,
+  tomaba el menor l con |rc(l + k) − rc(l)| < 0,01 para k = 1…5. En trayectorias con un
+  transitorio pequeño frente a su media detectaba el codo demasiado pronto: en `v424s`, la memoria
+  del orquestador daba codo en 4 y 5 s, aunque sube hasta +19 s (tabla del 99 % de la entrada 18),
+  porque eliminar su subida solo mueve la media de la trayectoria un 6 % (rc(l_max) = 0,063 en
+  gRPC). El 99 % es proporcional al tamaño del transitorio. Es la misma heurística de Jain; el
+  umbral es una elección propia.
+- **El umbral de entrada se aplica al efecto sobre la media, igual que el 99 %.** Un transitorio
+  que mueve la media de la trayectoria menos de un 1 % cuenta como «sin transitorio», porque
+  eliminarlo no cambiaría la estimación de la media más de un 1 %. El máximo muestreado de
+  memoria no se ve afectado, porque una subida hacia una meseta tiene su máximo en la meseta,
+  dentro de la fase de medición. Por eso el resultado depende de la longitud de la trayectoria.
+  Una subida lineal del 6 % hasta l = 19, seguida de una meseta:
+
+  | Longitud | l_max | max \|rc\| | Codo |
+  |---|---|---|---|
+  | 40 s | 30 | 1,44 % | 18 |
+  | 60 s | 50 | 0,95 % | 0 |
+  | 70 s | 60 | 0,82 % | 0 |
+  | 90 s | 60 | 0,63 % | 0 |
+
+  Las pruebas unitarias fijan los dos casos, 40 y 90 s.
+- **Contraste con datos reales,** sobre `v4112-p0007-rest-c10-base-r1` y
+  `v4112-p0008-grpc-c10-base-r1`, una réplica por versión, con trayectorias de 40 s y l_max = 30;
+  los codos esperados, calculados por el autor, y los de `analyze_series.py` coinciden en las diez
+  trayectorias:
+
+  | Trayectoria | REST | gRPC |
+  |---|---|---|
+  | R | 17 | 14 |
+  | Memoria del orquestador | 15 | 19 |
+  | catalog | 23 | 18 |
+  | inventory | 20 | 17 |
+  | pricing | 19 | 17 |
+
+**Decisión 6 — parámetros de la sesión preliminar, `v422`.** 24 corridas, con payload `base`,
+calentamiento de 30 s, medición de 60 s y cierre de 10 s:
+
+- con captura: REST y gRPC × N = 1, 10 y 50 × réplicas 1–3 (18);
+- sin captura: REST y gRPC × N = 10 × réplicas 1–3 (6);
+- posiciones 1–24 en un único orden aleatorio que mezcla versiones y modos, generado con
+  `random.Random(20261026).shuffle` sobre la lista ordenada por (captura, versión, N, réplica),
+  con el orden natural de las cadenas: «no» antes que «si» y «grpc» antes que «rest». La lista
+  está en `runs/listas/v422.csv` (SHA-256
+  `73e6a5f3d0beccacdd7d42506b894561809eae6f3680ba1331bb95f03132cc90`).
+
+| Pos. | Corrida | Pos. | Corrida | Pos. | Corrida |
+|---|---|---|---|---|---|
+| 1 | REST, N = 50, r2, con captura | 9 | REST, N = 50, r3, con captura | 17 | gRPC, N = 10, r3, sin captura |
+| 2 | gRPC, N = 10, r2, sin captura | 10 | gRPC, N = 10, r2, con captura | 18 | REST, N = 1, r3, con captura |
+| 3 | gRPC, N = 50, r3, con captura | 11 | gRPC, N = 10, r3, con captura | 19 | gRPC, N = 50, r1, con captura |
+| 4 | REST, N = 10, r2, con captura | 12 | REST, N = 10, r3, sin captura | 20 | REST, N = 1, r1, con captura |
+| 5 | REST, N = 10, r1, con captura | 13 | gRPC, N = 10, r1, con captura | 21 | REST, N = 10, r2, sin captura |
+| 6 | REST, N = 1, r2, con captura | 14 | gRPC, N = 1, r1, con captura | 22 | REST, N = 50, r1, con captura |
+| 7 | gRPC, N = 1, r3, con captura | 15 | gRPC, N = 50, r2, con captura | 23 | gRPC, N = 1, r2, con captura |
+| 8 | REST, N = 10, r3, con captura | 16 | gRPC, N = 10, r1, sin captura | 24 | REST, N = 10, r1, sin captura |
+
+Justificación de los niveles: N = 1 es el peor caso del calentamiento, porque asigna menos memoria
+por segundo y la subida de `anon` es la más lenta (entrada 18); N = 10 es el nivel en que el
+orquestador ya está saturado (entrada 35), donde la sobrecarga de la captura pesa más; N = 50 es
+el peor caso de la memoria y de k6.
+
+*Limitación:* tres réplicas por combinación dan una estimación tosca de la varianza, que el anexo
+H usa en H.6.10 para dimensionar las réplicas de la campaña. Si R5 elige niveles fuera de 1–50, se
+vuelven a comprobar el calentamiento, la memoria y k6.
+
+**Decisión 8 — memoria** (entradas 5 y 18). Los límites de memoria se aceptan para los niveles de
+la sesión si en todas sus corridas `memory.events` da `max` = 0 y `oom_kill` = 0 en los cuatro
+servicios, leído al terminar la carga. El margen frente a 1 GiB se informa con el máximo de
+`memory.current` y el de `anon + kernel + sock` de cada servicio (`resumen_corridas.csv`). En
+`v421s`, `max` y `oom_kill` valieron 0 en todos los contenedores, y el margen mínimo fue de
+440,0 MiB por `memory.current`, en el orquestador gRPC.
+
+**Decisión 9 — hilos** (entrada 19). En todas las corridas, con captura o sin ella, en el paso 10
+—estado final, con la carga ya terminada—, el arnés lee desde el equipo `/proc/<pid>/task/*/comm`
+del proceso principal de cada uno de los cuatro servicios (`State.Pid` de `docker inspect`), con
+el método de la entrada 19, legible sin privilegios, y guarda en los metadatos, en `hilos`, el
+total y el recuento por nombre. Los nombres se guardan tal cual, truncados por el kernel a 15
+caracteres y sin agrupar; un hilo que termina entre el listado y la lectura no se cuenta y se
+informa aparte. Si una lectura falla, se anota y la corrida no se invalida. El recuento de `v421s`
+y su comparación con la tabla de la tarea 4.1.5 están en la entrada 19.
+
+**Modo sin captura en el registro de ejecución.** La lista de la sesión lleva al final la columna
+obligatoria `captura`, con los valores `si` o `no`, sin valor por defecto: una lista con la
+cabecera anterior se rechaza entera antes de empezar. El arnés recibe `--capture si|no`, también
+obligatorio. `captura` no forma parte del id, que ya es único por la posición, y `corridas.csv`
+no cambia de campos; el modo se lee de los metadatos.
+
+- **Secuencia.** En una corrida sin captura se omiten los pasos 3, 5 y 9 (Prometheus, el lector y
+  la lectura posterior a la carga); `t_inicio_us` se toma con k6 ya retenido; el paso 7 da la
+  orden de carga sin lectura previa, y la ventana se cierra cuando k6 avisa de su fin. El resto
+  no cambia, incluida la bajada con los perfiles `medicion` y `visualizacion`. Las corridas con
+  captura no cambian en nada.
+- **Criterios evaluados:** `tasa_error`; `muerte_contenedor`, de los cuatro servicios y k6;
+  `equipo`; `limite_espera` de k6; y, de `captura`, las filas de solicitudes frente a las filas
+  `http_reqs`, el validador de solicitudes —que comprueba además los campos vacíos— y los códigos
+  de salida de k6 y del conversor.
+- **Criterios no evaluados**, porque dependen de Prometheus o del lector: `vencimientos`, `up`,
+  balance de flujo, series de H.5.4 del lector y del orquestador, sus dos validadores, los códigos
+  de salida del lector y del exportador y el límite de espera de la lectura posterior a la carga.
+  Tampoco «la carga cabe en [`t_inicio_us`, `t_fin_us`]», que no depende de ellos pero no está
+  entre los criterios decididos para este modo.
+- **Metadatos:** `modo_captura` y `criterios_no_evaluados`, también en las corridas con captura,
+  con la lista vacía. Los metadatos de todas las corridas registran además los límites del cgroup
+  de cada observador —k6, Prometheus y el lector—, leídos al anotarlo, para calcular su
+  utilización como fracción de su conjunto de CPU.
+
+**Análisis de una serie** (`python3 measurement/analyze_series.py <serie>`). Lee
+`runs/<serie>/corridas.csv`, las carpetas y los metadatos de sus corridas, y escribe en
+`runs/<serie>/analisis/`, que no se versiona: `resumen_corridas.csv`, una fila por corrida;
+`calentamiento.csv` y `trayectorias_<versión>_c<N>.csv`; `sobrecarga.csv`; `varianza.csv`, con la
+media, la desviación y el coeficiente de variación entre réplicas de X, de la mediana y el p99 de
+R, de la demanda de CPU del orquestador y de la suma de los cuatro servicios, y de la media de
+memoria de los cuatro; e `indicador_r4.csv`, con cada comprobación de captura de cada corrida con
+captura y una línea final que dice si todas cumplen el 100 % de los registros esperados sin
+valores nulos. No modifica nada de lo leído.
+
+- **Convenciones.** La fase de medición es [`t_inicio_medicion_us`, `t_fin_medicion_us`); una
+  solicitud pertenece a la fase en que termina; L0 es el menor `t_inicio_us` de
+  `solicitudes_<id>.csv`, como en el registro de ejecución; percentiles por rango más cercano.
+- **Dos bases, según el uso** (decisión del autor). X y las medidas del tiempo de respuesta
+  —media, mediana, p90, p95 y p99— se calculan solo con las respuestas 200: es el servicio prestado
+  correctamente de H.2.1, y así X y R miden lo mismo. Las leyes operacionales, N_ef = X_todas ·
+  R_todas y Z = N / X_todas − R_todas, usan todas las solicitudes que terminan en la fase, con
+  cualquier código, el 0 incluido: un usuario virtual recorre su ciclo con cualquier resultado, y
+  una solicitud fallida también ocupa el sistema mientras dura, de modo que la ley de Little solo
+  es exacta con todas. En una corrida válida las dos bases difieren en menos del 1 % de las
+  solicitudes.
+- **CPU.** La utilización es la diferencia de `usage_usec` entre la primera y la última pasada del
+  lector dentro de la fase, entre el tiempo transcurrido y el número de CPU del conjunto; la
+  demanda, esa CPU por segundo entre X, en ms por solicitud 200. El criterio de k6 de la entrada
+  35 se informa por corrida.
+- **Memoria.** `anon + kernel + sock`, con su media y su máximo en la fase; el máximo de
+  `memory.current`, de `sock` y de `memory.current − (anon + file + kernel + sock)`, en todas las
+  pasadas de la corrida, como el rango del heap usado del orquestador en todas sus lecturas. La
+  media del fan-out es el aumento de `_sum` entre el de `_count` en la fase.
+- **Agregados.** El calentamiento, la sobrecarga y la varianza usan solo corridas válidas; las
+  columnas que una corrida sin captura no tiene van con «-».
+
+**Verificación (tarea 4.2.1, sobre `0859702`).** Pruebas unitarias: 125, todas pasan; 127 sobre
+`18f6c46`. Imágenes construidas con `build_images.py` sobre `0859702`. Una sesión lanzada por el
+autor con `runs/listas/v421s.csv`: N = 10, calentamiento de 10 s, medición de 30 s, cierre de 5 s,
+payload `base`, una corrida por versión y modo.
+
+| | `p0001`, REST, con captura | `p0002`, REST, sin captura | `p0003`, gRPC, sin captura | `p0004`, gRPC, con captura |
+|---|---|---|---|---|
+| Resultado | completada, válida | completada, válida | completada, válida | completada, válida |
+| Solicitudes enviadas = filas = respuestas 200 | 177 099 | 184 214 | 458 870 | 445 794 |
+| Tasa de error en la medición | 0 de 139 427 | 0 de 146 512 | 0 de 372 932 | 0 de 360 706 |
+| Pasos registrados | 1–13 | 1, 2, 4, 6, 7, 8, 10–13 | 1, 2, 4, 6, 7, 8, 10–13 | 1–13 |
+| Contenedores | siete | los cuatro servicios y k6 | los cuatro servicios y k6 | siete |
+| Archivos `orquestador_` y `contenedores_` | sí | no existen | no existen | sí |
+| Balance de flujo · vencimientos · `up` ≠ 1 | 0 · 0 · 0 | no evaluados | no evaluados | 0 · 0 · 0 |
+| H.5.4: lecturas esperadas · series fuera de tolerancia | 46 · 0 de 567 y 0 de 25 | no evaluado | no evaluado | 46 · 0 de 567 y 0 de 25 |
+| L0 · última respuesta · `t_fin`, desde `t_inicio` | +0,734 · +45,731 · +46,888 s | +0,020 · +45,019 · +45,293 s | +0,020 · +45,018 · +45,435 s | +0,734 · +45,733 · +46,924 s |
+| X (respuestas 200 por segundo) | 4 647,6 | 4 883,7 | 12 431,1 | 12 023,5 |
+| `memory.events`: `max` · `oom_kill` | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+
+En las dos corridas sin captura, el registro no contiene ninguna orden de Prometheus, del lector
+ni del exportador, y anota que se omiten los pasos 3, 5 y 9; sus metadatos registran
+`modo_captura: "no"` y los once criterios no evaluados. En todas, el equipo quedó al terminar con
+`no_turbo` = 1, `user.slice` en 16-19 y el `writeback` en `f0000`; `imagen` y `suma_domain` son
+los de siempre (`sha256:49e21e16…`, `be043c74…`). Tras la sesión, el árbol quedó limpio y sin
+contenedores ni redes de los dos proyectos.
+
+`analyze_series.py v421s`, sobre `0859702` y de nuevo sobre `18f6c46`, escribió sus siete
+archivos. Con una réplica por combinación, el calentamiento y la sobrecarga solo se comprueban
+como funcionamiento, no como resultado: codos de 14 a 22 s y un propuesto de 25 s; reducción del
+4,84 % en REST y del 3,28 % en gRPC, sin intervalo y sin resultado, porque cada modo tiene n = 1.
+k6 quedó por debajo del orquestador (26,1 % frente a 97,1 % en REST y 62,6 % frente a 88,8 % en
+gRPC); N_ef, de 9,60 a 9,62 en REST y de 8,87 a 8,90 en gRPC; Z, 81 y 91 µs. El indicador de R4
+da las dos corridas con captura conformes.
+
+**Datos.** `runs/v421s-p*/`, con el registro en `runs/v421s/corridas.csv` y el análisis en
+`runs/v421s/analisis/`; las listas, en `runs/listas/v421s.csv` y `runs/listas/v422.csv`. No se
+versionan.
+
+---
+
 ## Aprendizajes de método
 
 Lecciones que no son decisiones ni correcciones de un texto concreto, sino de cómo se trabaja.
@@ -3252,8 +3559,8 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | WP 2.4 (14–20 sep) | 30 (abierta, ampliada y corregida: el caso 3 es el escenario C, medido en las dos versiones), C4 (resuelta en V2.1) |
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
-| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; `-XX:+AlwaysPreTouch` ensayado y retirado en la tarea 4.2.4, entre `38ff7e3` y `b9be731`; memoria y heap confirmados a N = 10 con el margen de la serie `v424s`, y los niveles de R5, a comprobar en la sesión preliminar; ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; desde el 19 oct 2026, solo exploración manual, fuera del arnés de la tarea 4.1.12; la medición de la sobrecarga de la tarea 4.2.1 no lo incluye si se hace con el arnés, que nunca levanta Grafana; ampliada), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
-| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` en los niveles de la sesión preliminar —con N = 10, `sock` ≤ 0,098 MiB— y al criterio de la comprobación e) del validador; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5; queda a confirmar bajo carga, ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación); variación entre corridas, a comprobar en la sesión preliminar; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar) |
+| WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; `-XX:+AlwaysPreTouch` ensayado y retirado en la tarea 4.2.4, entre `38ff7e3` y `b9be731`; memoria y heap confirmados a N = 10 con el margen de la serie `v424s`, y los niveles de R5, a comprobar en la sesión preliminar; ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4; método de la comprobación del 5 %, fijado en la tarea 4.2.1, entrada 37), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12; método de la comprobación del 5 %, en la entrada 37), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; desde el 19 oct 2026, solo exploración manual, fuera del arnés de la tarea 4.1.12; la medición de la sobrecarga de la tarea 4.2.1 no lo incluye si se hace con el arnés, que nunca levanta Grafana; ampliada), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
+| Validación de R4 | 10 (abierta en cuanto a medir la duración del calentamiento, con el método concretado en la tarea 4.2.1, entrada 37; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (abierta en cuanto a la comprobación de `sock` en los niveles de la sesión preliminar —con N = 10, `sock` ≤ 0,098 MiB— y al criterio de la comprobación e) del validador; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5 y contada bajo carga en el paso 10 desde la tarea 4.2.1, sobre `0859702`: 10–11 portadores en los workers REST, sin explicar, y un hilo menos de la JVM en los orquestadores; ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación); variación entre corridas, a comprobar en la sesión preliminar; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar), 37 (decidida el 26 oct 2026 e implementada en la tarea 4.2.1 en `0859702` y `18f6c46`, verificada sobre `0859702` con `v421s`: modo sin captura, sobrecarga con tres resultados, calentamiento con la regla del 99 %, parámetros de `v422`, criterio de memoria e hilos; abierta en cuanto a los resultados de `v422` y a la página de la sección 7.5 de Jain) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: método decidido en R3), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada: la duración del caso 3 en gRPC varía entre ejecuciones de la suite, de 3,1 a 5,8 s, observada en la tarea 4.2.4) |
 | Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |
