@@ -88,9 +88,10 @@ class Stub:
 class PreLoadReadingTest(unittest.TestCase):
     """Paso 7: sin la lectura de Prometheus previa a la carga, no hay carga y la corrida se aborta."""
 
-    def attempt(self, reading):
+    def attempt(self, reading, capture=True):
         released = []
         attempt = harness.Attempt.__new__(harness.Attempt)
+        attempt.capture = capture
         attempt.marks = {}
         attempt.causes = []
         attempt.step_number = 7
@@ -121,6 +122,130 @@ class PreLoadReadingTest(unittest.TestCase):
         self.assertEqual(released, [True])
         self.assertEqual(attempt.marks["lectura_previa"], 1_500_000)
         self.assertIn("orden_de_carga", attempt.marks)
+
+    def test_without_capture_the_load_is_released_without_reading(self):
+        """Sin captura no hay Prometheus: la orden se da sin lectura previa (tarea 4.2.1)."""
+        attempt, released = self.attempt(None, capture=False)
+        attempt.prometheus = Stub()   # cualquier consulta a Prometheus fallaría
+        attempt.release_load()
+        self.assertEqual(released, [True])
+        self.assertNotIn("lectura_previa", attempt.marks)
+        self.assertIn("orden_de_carga", attempt.marks)
+
+
+S = 1_000_000
+
+
+class CriteriaWithoutCaptureTest(unittest.TestCase):
+    """Validez de una corrida sin captura: solo los criterios que no dependen de Prometheus ni del
+    lector (tarea 4.2.1)."""
+
+    T0 = 1_000 * S
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.run_dir = Path(self.dir.name)
+
+    def attempt(self, capture, rows, k6_code=0, converter_code=0):
+        params = run_record.RunParams(series="t", version="rest", concurrency=1, payload="base",
+                                      replica=1, position=1, warmup_s=1, measurement_s=2,
+                                      cooldown_s=1, capture="si" if capture else "no")
+        attempt = harness.Attempt.__new__(harness.Attempt)
+        attempt.params, attempt.capture = params, capture
+        attempt.run_id, attempt.run_dir = "t", self.run_dir
+        attempt.t_start_us, attempt.t_end_us = self.T0, self.T0 + 10 * S
+        attempt.marks, attempt.causes, attempt.validity, attempt.validators = {}, [], {}, {}
+        attempt.exit_codes = {"k6": k6_code, "conversor": converter_code}
+        attempt.log = Stub(event=lambda text: None)
+        files = attempt.files()
+        files["k6"].write_bytes(b"")
+        with open(files["solicitudes"], "w") as f:
+            f.write("id_corrida,t_inicio_us,duracion_ms,estado_http\n")
+            for start_s, status in rows:
+                f.write(f"t,{self.T0 + int(start_s * S)},1.000000,{status}\n")
+        return attempt, files
+
+    # Una solicitud cada 0,1 s entre +0,5 y +4,4 s: L0 = +0,5 s y la medición, [+1,5, +3,5) s.
+    ROWS = [(0.5 + i / 10, 200) for i in range(40)]
+
+    def test_without_capture_valid_and_capture_checks_skipped(self):
+        attempt, files = self.attempt(False, self.ROWS)
+        sent, load_start = attempt.criteria(files, len(self.ROWS))
+        self.assertEqual(attempt.causes, [])
+        self.assertEqual((sent, load_start), (40, self.T0 + S // 2))
+        self.assertTrue(attempt.validity["captura"]["pasa"])
+        self.assertTrue(attempt.validity["solicitudes"]["pasa"])
+        self.assertEqual(attempt.validity["tasa_error"]["solicitudes_medicion"], 20)
+        for skipped in ("series_contenedores", "series_orquestador", "up", "vencimientos",
+                        "balance_de_flujo", "incidencias_lector"):
+            self.assertNotIn(skipped, attempt.validity)
+
+    def test_same_files_with_capture_miss_the_observers(self):
+        """Los mismos archivos en una corrida con captura no bastan: faltan el lector y
+        Prometheus. Comprueba que el subconjunto es el del modo sin captura."""
+        attempt, files = self.attempt(True, self.ROWS)
+        attempt.criteria(files, len(self.ROWS))
+        problems = attempt.validity["captura"]["problemas"]
+        self.assertIn("lector terminó con código None", problems)
+        self.assertIn("exportador terminó con código None", problems)
+        self.assertIn(f"falta contenedores_t.csv", problems)
+        self.assertIn(f"falta orquestador_t.csv", problems)
+
+    def test_without_capture_rows_must_match_http_reqs(self):
+        attempt, files = self.attempt(False, self.ROWS)
+        attempt.criteria(files, len(self.ROWS) + 1)
+        self.assertEqual(attempt.causes, ["captura: 40 filas de solicitudes frente a 41 enviadas"])
+
+    def test_without_capture_exit_codes_of_k6_and_converter(self):
+        attempt, files = self.attempt(False, self.ROWS, k6_code=99, converter_code=1)
+        attempt.criteria(files, len(self.ROWS))
+        self.assertEqual(attempt.causes, ["captura: k6 terminó con código 99, conversor terminó "
+                                          "con código 1"])
+
+    def test_without_capture_failing_validator(self):
+        attempt, files = self.attempt(False, self.ROWS)
+        attempt.validators["solicitudes"] = {"codigo": 1, "resultado": "falla: b)"}
+        attempt.criteria(files, len(self.ROWS))
+        self.assertEqual(attempt.causes, ["captura: validador de solicitudes: falla: b)"])
+
+    def test_without_capture_error_rate(self):
+        rows = [(start, 0 if 1.5 <= start + 0.001 < 2.0 else 200) for start, _ in self.ROWS]
+        attempt, files = self.attempt(False, rows)
+        attempt.criteria(files, len(rows))
+        self.assertEqual(len(attempt.causes), 1)
+        self.assertTrue(attempt.causes[0].startswith("tasa_error: 25.0000 % (5 de 20"))
+
+    def test_not_evaluated_list(self):
+        for name in ("vencimientos", "up", "balance_de_flujo", "series_contenedores",
+                     "series_orquestador"):
+            self.assertIn(name, harness.NOT_EVALUATED_WITHOUT_CAPTURE)
+        for name in ("tasa_error", "muerte_contenedor", "equipo", "captura"):
+            self.assertNotIn(name, harness.NOT_EVALUATED_WITHOUT_CAPTURE)
+
+
+class ThreadNamesTest(unittest.TestCase):
+    """Hilos por nombre de /proc/<pid>/task/*/comm (bloque 2 de la tarea 4.2.1)."""
+
+    def test_counts_by_name(self):
+        with tempfile.TemporaryDirectory() as proc:
+            for tid, name in ((1, "java"), (7, "GC Thread#0"), (8, "GC Thread#0"),
+                              (9, "ForkJoinPool-1-")):
+                os.makedirs(f"{proc}/1/task/{tid}")
+                with open(f"{proc}/1/task/{tid}/comm", "w") as f:
+                    f.write(name + "\n")
+            os.makedirs(f"{proc}/1/task/10")   # terminó entre el listado y la lectura
+            result = harness.thread_names(1, proc)
+        self.assertEqual(result, {"pid": 1, "total": 4, "terminados_al_leer": 1,
+                                  "por_nombre": {"ForkJoinPool-1-": 1, "GC Thread#0": 2,
+                                                 "java": 1}})
+
+    def test_failure_is_noted_not_raised_by_the_attempt(self):
+        attempt = harness.Attempt.__new__(harness.Attempt)
+        self.assertEqual(attempt.read_threads({"State": {"Pid": 0}})["error"],
+                         "el contenedor no tiene proceso en marcha")
+        self.assertIn("error", attempt.read_threads({"State": {"Pid": 2 ** 22 + 7}}))
+        self.assertIsNone(attempt.read_threads(None)["pid"])
 
 
 class SignalGuardTest(unittest.TestCase):
@@ -165,7 +290,7 @@ class RegistryRefusalTest(unittest.TestCase):
         session.start_helper = lambda: self.helpers.append(True)
         self.run_list = Path(self.dir.name) / "v421-humo.csv"
         self.run_list.write_text(",".join(run_record.RUN_LIST_HEADER) + "\n"
-                                 "rest,10,base,1,1,10,30,5\ngrpc,10,base,1,2,10,30,5\n")
+                                 "rest,10,base,1,1,10,30,5,si\ngrpc,10,base,1,2,10,30,5,no\n")
 
     def session(self, series):
         out = io.StringIO()
@@ -179,7 +304,7 @@ class RegistryRefusalTest(unittest.TestCase):
             code = harness.main(["--series", series, "--version", "rest", "--concurrency", "10",
                                  "--payload", "base", "--replica", "1", "--position", "1",
                                  "--warmup-s", "10", "--measurement-s", "30",
-                                 "--cooldown-s", "5"])
+                                 "--cooldown-s", "5", "--capture", "si"])
         return code, err.getvalue()
 
     def contents(self):

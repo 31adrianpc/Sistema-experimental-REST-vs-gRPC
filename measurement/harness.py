@@ -2,12 +2,12 @@
 """Registro de ejecución: una corrida completa (tareas 4.1.12 y 4.2.1).
 
 Ejecuta UNA corrida a partir de parámetros explícitos, ninguno con valor por defecto: versión,
-concurrencia, payload, réplica, posición y las duraciones del calentamiento, la medición y el
-cierre, además de la serie, que forma parte del id. Cada corrida levanta los servicios desde cero
-y los baja al terminar (anexo H, H.5.2). Deja todos sus archivos en runs/<id_corrida>/ y una fila
-en el registro de su serie, runs/<serie>/corridas.csv, con los campos de H.5.3. Lo llama
-measurement/session.py, una vez por corrida y en el mismo proceso; también puede ejecutarse solo,
-con el equipo ya configurado.
+concurrencia, payload, réplica, posición, las duraciones del calentamiento, la medición y el
+cierre y el modo de captura, además de la serie, que forma parte del id. Cada corrida levanta los
+servicios desde cero y los baja al terminar (anexo H, H.5.2). Deja todos sus archivos en
+runs/<id_corrida>/ y una fila en el registro de su serie, runs/<serie>/corridas.csv, con los campos
+de H.5.3. Lo llama measurement/session.py, una vez por corrida y en el mismo proceso; también puede
+ejecutarse solo, con el equipo ya configurado.
 
 Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
 
@@ -40,6 +40,21 @@ Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
 Los pasos 11 a 13 se ejecutan siempre, también ante un error o una interrupción, y una señal que
 llegue durante ellos se atiende al terminar la corrida.
 
+En el paso 10 se leen además, desde el equipo, los hilos del proceso principal de cada uno de los
+cuatro servicios (/proc/<pid>/task/*/comm, método de la entrada 19): el total y el recuento por
+nombre van a los metadatos. Si una lectura falla, se anota y la corrida no se invalida.
+
+Modo sin captura (--capture no, tarea 4.2.1). Para medir la sobrecarga de la captura (anexo H,
+H.5.1), comparando el throughput de k6 entre corridas con captura y sin ella. No se levantan ni
+Prometheus ni el lector: se omiten los pasos 3, 5 y 9, el paso 7 da la orden de carga sin lectura
+previa, t_inicio_us se toma con k6 ya retenido y la ventana se cierra cuando k6 avisa de su fin.
+k6 registra igual, Micrometer sigue en el orquestador, y el resto de la secuencia no cambia,
+incluida la bajada con los dos perfiles. La validez se decide solo con los criterios que no
+dependen de Prometheus ni del lector: tasa_error, muerte_contenedor (los cuatro servicios y k6),
+equipo, limite_espera de k6 y, de captura, las filas de solicitudes frente a http_reqs, el
+validador de solicitudes y los códigos de salida de k6 y del conversor. Los metadatos registran el
+modo y los criterios no evaluados.
+
 Resultado de cada intento:
 - completada: los criterios de validez de H.2.5 deciden si es válida. Una corrida inválida no
   detiene la sesión, salvo que el estado del equipo haya cambiado durante ella.
@@ -54,6 +69,7 @@ Resultado de cada intento:
 Uso:
     harness.py --series <serie> --version <rest|grpc> --concurrency <N> --payload <etiqueta>
                --replica <r> --position <p> --warmup-s <s> --measurement-s <s> --cooldown-s <s>
+               --capture <si|no>
 
 Sale con 0 si la corrida se completó, sea válida o no; con 1 si se negó a correr o la corrida
 se abortó o pide detener la sesión; y con 130 si se interrumpió.
@@ -130,6 +146,16 @@ K6_END = re.compile(r"k6/run\.sh: fin rc=([0-9]+)")
 STARTED_LINE = re.compile(r"\bStarted \S+ in [0-9.]+ seconds\b")
 TCP_LISTEN = "0A"
 VALIDATOR_RESULT = re.compile(r"^Resultado: (.*)$", re.MULTILINE)
+
+# Límites del cgroup que se leen de cada contenedor: de los cuatro servicios en el paso 2, y de
+# cada observador al anotarlo, para calcular su utilización como fracción de su conjunto de CPU.
+LIMIT_FILES = ("cpuset.cpus.effective", "memory.max", "memory.swap.max", "cpu.max")
+
+# Criterios que una corrida sin captura no evalúa, porque dependen de Prometheus o del lector.
+NOT_EVALUATED_WITHOUT_CAPTURE = (
+    "vencimientos", "up", "balance_de_flujo", "series_contenedores", "series_orquestador",
+    "validador_contenedores", "validador_orquestador", "codigo_lector", "codigo_exportador",
+    "limite_espera de la lectura posterior a la carga", "carga_en_ventana")
 
 STEPS = {0: "comprobación previa", 1: "despliegue", 2: "servicios listos", 3: "Prometheus",
          4: "k6 preparado", 5: "lector", 6: "inicio de la ventana",
@@ -303,6 +329,27 @@ def listening_ports(pid, proc_root="/proc"):
         except OSError:
             pass
     return ports
+
+
+def thread_names(pid, proc_root="/proc"):
+    """Hilos de un proceso por nombre, de /proc/<pid>/task/*/comm (método de la entrada 19).
+
+    Se leen desde el equipo y sin privilegios. El kernel trunca los nombres a 15 caracteres, y se
+    guardan tal cual, sin agrupar. Un hilo que termina entre el listado y la lectura de su nombre
+    no se cuenta, y se informa cuántos fueron. Lanza OSError si no puede listar los hilos.
+    """
+    names = {}
+    vanished = 0
+    for task in os.listdir(f"{proc_root}/{pid}/task"):
+        try:
+            with open(f"{proc_root}/{pid}/task/{task}/comm") as f:
+                name = f.read().rstrip("\n")
+        except FileNotFoundError:
+            vanished += 1
+            continue
+        names[name] = names.get(name, 0) + 1
+    return {"pid": pid, "total": sum(names.values()), "terminados_al_leer": vanished,
+            "por_nombre": dict(sorted(names.items()))}
 
 
 class Streamed:
@@ -655,6 +702,7 @@ class Attempt:
         self.params, self.ctx, self.pre = params, ctx, pre
         self.run_id = params.run_id
         self.version = params.version
+        self.capture = params.capture == "si"
         self.run_dir = RUNS_DIR / self.run_id
         self.run_dir.mkdir()
         self.log = RunLog(self.run_dir / f"registro_{self.run_id}.log", self.run_id)
@@ -672,6 +720,7 @@ class Attempt:
         self.end_host = None
         self.final_states = {}
         self.memory_events = {}
+        self.threads = {}
         self.exit_codes = {}
         self.validators = {}
         self.t_start_us = None
@@ -718,33 +767,36 @@ class Attempt:
             self.containers[service] = cid
         self.wait_services_ready()
         self.mark("servicios_listos")
-        self.limits = {service: {name: read_cgroup(cid, name) for name in
-                                 ("cpuset.cpus.effective", "memory.max", "memory.swap.max",
-                                  "cpu.max")}
+        self.limits = {service: {name: read_cgroup(cid, name) for name in LIMIT_FILES}
                        for service, cid in self.containers.items()}
 
-        self.step(3)
-        self.prometheus.start()
-        self.prometheus_started = True
-        self.note_observer(PROMETHEUS, self.prometheus.container_id)
-        first = self.prometheus.wait_first_up(PROMETHEUS_FIRST_TIMEOUT_S)
-        if first is None:
-            raise SetupFailure(f"Prometheus no tuvo una lectura con up = 1 en "
-                               f"{PROMETHEUS_FIRST_TIMEOUT_S} s")
-        self.mark("prometheus_primera_lectura", first)
+        if self.capture:
+            self.step(3)
+            self.prometheus.start()
+            self.prometheus_started = True
+            self.note_observer(PROMETHEUS, self.prometheus.container_id)
+            first = self.prometheus.wait_first_up(PROMETHEUS_FIRST_TIMEOUT_S)
+            if first is None:
+                raise SetupFailure(f"Prometheus no tuvo una lectura con up = 1 en "
+                                   f"{PROMETHEUS_FIRST_TIMEOUT_S} s")
+            self.mark("prometheus_primera_lectura", first)
+        else:
+            self.log.event("corrida sin captura: se omiten los pasos 3, 5 y 9 (Prometheus y el "
+                           "lector)")
 
         self.step(4)
         self.k6.start()
         self.note_observer(K6, self.k6.container_id)
         self.mark("k6_preparado")
 
-        self.step(5)
-        self.reader.start({name: self.containers[name]
-                           for name in SERVICES + (PROMETHEUS, K6)})
-        reader = inspect(self.reader.name)
-        if reader is not None:
-            self.note_observer(READER, reader["Id"])
-        self.mark("lector_primera_pasada")
+        if self.capture:
+            self.step(5)
+            self.reader.start({name: self.containers[name]
+                               for name in SERVICES + (PROMETHEUS, K6)})
+            reader = inspect(self.reader.name)
+            if reader is not None:
+                self.note_observer(READER, reader["Id"])
+            self.mark("lector_primera_pasada")
 
         self.step(6)
         self.t_start_us = self.mark("t_inicio")
@@ -758,7 +810,7 @@ class Attempt:
         k6_end = self.mark("k6_fin")
         if code is None:
             self.invalid("limite_espera", f"k6 no avisó de su fin en {limit} s")
-        else:
+        elif self.capture:
             self.exit_codes["k6"] = code
 
             self.step(9)
@@ -769,6 +821,8 @@ class Attempt:
                                               f"última respuesta en {READING_TIMEOUT_S} s")
             else:
                 self.mark("lectura_posterior", after)
+        else:
+            self.exit_codes["k6"] = code
 
         self.step(10)
         self.end_host = host_config.read_state()
@@ -784,8 +838,13 @@ class Attempt:
 
         Esa lectura es la anterior a la carga que delimita el balance de flujo. Si no llega, no se
         envía carga y la corrida se aborta: es un fallo del entorno, como los demás anteriores a
-        la carga, y no un resultado de la corrida.
+        la carga, y no un resultado de la corrida. Sin captura no hay Prometheus, y la orden se da
+        sin lectura previa.
         """
+        if not self.capture:
+            self.k6.release()
+            self.mark("orden_de_carga")
+            return
         before = self.prometheus.wait_reading_after(self.t_start_us, READING_TIMEOUT_S)
         if before is None:
             raise SetupFailure(f"sin lectura de Prometheus posterior al inicio de la ventana en "
@@ -819,15 +878,29 @@ class Attempt:
             self.final_states[name] = None if info is None else info["State"]
             if info is not None and info["State"]["Running"]:
                 self.memory_events[name] = parse_flat_keyed(read_cgroup(cid, "memory.events"))
+            if name in SERVICES:
+                self.threads[name] = self.read_threads(info)
             cause = run_checks.death_cause(name, info)
             if cause is not None:
                 self.invalid("muerte_contenedor", cause)
+
+    def read_threads(self, info):
+        """Hilos del proceso principal de un servicio (State.Pid), o el fallo de la lectura, que
+        se anota y no invalida la corrida."""
+        pid = None if info is None else info["State"].get("Pid")
+        if not pid:
+            return {"pid": pid, "error": "el contenedor no tiene proceso en marcha"}
+        try:
+            return thread_names(pid)
+        except OSError as e:
+            return {"pid": pid, "error": f"{type(e).__name__}: {e}"}
 
     # Pasos 11 y 12, siempre.
 
     def cleanup(self):
         self.step(11)
-        self.exit_codes["lector"] = self.reader.stop()
+        if self.capture:
+            self.exit_codes["lector"] = self.reader.stop()
         k6_container = self.k6.stop()
         self.exit_codes["contenedor_k6"] = k6_container
 
@@ -896,13 +969,22 @@ class Attempt:
         return sent or 0, load_start
 
     def criteria(self, files, sent):
-        """Criterios de validez de H.2.5 de una corrida completada."""
+        """Criterios de validez de H.2.5 de una corrida completada.
+
+        Sin captura, solo los que no dependen de Prometheus ni del lector: la tasa de error y, de
+        captura, los códigos de salida de k6 y del conversor, los archivos de k6, su validador y
+        las filas de solicitudes frente a http_reqs (NOT_EVALUATED_WITHOUT_CAPTURE).
+        """
         capture = []
-        for name in ("k6", "lector", "exportador", "conversor"):
+        observers = ("k6", "lector", "exportador", "conversor") if self.capture \
+            else ("k6", "conversor")
+        for name in observers:
             code = self.exit_codes.get(name)
             if code != 0:
                 capture.append(f"{name} terminó con código {code}")
-        for key in ("contenedores", "incidencias", "orquestador", "k6", "solicitudes"):
+        expected = ("contenedores", "incidencias", "orquestador", "k6", "solicitudes") \
+            if self.capture else ("k6", "solicitudes")
+        for key in expected:
             if not files[key].exists():
                 capture.append(f"falta {files[key].name}")
         for key, verdict in self.validators.items():
@@ -922,12 +1004,34 @@ class Attempt:
             if load_start is not None:
                 self.mark("primera_solicitud", load_start)
                 self.mark("ultima_respuesta", requests["ultima_respuesta_ns"] // 1000)
-                if not self.t_start_us < load_start <= requests["ultima_respuesta_ns"] // 1000 \
-                        < self.t_end_us:
+                if self.capture and not self.t_start_us < load_start <= \
+                        requests["ultima_respuesta_ns"] // 1000 < self.t_end_us:
                     capture.append("la carga no cabe en [t_inicio_us, t_fin_us]")
         if sent is None:
             sent = run_checks.tolerant_raw_scan(files["k6"])["solicitudes_enviadas"]
 
+        if self.capture:
+            self.capture_criteria(files, requests, load_start, capture)
+
+        if requests is not None and requests["filas"] > 0:
+            m0, m1 = run_record.measurement_marks(self.t_start_us, self.t_end_us, load_start,
+                                                  self.params.warmup_s,
+                                                  self.params.measurement_s)
+            rate = run_checks.error_rate(files["solicitudes"], m0, m1)
+            self.validity["tasa_error"] = rate
+            if not rate["pasa"]:
+                self.invalid("tasa_error", rate["detalle"])
+        elif requests is not None:
+            self.invalid("tasa_error", "k6 no registró ninguna solicitud")
+
+        self.validity["captura"] = {"pasa": not capture, "problemas": capture}
+        if capture:
+            self.invalid("captura", ", ".join(capture))
+        return sent, load_start
+
+    def capture_criteria(self, files, requests, load_start, capture):
+        """Criterios de una corrida con captura que dependen del lector o de Prometheus: series de
+        H.5.4, up, vencimientos y balance de flujo. Añade a capture sus problemas de captura."""
         if files["contenedores"].exists():
             window = run_checks.window_containers(files["contenedores"], self.t_start_us,
                                                   self.t_end_us, OBSERVED)
@@ -964,22 +1068,6 @@ class Attempt:
             if not balance["pasa"]:
                 capture.append(f"balance de flujo: {balance['detalle']}")
 
-        if requests is not None and requests["filas"] > 0:
-            m0, m1 = run_record.measurement_marks(self.t_start_us, self.t_end_us, load_start,
-                                                  self.params.warmup_s,
-                                                  self.params.measurement_s)
-            rate = run_checks.error_rate(files["solicitudes"], m0, m1)
-            self.validity["tasa_error"] = rate
-            if not rate["pasa"]:
-                self.invalid("tasa_error", rate["detalle"])
-        elif requests is not None:
-            self.invalid("tasa_error", "k6 no registró ninguna solicitud")
-
-        self.validity["captura"] = {"pasa": not capture, "problemas": capture}
-        if capture:
-            self.invalid("captura", ", ".join(capture))
-        return sent, load_start
-
     # Registro.
 
     def row(self, sent, load_start):
@@ -1010,6 +1098,8 @@ class Attempt:
             "valida": row["valida"] == "true",
             "causas": self.causes,
             "parametros": self.params.as_metadata(),
+            "modo_captura": self.params.capture,
+            "criterios_no_evaluados": [] if self.capture else list(NOT_EVALUATED_WITHOUT_CAPTURE),
             "sesion": session,
             "fila_corridas": row,
             "procedencia": {
@@ -1026,6 +1116,7 @@ class Attempt:
                                     "estado_final": self.final_states.get(name),
                                     "memory_events": self.memory_events.get(name)}
                              for name, cid in self.containers.items()},
+            "hilos": self.threads,
             "marcas_us": self.marks,
             "pasos": self.steps,
             "codigos_salida": self.exit_codes,
@@ -1041,9 +1132,11 @@ class Attempt:
         }
 
     def note_observer(self, name, cid):
-        """Anota el contenedor de un observador y su imagen, que se registra por su id y por la
-        referencia, fijada por digest en deploy/compose.common.yml."""
+        """Anota el contenedor de un observador, sus límites del cgroup y su imagen, que se
+        registra por su id y por la referencia, fijada por digest en deploy/compose.common.yml."""
         self.containers[name] = cid
+        if self.limits is not None:
+            self.limits[name] = {limit: read_cgroup(cid, limit) for limit in LIMIT_FILES}
         info = inspect(cid)
         if info is not None:
             self.observer_images[name] = {"id": info["Image"],
@@ -1156,6 +1249,7 @@ def parse_args(argv):
     parser.add_argument("--warmup-s", required=True, type=int)
     parser.add_argument("--measurement-s", required=True, type=int)
     parser.add_argument("--cooldown-s", required=True, type=int)
+    parser.add_argument("--capture", required=True, choices=run_record.CAPTURE_MODES)
     return parser.parse_args(argv)
 
 
@@ -1168,7 +1262,7 @@ def main(argv):
                            concurrency=args.concurrency, payload=args.payload,
                            replica=args.replica, position=args.position,
                            warmup_s=args.warmup_s, measurement_s=args.measurement_s,
-                           cooldown_s=args.cooldown_s)
+                           cooldown_s=args.cooldown_s, capture=args.capture)
         ctx = HarnessContext(requested=host_config.requested_state(), guard=guard)
         with runs_lock():
             result = run(params, ctx)

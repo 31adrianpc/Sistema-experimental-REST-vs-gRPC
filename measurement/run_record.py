@@ -37,9 +37,14 @@ CORRIDAS_HEADER = (
 INTEGER_FIELDS = ("concurrencia", "replica", "posicion", "t_inicio_us", "t_inicio_medicion_us",
                   "t_fin_medicion_us", "t_fin_us", "solicitudes_enviadas")
 
-# Cabecera de la lista de corridas que recibe la sesión.
+# Cabecera de la lista de corridas que recibe la sesión. «captura» se añadió en la tarea 4.2.1,
+# sin valor por defecto: una lista con la cabecera anterior se rechaza entera.
 RUN_LIST_HEADER = ("version", "concurrencia", "payload", "replica", "posicion",
-                   "calentamiento_s", "medicion_s", "cierre_s")
+                   "calentamiento_s", "medicion_s", "cierre_s", "captura")
+
+# Modo de captura de una corrida (tarea 4.2.1): «si», con el lector de cgroups y Prometheus;
+# «no», sin ellos, para medir la sobrecarga de la captura (anexo H, H.5.1).
+CAPTURE_MODES = ("si", "no")
 
 # Valor de un campo de texto que no se llegó a obtener en una corrida interrumpida o abortada.
 NOT_OBTAINED = "no-obtenido"
@@ -58,7 +63,9 @@ class RunParams:
     """Parámetros de una corrida, tal como los recibe el arnés. Ninguno tiene valor por defecto.
 
     payload es una etiqueta que solo se registra: el mecanismo de variación del tamaño es una
-    decisión reservada (CLAUDE.md), y nada actúa según su valor.
+    decisión reservada (CLAUDE.md), y nada actúa según su valor. capture es «si» o «no»: si la
+    corrida levanta el lector de cgroups y Prometheus. No forma parte del id; la posición ya lo
+    hace único.
     """
     series: str
     version: str
@@ -69,6 +76,7 @@ class RunParams:
     warmup_s: int
     measurement_s: int
     cooldown_s: int
+    capture: str
 
     def __post_init__(self):
         errors = []
@@ -78,6 +86,8 @@ class RunParams:
             errors.append(f"versión no válida: {self.version!r}")
         if not LABEL_PATTERN.fullmatch(self.payload):
             errors.append(f"payload no válido (solo minúsculas y dígitos): {self.payload!r}")
+        if self.capture not in CAPTURE_MODES:
+            errors.append(f"captura no válida (si o no): {self.capture!r}")
         for name in ("concurrency", "replica", "position", "measurement_s"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -110,7 +120,7 @@ class RunParams:
             "serie": self.series, "version": self.version, "concurrencia": self.concurrency,
             "payload": self.payload, "replica": self.replica, "posicion": self.position,
             "calentamiento_s": self.warmup_s, "medicion_s": self.measurement_s,
-            "cierre_s": self.cooldown_s,
+            "cierre_s": self.cooldown_s, "captura": self.capture,
         }
 
 
@@ -126,8 +136,10 @@ def parse_run_list(path, series):
         reader = csv.reader(f)
         header = next(reader, None)
         if header is None or tuple(header) != RUN_LIST_HEADER:
+            hint = ("; le falta la columna captura, que no tiene valor por defecto"
+                    if header is not None and tuple(header) == RUN_LIST_HEADER[:-1] else "")
             raise ValueError(f"{path}: la cabecera debe ser {','.join(RUN_LIST_HEADER)}; es "
-                             f"{header}")
+                             f"{header}{hint}")
         for row in reader:
             line = reader.line_num
             if not row or all(not cell.strip() for cell in row):
@@ -151,7 +163,8 @@ def parse_run_list(path, series):
                     concurrency=int(values["concurrencia"]), payload=values["payload"],
                     replica=int(values["replica"]), position=int(values["posicion"]),
                     warmup_s=int(values["calentamiento_s"]),
-                    measurement_s=int(values["medicion_s"]), cooldown_s=int(values["cierre_s"]))))
+                    measurement_s=int(values["medicion_s"]), cooldown_s=int(values["cierre_s"]),
+                    capture=values["captura"])))
             except ValueError as e:
                 errors.append(f"línea {line}: {e}")
     if not runs and not errors:

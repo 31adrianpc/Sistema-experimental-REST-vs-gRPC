@@ -15,7 +15,7 @@ S = 1_000_000
 
 def params(**overrides):
     values = dict(series="v4112", version="rest", concurrency=10, payload="base", replica=1,
-                  position=1, warmup_s=10, measurement_s=30, cooldown_s=5)
+                  position=1, warmup_s=10, measurement_s=30, cooldown_s=5, capture="si")
     values.update(overrides)
     return RunParams(**values)
 
@@ -49,7 +49,8 @@ class RunParamsTest(unittest.TestCase):
                     dict(payload="Base"), dict(payload=""), dict(concurrency=0),
                     dict(replica=-1), dict(position=0), dict(measurement_s=0),
                     dict(warmup_s=-1), dict(cooldown_s=-1), dict(concurrency=True),
-                    dict(concurrency="10")):
+                    dict(concurrency="10"), dict(capture="sí"), dict(capture=""),
+                    dict(capture=True)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 params(**bad)
 
@@ -63,13 +64,42 @@ class RunListTest(unittest.TestCase):
         self.addCleanup(os.unlink, f.name)
         return f.name
 
-    HEADER = "version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s\n"
+    OLD_HEADER = ("version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,"
+                  "cierre_s\n")
+    HEADER = OLD_HEADER[:-1] + ",captura\n"
 
     def test_valid_list_keeps_order(self):
-        path = self.write(self.HEADER + "grpc,10,base,1,2,10,30,5\nrest,10,base,1,1,10,30,5\n")
+        path = self.write(self.HEADER + "grpc,10,base,1,2,10,30,5,no\n"
+                                        "rest,10,base,1,1,10,30,5,si\n")
         runs = run_record.parse_run_list(path, "v4112")
         self.assertEqual([r.run_id for r in runs],
                          ["v4112-p0002-grpc-c10-base-r1", "v4112-p0001-rest-c10-base-r1"])
+        self.assertEqual([r.capture for r in runs], ["no", "si"])
+        self.assertEqual(runs[0].as_metadata()["captura"], "no")
+
+    def test_old_header_rejected_whole(self):
+        """Una lista sin la columna captura se rechaza entera, sin valor por defecto."""
+        path = self.write(self.OLD_HEADER + "rest,10,base,1,1,10,30,5\n")
+        with self.assertRaisesRegex(ValueError, "le falta la columna captura"):
+            run_record.parse_run_list(path, "v4112")
+        path = self.write(self.OLD_HEADER + "rest,10,base,1,1,10,30,5,si\n")
+        with self.assertRaisesRegex(ValueError, "le falta la columna captura"):
+            run_record.parse_run_list(path, "v4112")
+
+    def test_capture_must_be_si_or_no(self):
+        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5,si\n"
+                                        "rest,10,base,1,2,10,30,5,sí\n"
+                                        "rest,10,base,1,3,10,30,5,SI\n"
+                                        "rest,10,base,1,4,10,30,5,\n"
+                                        "rest,10,base,1,5,10,30,5,true\n"
+                                        "rest,10,base,1,6,10,30,5\n")
+        with self.assertRaises(ValueError) as caught:
+            run_record.parse_run_list(path, "v4112")
+        message = str(caught.exception)
+        for line in (3, 4, 5, 6):
+            self.assertIn(f"línea {line}: captura no válida (si o no)", message)
+        self.assertIn("línea 7: 8 campos, se esperaban 9", message)
+        self.assertNotIn("línea 2", message)
 
     def test_wrong_header(self):
         path = self.write("version,concurrencia\nrest,10\n")
@@ -77,10 +107,10 @@ class RunListTest(unittest.TestCase):
             run_record.parse_run_list(path, "v4112")
 
     def test_reports_every_error_with_its_line(self):
-        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5\n"
-                                        "rest,diez,base,1,2,10,30,5\n"
-                                        "soap,10,base,1,3,10,30,5\n"
-                                        "rest,10,base,1,1,10,30,5\n"
+        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5,si\n"
+                                        "rest,diez,base,1,2,10,30,5,si\n"
+                                        "soap,10,base,1,3,10,30,5,si\n"
+                                        "rest,10,base,1,1,10,30,5,no\n"
                                         "rest,10,base,1\n")
         with self.assertRaises(ValueError) as caught:
             run_record.parse_run_list(path, "v4112")
@@ -89,7 +119,7 @@ class RunListTest(unittest.TestCase):
             self.assertIn(expected, message)
 
     def test_no_defaults(self):
-        path = self.write(self.HEADER + "rest,10,base,1,1,,30,5\n")
+        path = self.write(self.HEADER + "rest,10,base,1,1,,30,5,si\n")
         with self.assertRaisesRegex(ValueError, "calentamiento_s"):
             run_record.parse_run_list(path, "v4112")
 

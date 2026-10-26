@@ -10,10 +10,13 @@ Uso:
 
 La lista es un CSV con la cabecera
 
-    version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s
+    version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura
 
-y una corrida por fila, todos los campos obligatorios. La serie forma parte del id de cada
-corrida, y sus corridas se registran en runs/<serie>/corridas.csv.
+y una corrida por fila, todos los campos obligatorios. captura es «si» o «no»: si la corrida
+levanta el lector de cgroups y Prometheus (measurement/harness.py, modo sin captura). No tiene
+valor por defecto, y una lista con la cabecera anterior a la tarea 4.2.1, sin esa columna, se
+rechaza entera. La serie forma parte del id de cada corrida, y sus corridas se registran en
+runs/<serie>/corridas.csv.
 
 Secuencia:
  1. Valida la lista entera, comprueba que la serie puede usar su registro —no existe el registro
@@ -168,7 +171,8 @@ def main(argv):
                 ctx.session = {"serie": args.series, "lista": os.path.abspath(args.run_list),
                                "lista_sha256": list_sha256, "fila": number,
                                "corridas_en_la_lista": len(runs)}
-                say(f"corrida {number} de {len(runs)}: {params.run_id}")
+                say(f"corrida {number} de {len(runs)}: {params.run_id}, captura "
+                    f"{params.capture}")
                 result = harness.run(params, ctx)
                 state = "válida" if result.valid else "NO válida: " + "; ".join(result.causes)
                 say(f"{params.run_id}: {result.outcome}, {state}")
