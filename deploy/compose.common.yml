@@ -32,8 +32,12 @@ x-servicio-medido: &servicio-medido
     # pasaría al recolector Serial, y el heap sería una fracción de la memoria que cambiaría
     # con el límite. Se fijan G1 y un heap de 512 MiB, inicial y máximo iguales para que no
     # crezca ni se contraiga durante la corrida, y la JVM termina ante un OutOfMemoryError en
-    # lugar de seguir en un estado degradado. Valores tentativos: WP 4.2 los confirma.
-    JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+    # lugar de seguir en un estado degradado. El heap se toca entero al arrancar
+    # (AlwaysPreTouch): sin ello, Linux asignaría cada página la primera vez que se usa, y la
+    # memoria residente del heap subiría durante la carga a un ritmo que depende de la
+    # concurrencia. Así es fija e igual en las dos versiones desde el arranque (entrada 18).
+    # Su verificación consta en la entrada 5 de docs/decisiones-pendientes.md.
+    JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+AlwaysPreTouch -XX:+ExitOnOutOfMemoryError"
   # Revisión del repositorio de la que sale la imagen (tarea 4.1.12). Se combina con el
   # contexto y el Dockerfile que declara cada despliegue. El registro de ejecución se niega a
   # correr si la etiqueta de alguna imagen no es la revisión actual. El valor lo fija
