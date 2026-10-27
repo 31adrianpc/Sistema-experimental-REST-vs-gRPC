@@ -21,7 +21,7 @@ medición, en este repositorio, y el reporte de prueba preliminar de validación
 | ID | Paquete | Horas | Ventana | Estado |
 |---|---|---|---|---|
 | WP 4.1 | Aprender herramientas y configurar stack | 23 | 21 sep – 11 oct 2026 | Cerrado |
-| WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | En curso |
+| WP 4.2 | Definir y ejecutar pruebas de validación | 7.5 | 12 – 25 oct 2026 | Cerrado |
 
 Los desgloses y la actividad V4.1 reproducen literalmente los identificadores y los nombres
 de tarea del Anexo A del documento de tesis, que es la fuente autorizada.
@@ -72,10 +72,10 @@ verificada pasa a ser `d4640bd` (entrada 9 de `decisiones-pendientes.md`).
 
 | ID | Tarea | Estado |
 |---|---|---|
-| 4.2.1 | Definir parámetros de la prueba preliminar de validación y comprobaciones trasladadas de R3 | En curso |
-| 4.2.2 | Ejecutar prueba preliminar sobre versión REST y verificar captura según la regla de registros esperados | Pendiente |
-| 4.2.3 | Ejecutar prueba preliminar sobre versión gRPC y verificar captura según la regla de registros esperados | Pendiente |
-| 4.2.4 | Corregir errores de configuración detectados durante pruebas preliminares | En curso |
+| 4.2.1 | Definir parámetros de la prueba preliminar de validación y comprobaciones trasladadas de R3 | Cerrada |
+| 4.2.2 | Ejecutar prueba preliminar sobre versión REST y verificar captura según la regla de registros esperados | Cerrada |
+| 4.2.3 | Ejecutar prueba preliminar sobre versión gRPC y verificar captura según la regla de registros esperados | Cerrada |
+| 4.2.4 | Corregir errores de configuración detectados durante pruebas preliminares | Cerrada |
 
 ## Actividad de verificación del curso
 
@@ -123,6 +123,14 @@ este resultado.
 
 **Retraso de WP 4.1.** Su ventana terminó el 11 oct 2026 sin que se iniciara. WP 4.1 y WP 4.2 se
 ejecutan entre el 13 y el 25 oct 2026, y la redacción de R4 pasa a la semana del 26 oct.
+
+**Las tareas 4.2.2 y 4.2.3 se ejecutaron en una sola sesión y se cierran con un único commit**
+(decisión del autor, 27 oct 2026). H.6.9 exige mezclar las versiones en un orden aleatorio, de modo
+que las corridas REST de la 4.2.2 y las gRPC de la 4.2.3 se intercalan en la misma sesión, `v422`,
+y su análisis es uno solo. Es una excepción declarada a «ningún commit cruza la frontera entre dos
+tareas» (`CLAUDE.md`, disciplina de commits, regla 2). Su medio de verificación es
+`reporte-prueba-preliminar-r4.md`. WP 4.2 se cerró el 27 oct 2026, dos días después de su
+ventana.
 
 **Conciliación con el Anexo A (13 oct 2026).** Las tareas de R4 se definieron antes de R3 y no
 reflejaban el anexo H. Como ninguna se había iniciado, se ajustaron al plan vigente, con el mismo
@@ -209,6 +217,8 @@ este repositorio. Se aplican al redactar R4, y cada uno remite a la entrada de
 | Anexo H, H.5.3 | Cada corrida guarda sus archivos en `runs/<id_corrida>/`, junto con `metadatos_<id>.json` y `registro_<id>.log`, y el registro de cada serie está en `runs/<serie>/corridas.csv`, de modo que la campaña tiene el suyo | Entrada 36; tarea 4.2.1 |
 | Anexo H, H.2.4, balance de flujo | Dice que el balance se aplica «en la fase de medición» y que es «la base de la regla de registros esperados de H.5». Al editar H.5.4, revisar esa frase para que no contradiga la comprobación sobre la corrida completa | Entradas 35 y 36 |
 | Anexo H, H.2.4, ley del tiempo de respuesta interactivo | Z no es constante aunque k6 no se sature, porque crece con la carga de k6; la concurrencia del diseño es la ofrecida, y N_ef = X·R y Z se informan por corrida. El déficit de N_ef entre versiones se declara como amenaza a la validez | Entrada 35; tarea 4.2.1 |
-| Anexo H, H.5.1 | La sobrecarga se mide como la reducción del throughput, calculado con los datos de k6, entre corridas con captura y sin ella —sin el lector ni Prometheus; k6 y Micrometer siguen—, con N = 10 y tres corridas de cada modo por versión, e intervalo de confianza del 95 % para observaciones no pareadas (Jain, 1991, §13.4.2). Tres resultados: cumple si el extremo superior de la reducción es menor que el 5 % (se mantiene 1 s); no cumple si el inferior es mayor (2 s en las dos versiones); no concluyente si el intervalo contiene el 5 % (tres corridas más de cada modo y decisión con n = 6, o por la estimación puntual, declarada como limitación). Adaptación declarada: la Tabla 7.1 (p. 100) da el 5 % para monitores software, y la sección 7.5 define el costo como recursos que dejan de estar disponibles para los usuarios; medirlo sobre el throughput incluye la atención a `/metrics` en el orquestador y la interferencia en la caché | Entrada 37; tarea 4.2.1 |
+| Anexo H, H.5.1 | La sobrecarga se mide como la reducción del throughput, calculado con los datos de k6, entre corridas con captura y sin ella —sin el lector ni Prometheus; k6 y Micrometer siguen—, con N = 10 y tres corridas de cada modo por versión, e intervalo de confianza del 95 % para observaciones no pareadas (Jain, 1991, §13.4.2). Tres resultados: cumple si el extremo superior de la reducción es menor que el 5 % (se mantiene 1 s); no cumple si el inferior es mayor (2 s en las dos versiones); no concluyente si el intervalo contiene el 5 % (tres corridas más de cada modo y decisión con n = 6, o por la estimación puntual, declarada como limitación). Adaptación declarada: la Tabla 7.1 (p. 100) da el 5 % para monitores software, y la p. 94 define la sobrecarga como la perturbación del funcionamiento del sistema por el consumo de recursos del monitor; medirlo sobre el throughput incluye la atención a `/metrics` en el orquestador y la interferencia en la caché | Entrada 37; tarea 4.2.1 |
 | Anexo H, H.5.2 | La duración del calentamiento se fija con trayectorias por segundos desde L0, de la memoria de cada servicio además del tiempo de respuesta, promediadas entre réplicas; regla del codo: el menor l con \|rc(l)\| ≥ 0,99 · \|rc(l_max)\|, 0 sin transitorio (\|rc\| < 0,01) y sin codo por encima de l_max − 5, con l_max = 60; el calentamiento es el máximo de los codos de todas las combinaciones y trayectorias, redondeado hacia arriba a 5 s | Entrada 37; tarea 4.2.1 |
 | Anexo H, H.6.10 | La varianza para dimensionar las réplicas sale de tres réplicas preliminares por combinación de la sesión `v422`, una estimación tosca que se declara como limitación | Entrada 37; tarea 4.2.1 |
+| Anexo H, H.5.1 | Dice «El intervalo de 1 s es provisional: si la sobrecarga medida en R4 supera el 5 % […], se amplía». La sobrecarga medida en R4 fue como máximo del 2,7 % (extremo superior del intervalo de confianza, REST) y el intervalo de 1 s queda confirmado. Se cita Jain (1991, p. 94) para la definición de sobrecarga | Entrada 37; tareas 4.2.2 y 4.2.3 |
+| Anexo H, H.5.2 | Dice «La duración resultante se fija en R5». La prueba preliminar de R4 da 55 s con la regla del codo de la entrada 37, que R5 adopta, más el cierre de 10 s | Entrada 37 y entrada 10; tareas 4.2.2 y 4.2.3 |
