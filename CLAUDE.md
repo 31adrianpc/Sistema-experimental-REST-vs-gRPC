@@ -360,9 +360,11 @@ El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-
 
 R3, la especificación del esquema de medición, está cerrado (6 oct 2026). Su producto es el
 anexo H del documento de tesis, que la sección 5.2.1 resume, y no código; el estado de sus
-tareas y las comprobaciones que traslada a R4 están en `docs/plan-r3.md`. El siguiente resultado
-es R4, la infraestructura de medición, en curso hasta la actividad V4.1; su desglose de tareas, su
-estado y sus criterios de cierre están en `docs/plan-r4.md`. WP 4.2 está cerrado (27 oct 2026): la
-prueba preliminar de validación, la sesión `v422`, cumplió el indicador de R4, y su reporte, que el
-autor revisa en V4.1, está en `docs/reporte-prueba-preliminar-r4.md`. El capítulo 5 de la tesis cubre R3 y R4, y sigue abierto
-hasta el cierre de R4.
+tareas y las comprobaciones que traslada a R4 están en `docs/plan-r3.md`.
+
+R4, la infraestructura de medición, está cerrado (4 nov 2026). Su producto son las herramientas de
+medición de este repositorio y el reporte de la prueba preliminar de validación, la sesión `v422`,
+que cumplió el indicador de R4: `docs/reporte-prueba-preliminar-r4.md`. El estado de sus tareas
+está en `docs/plan-r4.md`, y lo que traslada a la etapa siguiente, en ese plan y en
+`docs/decisiones-pendientes.md`. El siguiente resultado es R5. El capítulo 5 de la tesis cubre R3
+y R4.

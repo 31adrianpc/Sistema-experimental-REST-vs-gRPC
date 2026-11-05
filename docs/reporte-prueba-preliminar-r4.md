@@ -88,6 +88,35 @@ de CPU, y el lector no anotó ninguna incidencia.
 
 `indicador_r4.csv`: las nueve comprobaciones de captura de cada corrida con captura.
 
+Qué comprueba cada columna de `indicador_r4.csv`, numeradas tras `id_corrida`
+(`analyze_series.py`, `indicator` e `INDICATOR_CHECKS`). Ninguna abre los archivos de captura:
+la 1 se lee de `corridas.csv` y las demás, de los metadatos que escribió el registro de ejecución.
+
+1. `valida`: el veredicto de la corrida en `corridas.csv`. No figura en la tabla.
+2. `series_contenedores`: en `contenedores_<id>.csv`, las lecturas de cada contenedor, archivo
+   y campo dentro de [`t_inicio_us`, `t_fin_us`] frente a ⌊duración / 1 s⌋, con ±1 lectura, y
+   los siete contenedores presentes.
+3. `series_orquestador`: la misma regla en `orquestador_<id>.csv`, para cada métrica y
+   etiquetas, con las 25 series presentes.
+4. `validador_contenedores`: código de salida 0 de `validate_capture.py` sobre
+   `contenedores_<id>.csv`.
+5. `validador_orquestador`: lo mismo sobre `orquestador_<id>.csv`.
+6. `validador_solicitudes`: lo mismo sobre `solicitudes_<id>.csv`, con las solicitudes enviadas.
+7. `filas_igual_http_reqs`: filas de `solicitudes_<id>.csv` igual a las enviadas, sin tolerancia.
+8. `balance_de_flujo`: respuestas 200 de k6 frente al aumento de
+   `scattergather_fanout_seconds_count` entre P_pre y P_post, con diferencia 0.
+9. `sin_campos_vacios`: la línea «b) Campos vacíos: pasa» en la salida de los tres validadores.
+
+- La 7 repite la comprobación a) del validador de solicitudes, y la 9, la b) de los tres
+  validadores: ambas son redundantes con las columnas 4 a 6.
+- Las columnas 2 y 3 no son redundantes con la 4 y la 5: miden contra la ventana de
+  `corridas.csv` con ±1 lectura, y los validadores, la presencia exacta en cada pasada del
+  archivo.
+- `valida` no entra en la línea final, que solo usa las columnas 2 a 9 (D-411).
+- En las 18 corridas con captura hay 567 pares distintos de contenedor, archivo y campo en
+  `contenedores_<id>.csv`, 7 contenedores × 81, y 25 de métrica y etiquetas en
+  `orquestador_<id>.csv`, las 24 series del orquestador más `up`.
+
 | Corrida | Series de contenedores | Series del orquestador | Validador de contenedores | Validador del orquestador | Validador de solicitudes | Filas = `http_reqs` | Balance de flujo | Sin campos vacíos |
 |---|---|---|---|---|---|---|---|---|
 | `p0001-rest-c50-r2` | sí | sí | sí | sí | sí | sí | sí | sí |

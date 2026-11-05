@@ -83,7 +83,13 @@ V4.1 es una actividad de verificación del curso y no pertenece a ningún paquet
 
 | ID | Actividad | Estado |
 |---|---|---|
-| V4.1 | Autorevisión del reporte de prueba preliminar de validación | Pendiente |
+| V4.1 | Autorevisión del reporte de prueba preliminar de validación | Cerrada |
+
+**V4.1 se cerró el 4 nov 2026.** El autor revisó `reporte-prueba-preliminar-r4.md`. Se
+contrastó cada columna de `indicador_r4.csv` con `analyze_series.py` y `validate_capture.py`, y
+los recuentos de series en las 18 corridas con captura de `v422`; el resultado está en la
+sección 4 del reporte. Dos columnas son redundantes con los validadores, sin efecto en ningún
+resultado, y `analyze_series.py` no cambia.
 
 ## Criterios de cierre
 
