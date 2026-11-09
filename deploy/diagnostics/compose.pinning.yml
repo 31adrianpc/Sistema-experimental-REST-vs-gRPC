@@ -1,0 +1,55 @@
+# Override de Compose del diagnóstico de fijación de hilos virtuales (entradas 14 y 19 de
+# docs/decisiones-pendientes.md). No es una corrida de medición: los tiempos que se obtengan con
+# este archivo no son medidas, por la sobrecarga de la grabación.
+#
+# Se aplica solo de forma explícita, encima del despliegue de una versión, y lo aplica
+# measurement/diagnostics/pinning_run.py:
+#
+#   docker compose -f deploy/docker-compose.<versión>.yml \
+#     -f deploy/diagnostics/compose.pinning.yml ...
+#
+# Las rutas relativas se resuelven desde deploy/, el directorio del primer archivo.
+#
+# Cambia tres cosas y ninguna más:
+#   1. JDK_JAVA_OPTIONS de los cuatro servicios: los flags de deploy/compose.common.yml, sin quitar
+#      ninguno, seguidos de una grabación JFR con los ajustes de pinning.jfc. Compose fusiona el
+#      entorno por clave, de modo que el valor base hay que repetirlo aquí. El script compara la
+#      configuración efectiva con y sin este archivo, y se niega a correr si el valor no es
+#      exactamente el base más la grabación, o si cambia cualquier otra cosa.
+#   2. El ajuste de JFR, montado en solo lectura en /diag/pinning.jfc.
+#   3. El directorio /runs de k6, que pasa a ser runs/diag-fijacion/.
+#
+# La grabación se escribe dentro del contenedor, en /tmp/recording.jfr, al salir la JVM
+# (dumponexit). El script la copia con docker cp desde el contenedor detenido: la JVM corre como
+# root, y en un directorio montado dejaría archivos de root en runs/. maxsize=0: sin límite de
+# tamaño, para que JFR no descarte los primeros fragmentos si la grabación crece.
+
+x-diagnostico-fijacion: &diagnostico-fijacion
+  environment:
+    JDK_JAVA_OPTIONS: >-
+      -XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError
+      -XX:StartFlightRecording=name=diag-fijacion,settings=/diag/pinning.jfc,filename=/tmp/recording.jfr,dumponexit=true,maxsize=0
+  volumes:
+    - type: bind
+      source: ./diagnostics/pinning.jfc
+      target: /diag/pinning.jfc
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  orchestrator-service:
+    <<: *diagnostico-fijacion
+  catalog-service:
+    <<: *diagnostico-fijacion
+  inventory-service:
+    <<: *diagnostico-fijacion
+  pricing-service:
+    <<: *diagnostico-fijacion
+  k6:
+    volumes:
+      - type: bind
+        source: ../runs/diag-fijacion
+        target: /runs
+        bind:
+          create_host_path: false

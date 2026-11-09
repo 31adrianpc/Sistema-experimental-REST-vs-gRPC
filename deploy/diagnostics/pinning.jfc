@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ajustes de JFR del diagnóstico de fijación de hilos virtuales (entradas 14 y 19 de
+  docs/decisiones-pendientes.md). Solo lo usa deploy/diagnostics/compose.pinning.yml, nunca una
+  corrida de medición.
+
+  Se registran solo estos eventos; todos los demás quedan desactivados, para que la grabación no
+  añada al proceso más trabajo que el necesario. Aun así, la sobrecarga existe: los tiempos de una
+  corrida de diagnóstico no son medidas.
+
+  - jdk.VirtualThreadPinned: un hilo virtual que hace park sin poder desmontarse, por estar dentro
+    de synchronized o de un marco nativo. Umbral 0 ms, no los 20 ms de default.jfc, que perderían
+    los bloqueos cortos.
+  - jdk.ThreadStart, con pila: qué operación creó cada portador. En un portador de compensación,
+    la pila incluye los marcos del hilo virtual que se bloqueó (Blocker.begin y quien lo llamó).
+  - jdk.ThreadEnd: cuándo se retira cada portador; el planificador los retira tras 30 s ociosos.
+  - jdk.JavaMonitorWait: Object.wait. En el JDK 21, un hilo virtual que espera así no hace park:
+    bloquea su portador y el planificador compensa con otro. jdk.VirtualThreadPinned no lo ve.
+  - jdk.JavaMonitorEnter: la entrada disputada a un synchronized, que fija al portador sin park y
+    tampoco aparece en jdk.VirtualThreadPinned.
+  - jdk.VirtualThreadSubmitFailed: el planificador no pudo aceptar un hilo virtual.
+-->
+<configuration version="2.0" label="Diagnóstico de fijación"
+               description="Fijación y compensación de hilos virtuales (entradas 14 y 19)"
+               provider="pe.edu.pucp.scattergather">
+
+  <event name="jdk.VirtualThreadPinned">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">true</setting>
+    <setting name="threshold">0 ms</setting>
+  </event>
+
+  <event name="jdk.ThreadStart">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">true</setting>
+  </event>
+
+  <event name="jdk.ThreadEnd">
+    <setting name="enabled">true</setting>
+  </event>
+
+  <event name="jdk.JavaMonitorWait">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">true</setting>
+    <setting name="threshold">0 ms</setting>
+  </event>
+
+  <event name="jdk.JavaMonitorEnter">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">true</setting>
+    <setting name="threshold">0 ms</setting>
+  </event>
+
+  <event name="jdk.VirtualThreadSubmitFailed">
+    <setting name="enabled">true</setting>
+    <setting name="stackTrace">true</setting>
+  </event>
+
+</configuration>
