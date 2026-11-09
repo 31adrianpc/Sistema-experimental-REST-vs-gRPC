@@ -68,6 +68,10 @@ comparación en contra de gRPC.
 inevitable. **La justificación debe mencionar la alternativa considerada**, servir gRPC
 desde el contenedor de servlets, y el motivo por el que se descartó.
 
+**Consecuencia en los hilos, entrada 19:** con N = 50, cada worker REST tiene entre 36 y 38 portadores
+de hilos virtuales más que uno gRPC (38–40 frente a 2), por la compensación de la lectura bloqueante del cuerpo en Tomcat
+(diagnóstico de fijación, sobre `bc893a5`); se declara junto con esta asimetría.
+
 ---
 
 ## 3. Mecanismo de variación del tamaño de payload
@@ -463,6 +467,10 @@ además cuantitativamente irrelevante: HTTP/2 comprime las cabeceras, de modo qu
 la segunda respuesta sobre la misma conexión el anuncio cuesta muy poco. En la captura de la
 tarea 2.3.4, la cabecera completa de la primera respuesta ocupó 70 bytes y la de las
 siguientes, 4.
+
+**Efecto en los workers REST, entrada 19:** el cuerpo troceado es el eslabón inferido —sin captura
+de paquetes— de la compensación que hace crecer sus portadores de hilos virtuales con N
+(diagnóstico de fijación, sobre `bc893a5`).
 
 ---
 
@@ -940,9 +948,13 @@ kernel vacía en hilos no atados a ningún núcleo (entrada 35).
 
 ## 14. Fijación de hilos virtuales en la ruta caliente
 
-**Estado:** pendiente de verificación
+**Estado:** resuelta en cuanto al diagnóstico, el 9 nov 2026, sobre `bc893a5` y con el análisis
+de `da68b1e`: no hay fijación por *park* en ninguna versión; la compensación de los workers REST
+queda explicada (entrada 19); la contención de monitores del orquestador REST queda registrada,
+con la variante (b2) decidida y a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3)
 **Momento:** antes de las corridas de R6. El plan de R4 (13 oct 2026) no la incluye en la
-validación de R4.
+validación de R4. Diagnóstico ejecutado el 9 nov 2026; la variante (b2), en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3),
+y su comprobación, en la sesión de verificación previa a la campaña.
 
 Un hilo virtual que se bloquea dentro de un bloque `synchronized` no puede desmontarse de su
 portador. El portador queda inutilizado durante toda la espera, y el conjunto de portadores
@@ -981,7 +993,136 @@ orquestador REST tiene 5 portadores de hilos virtuales y el gRPC 4 (entrada 19).
 portadores se dimensiona con las CPU visibles, que son 4 en los dos. Un portador adicional
 podría indicar que algún hilo virtual se bloquea en una operación por la que el planificador
 compensa creando otro portador. Se verifica en la corrida de diagnóstico de fijación que
-describe esta entrada.
+describe esta entrada. *No reproducido en el diagnóstico de fijación: con N = 50 el orquestador
+REST tuvo 4 portadores, todos creados por demanda. Queda sin explicar; ver la entrada 19.*
+
+**Diagnóstico de fijación (9 nov 2026, sobre `bc893a5`; análisis con `da68b1e`).** Es una corrida
+de diagnóstico, no de medición: no pasa por el registro de ejecución ni entra en ninguna serie, y
+no aplica la configuración del equipo de las sesiones. Sus tiempos no son medidas: la grabación
+JFR, con umbral 0 ms en eventos frecuentes, añade sobrecarga, y mucho mayor en REST (4,9 millones
+de eventos) que en gRPC (0,26 millones).
+
+- **Herramientas, en `bc893a5`.** `deploy/diagnostics/compose.pinning.yml` añade a
+  `JDK_JAVA_OPTIONS`, sin quitar ningún flag, una grabación JFR por servicio con los ajustes de
+  `deploy/diagnostics/pinning.jfc`: `jdk.VirtualThreadPinned`, `jdk.JavaMonitorWait` y
+  `jdk.JavaMonitorEnter` con umbral 0 ms y pila; `jdk.ThreadStart` con pila; `jdk.ThreadEnd` y
+  `jdk.VirtualThreadSubmitFailed`. `measurement/diagnostics/pinning_run.py` se niega a correr con
+  el árbol sucio, con imágenes que no lleven la etiqueta de HEAD o si el override cambia algo más
+  que lo previsto; ejecuta las dos versiones y baja el despliegue también ante un fallo o una
+  señal. Se descartó `-Djdk.tracePinnedThreads`: imprime cada pila distinta una sola vez y
+  escribe en `System.out` dentro de la ruta caliente.
+- **Análisis, en `da68b1e`.** `measurement/diagnostics/analyze_pinning.py` lee los eventos de
+  bloqueo con la salida de texto de `jfr print`, en flujo; la salida JSON ocupa unos 390 KB por
+  evento con 64 marcos, porque repite en cada marco la cadena de cargadores de clases. Comprueba
+  que los eventos leídos de cada tipo coinciden con los de `jfr summary`. En `f6f80f2` añade dos
+  desgloses de la fase de carga: por nombre de hilo y marco superior, y la presencia en la pila de
+  `ChunkedInputFilter` y de `jdk.internal.net.http`. Los resúmenes actuales salen de `f6f80f2`;
+  las cifras que ya daba `da68b1e` no cambiaron.
+- **Comandos**, desde la raíz del repositorio:
+
+  ```
+  python3 measurement/build_images.py
+  python3 measurement/diagnostics/pinning_run.py --concurrency 50 --payload base --warmup-s 30 --load-s 60
+  python3 measurement/diagnostics/analyze_pinning.py 20261109T060158Z-rest-c50 20261109T060158Z-grpc-c50
+  ```
+
+- **Salida**, no versionada: `runs/diag-fijacion/20261109T060158Z-rest-c50/` y
+  `runs/diag-fijacion/20261109T060158Z-grpc-c50/`. En cada una, la grabación y la salida de cada
+  servicio, la de k6, `hilos.json`, `diagnostico.json`, `registro.log` y el resumen del análisis,
+  `resumen.json` y `resumen.md`. Las dos corridas terminaron completas, sin incidencias y sin
+  solicitudes fallidas en k6.
+
+**Resultado.**
+
+1. **No hay fijación por *park* en ninguna versión.** Ningún `jdk.VirtualThreadPinned` en los
+   ocho servicios, con umbral 0 ms; tampoco `jdk.VirtualThreadSubmitFailed`.
+2. **La compensación de los workers REST queda explicada:** es la lectura bloqueante del cuerpo
+   en Tomcat, con `Object.wait`. Clasificación (i), en la entrada 19.
+3. **La contención de monitores del orquestador REST queda registrada**, con la decisión del
+   apartado siguiente.
+4. **La pila de `jdk.ThreadStart` de un portador de compensación incluye los marcos del hilo
+   virtual que se bloqueó**, comprobado en Temurin 21.0.12 con los portadores de los workers REST:
+   `ForkJoinPool.tryCompensate` ← `Blocker.begin` ← `Object.wait` ← el código que esperaba. Su
+   `parentThread` es el portador, no el hilo virtual. `jfr print` muestra solo 5 marcos si no se
+   le pide más, y con 5 la pila se corta en `beginCompensatedBlock`: el análisis lee 64, la
+   profundidad que registra JFR por defecto.
+
+**Contención de monitores en el orquestador REST (hallazgo nuevo).** En la JDK 21, un hilo virtual
+que espera un monitor en disputa bloquea su portador, sin compensación y sin generar
+`jdk.VirtualThreadPinned`: es una fijación que ese evento no registra, y que sí registra
+`jdk.JavaMonitorEnter`. Cifras de la fase de carga, de `resumen.json` (`da68b1e`), frente a la
+capacidad de los 4 portadores durante la carga (4 CPU × 60,117 s = 240,5 CPU·s en REST y
+4 × 60,252 s = 241,0 CPU·s en gRPC). **Están infladas por la grabación: no son medidas.**
+
+| Esperas en la fase de carga | Orquestador REST | Orquestador gRPC |
+|---|---|---|
+| En hilos virtuales | 290 333; mediana 0,007 ms, p99 1,69 ms, máx. 6,39 ms; total 16,73 s, el 7,0 % de la capacidad de los portadores | 1 867; mediana 0,0004 ms, p99 1,0 ms, máx. 4,23 ms; total 0,090 s, el 0,04 % |
+| En hilos de plataforma | 758 630; total 11,46 s | 180 957; total 1,70 s |
+
+En hilos de plataforma la espera no ocupa portadores: el total se da solo como escala.
+
+- **Mecanismo, observado.** El monitor es un `java.lang.Object`, y casi todas las esperas ocurren
+  en `sun.nio.ch.EPollSelectorImpl`: `wakeup` en hilos virtuales (392 590 en toda la corrida) y
+  `clearInterrupt` en hilos de plataforma (980 387), con pilas formadas solo por marcos del JDK,
+  de `jdk.internal.net.http`. Desglose por nombre de hilo en la fase de carga, de `resumen.json`
+  (`f6f80f2`, `por_hilo_y_marco_superior`): `wakeup` en los hilos virtuales
+  sin nombre del executor compartido, 289 715 esperas y 16,70 s; `clearInterrupt` en
+  `HttpClient-N-SelectorManager`, 686 725 y 10,74 s; en el Poller de Tomcat, que atiende a k6,
+  71 897 y 0,72 s; y desde el propio fan-out (`RestXxxClient` → Spring → `sendAsync` → `wakeup`),
+  579 y 30 ms.
+- **Inferencia.** En el código de la JDK 21 (Corretto 21.0.9, `src.zip`), `wakeup` y
+  `clearInterrupt` sincronizan sobre el mismo campo, `interruptLock`; que sea igual en Temurin
+  21.0.12 es inferencia. Los hilos virtuales que esperan son, sobre todo, las tareas internas del
+  `HttpClient`, que corren en hilos virtuales porque `OrchestratorConfiguration` le pasa el
+  executor de hilos virtuales, y disputan el cerrojo con el hilo del selector.
+- **No creó portadores:** los 4 del orquestador REST se crearon por demanda. No explica el
+  crecimiento de la entrada 19; es un efecto aparte.
+- **gRPC.** Las esperas en hilos virtuales son de Netty
+  (`PooledByteBufAllocator$PoolThreadLocalCache.initialValue`: 1 754 y 85 ms en la carga), con los
+  stubs generados debajo; las de plataforma, del Poller de Tomcat.
+- **Clasificación.** REST: (i), asimetría de la pila de red —el cliente de la JDK frente a
+  grpc-java/Netty— sin código propio que tome el monitor, con dos salvedades: es fijación sin
+  compensación, no compensación, y cae en hilos virtuales por la configuración del executor del
+  orquestador. gRPC: (i), despreciable. El límite de 64 marcos no impide decidir: hay 17 pilas
+  truncadas en REST y 40 en gRPC, de 1,48 millones y 258 000, y el marco que toma el monitor
+  está siempre.
+
+**Decisión (9 nov 2026): variante (b2).** Las dos bibliotecas cliente pasan a su executor por
+defecto: el `HttpClient` del orquestador REST deja de recibir el executor de hilos virtuales, y
+el canal gRPC deja de recibirlo con `builder.executor`. El executor de hilos virtuales queda solo
+para el fan-out, en las dos versiones. La regla:
+
+> **Cada biblioteca cliente con sus hilos internos por defecto, y el fan-out en hilos virtuales,
+> igual en REST y en gRPC.**
+
+Se implementa en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3), no en esta, y en esa misma tarea se actualizan los Javadoc
+de las dos `OrchestratorConfiguration`.
+
+- **Executor por defecto del `HttpClient`, verificado en el código de la JDK 21** (Corretto
+  21.0.9, `jdk/internal/net/http/HttpClientImpl.java`, líneas 467–473):
+
+  ```java
+  Executor ex = builder.executor;
+  if (ex == null) {
+      ex = Executors.newCachedThreadPool(new DefaultThreadFactory(id));
+      isDefaultExecutor = true;
+  } else {
+      isDefaultExecutor = false;
+  }
+  ```
+
+  `DefaultThreadFactory` crea hilos de plataforma *daemon* con el nombre
+  `HttpClient-<id>-Worker-<n>`, y `Executors.newCachedThreadPool` es un `ThreadPoolExecutor` de 0
+  a `Integer.MAX_VALUE` hilos, retirados a los 60 s sin uso: un pool en caché sin techo, no un
+  pool de tamaño fijo. Esta verificación contradice la premisa con la que el Javadoc de
+  `OrchestratorConfiguration` justificaba el executor de hilos virtuales, y que ahora se revierte:
+  corrección documental C5.
+- **En gRPC el cambio no debería alterar el comportamiento:** con stubs bloqueantes, grpc-java da
+  a cada llamada su propio executor, y el del canal no se usa (Javadoc del orquestador gRPC).
+  *Inferencia*; lo comprobará la sesión de verificación previa a la campaña.
+- **La sesión de verificación previa a la campaña añade las dos versiones con el nivel de payload
+  pequeño, idéntico a las respuestas actuales, en N = 1 y N = 50, con 3 réplicas,** porque `v422` ya no
+  describe exactamente la configuración de ninguna de las dos.
 
 ---
 
@@ -1328,7 +1469,10 @@ los codos tardíos de la memoria»).
 **Estado:** a registrar como limitación; número del lado gRPC medido en la tarea 2.3.3 y
 medido de nuevo en contenedores, con los límites definitivos, en la tarea 4.1.5; contado bajo
 carga, en el paso 10 de cada corrida, desde la tarea 4.2.1, y por N con la sesión `v422`
-(27 oct 2026)
+(27 oct 2026); crecimiento de los portadores de los workers REST explicado en el diagnóstico de
+fijación (9 nov 2026, sobre `bc893a5`, análisis con `da68b1e`): compensación por la lectura
+bloqueante del cuerpo en Tomcat, clasificación (i); quinto portador del orquestador REST sin
+explicar
 **Momento:** capítulo R2, junto a la asimetría Tomcat/Netty de la entrada 2; validación de
 R4 para el número definitivo.
 
@@ -1465,7 +1609,8 @@ ninguna lectura falló ni encontró hilos que terminaran al leerlos.
   corridas: catalog tuvo 11 en `v421s-p0001` y 10 en `v421s-p0002`; inventory y pricing, 10 en
   las dos. En los workers gRPC no ocurre: siguen con 2. *Hipótesis, no verificada:* son portadores
   de compensación, que el planificador crea cuando un hilo virtual bloquea su portador; remite a
-  la entrada 14 (fijación de hilos virtuales), que sigue abierta.
+  la entrada 14 (fijación de hilos virtuales), que sigue abierta. *Confirmada en el diagnóstico
+  de fijación; ver el final de esta entrada.*
 - **Orquestadores: un hilo menos en el resto de la JVM,** 14 frente a 15, en las dos versiones.
   *Hipótesis, no verificada:* el número dinámico de hilos compiladores de la JVM.
 - **Lo que se confirma bajo carga:** los 3 selectores del cliente REST, los 4 event loops y los 3
@@ -1488,12 +1633,75 @@ las réplicas:
   10–11 con N = 10 y 38–41 con N = 50: crecen con la concurrencia. En los workers gRPC quedan en 2,
   con un 3 aislado en un catalog con N = 10. La hipótesis de los portadores de compensación sigue
   sin verificar y remite a la **entrada 14**, que sigue abierta para antes de la campaña.
+  *Confirmada y cerrada en el diagnóstico de fijación; ver el final de esta entrada.*
 - **Orquestador gRPC: 35, tres menos que en `v421s`.** No aparecen los 3 hilos de
   `grpc-default-executor`. *Inferencia, no comprobada:* es un pool en caché, cuyos hilos se
   retiran tras un minuto sin uso, y en `v422` el paso 10 llega tras 100 s de carga, frente a 45 s
   en `v421s`.
 - **Orquestador REST:** 4 o 5 portadores, frente a los 5 de `v421s` y de la tabla de la tarea
   4.1.5.
+
+**Causa del crecimiento de los portadores en los workers REST (diagnóstico de fijación, 9 nov
+2026, sobre `bc893a5`; análisis con `da68b1e`).** El método, los comandos y los archivos de salida
+están en la entrada 14. Corrida con N = 50, 30 s de calentamiento y 60 s de carga, con una
+grabación JFR por servicio; sus tiempos no son medidas.
+
+Hilos al terminar la carga, sin los dos de la propia grabación, frente a `v422` con N = 50:
+
+| Proceso | Diagnóstico | `v422` |
+|---|---|---|
+| Orquestador REST | 38 (4 portadores) | 38 (4) |
+| Workers REST: catalog, inventory, pricing | 63, 65 y 64 (38, 40 y 39 portadores) | 63–66 (38–41) |
+| Orquestador gRPC | 35 (4) | 35 (4) |
+| Cada worker gRPC | 25 (2) | 25 (2) |
+
+La grabación reproduce `v422`: el crecimiento no es un efecto de la captura.
+
+- **Causa, observada.** De los 38–40 portadores de cada worker REST, 36–38 se crearon por
+  compensación —111 en los tres workers, 108 en el calentamiento y 3 en la carga— y 2 por demanda.
+  En las 111 pilas de creación (`jdk.ThreadStart`), la operación que compensó es la misma:
+  `Object.wait` dentro de `synchronized`, en
+  `NioEndpoint$NioSocketWrapper.fillReadBuffer:1552` de Tomcat 11.0.24, al leer el cuerpo troceado
+  de la solicitud (`ChunkedInputFilter.parseChunkHeader`), durante la resolución del argumento
+  `@RequestBody` (`InvocableHandlerMethod.getMethodArgumentValues`), antes de invocar el
+  controlador. Ninguna contiene código propio. En la JDK 21, `Object.wait` en un hilo virtual pasa
+  por `jdk.internal.misc.Blocker.begin`, que compensa el portador bloqueado con otro; no es
+  fijación por *park*, y no hubo ningún `jdk.VirtualThreadPinned`. En la fase de carga, cada
+  worker REST registró unas 660 000 de esas esperas (`jdk.JavaMonitorWait`), todas en hilos
+  virtuales: mediana 0,37 ms, p99 1,6 ms, máximo 5,8–6,8 ms y entre 296 y 298 s acumulados en 60,1 s,
+  es decir, unos 4,9 hilos virtuales esperando a la vez en promedio, cada uno con su portador
+  compensado. En toda la corrida, 0,87 esperas por solicitud y por worker (895 740 en catalog
+  frente a 1 030 983 solicitudes de k6). En la fase de carga, el 100 % de esas esperas
+  pasa por `ChunkedInputFilter` en los tres workers (`resumen.json` de `f6f80f2`,
+  `con_marca_en_pila`). Los workers gRPC
+  no compensaron por leer del socket: Netty lee en su bucle de eventos y entrega al handler el
+  mensaje completo.
+- **Cadena inferida, sin captura de paquetes.** Spring transmite el cuerpo de la solicitud del
+  orquestador con `Transfer-Encoding: chunked` (entrada 8). Tomcat despacha la solicitud al
+  recibir las cabeceras, y el hilo virtual espera el fragmento del cuerpo cuando este llega
+  después, en otro segmento. No se ha capturado el tráfico que lo confirme.
+- **No depende del nivel de payload:** la espera es al leer el cuerpo de la solicitud, y la
+  solicitud solo lleva `productId`; el tamaño de payload varía las respuestas.
+- **El límite de 64 marcos no impide decidir.** Los marcos que deciden, de `Object.wait` a
+  `AbstractProcessorLight.process`, caben en los 64. Los que faltan abajo son, por inferencia, la
+  cadena de conexión de Tomcat hasta `VirtualThread.run`, como en las pilas más cortas de los
+  mismos hilos.
+- **Clasificación: (i).** Compensación por una operación bloqueante de Tomcat, sin fijación en
+  código propio: una asimetría de la pila de red del mismo tipo que la entrada 2. Atender en hilos
+  virtuales es condición necesaria —con hilos de plataforma no habría portadores que compensar—,
+  pero esa configuración es la misma en las dos versiones (los workers gRPC atienden en hilos
+  virtuales con `GrpcServerExecutorProvider`). Lo que difiere es cómo lee el socket cada servidor.
+  **Se declara junto a la asimetría Tomcat/Netty, con las entradas 2 y 8.** La hipótesis de esta
+  entrada queda cerrada.
+
+**Quinto portador del orquestador REST: (iv), sin explicar.** No se reprodujo: con N = 50, el
+orquestador REST tuvo 4 portadores, todos creados por demanda, como en `v422` con N = 50; el quinto
+solo apareció allí con N = 1 y N = 10. Tampoco es la causa de los workers: el orquestador REST no
+registró ninguna espera en `fillReadBuffer`. *Candidata, inferida:* una compensación al cargar
+clases del jar anidado (`FileChannelImpl.readInternal` → `Blocker`) en las primeras solicitudes,
+que el diagnóstico sí observó en el catalog gRPC, en el calentamiento; ocurrida con el pool ya en
+su paralelismo, añadiría un portador. Explicaría también el 3 aislado de un catalog gRPC con
+N = 10. Su efecto es menor: un portador, que no crece con N.
 
 ---
 
@@ -3711,6 +3919,48 @@ ahora lo medido, y los dos reportes dejan constancia de que la suite cambió sol
 después de `1061a27`. Esperar hasta entonces permite que los dos reportes sigan
 afirmando, sin nota al pie, que ambas versiones se verificaron sobre `1061a27`.
 
+### C5. El executor por defecto del `HttpClient` no es un techo fijo
+
+**Estado:** a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3), junto con el cambio de executor de la variante
+(b2) de la entrada 14.
+
+**Texto actual**, en el Javadoc de `workerRestClient` de `OrchestratorConfiguration`, en el
+orquestador REST: «el cliente de la JDK entrega esas continuaciones en un pool de hilos de
+plataforma si no se le indica otra cosa. Ese pool sería un techo fijo escondido dentro de la ruta
+de la solicitud».
+
+**Problema:** el código de la JDK 21 dice lo contrario. Sin `executor(...)`, el `HttpClient` crea
+un pool en caché (Corretto 21.0.9, `jdk/internal/net/http/HttpClientImpl.java`, líneas 467–473):
+
+```java
+Executor ex = builder.executor;
+if (ex == null) {
+    ex = Executors.newCachedThreadPool(new DefaultThreadFactory(id));
+    isDefaultExecutor = true;
+} else {
+    isDefaultExecutor = false;
+}
+```
+
+y `Executors.newCachedThreadPool` (`java/util/concurrent/Executors.java`, líneas 232–237) es un
+`ThreadPoolExecutor` de 0 a `Integer.MAX_VALUE` hilos, retirados a los 60 s sin uso:
+
+```java
+return new ThreadPoolExecutor(0, Integer.MAX_VALUE,
+                              60L, TimeUnit.SECONDS,
+                              new SynchronousQueue<Runnable>(),
+                              threadFactory);
+```
+
+Es un pool de hilos de plataforma, pero sin techo: no es el pool de tamaño fijo que la frase
+describe. El código se leyó en el `src.zip` de Corretto 21.0.9, porque la imagen de ejecución es de
+solo JRE y no trae fuentes; que sea igual en Temurin 21.0.12 es inferencia.
+
+**Por qué importa:** esa afirmación sostenía la decisión de pasar el executor de hilos virtuales al
+`HttpClient`, que la variante (b2) de la entrada 14 revierte. En la misma tarea se actualiza
+también el Javadoc del orquestador gRPC, que describe su executor de canal con la frase «El mismo
+executor de hilos virtuales del fan-out, como en la versión REST».
+
 ---
 
 ## Resumen por momento del cronograma
@@ -3730,7 +3980,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Redacción R2 (14–20 sep) | 2 (a documentar, ampliada) + 19 (a documentar), 7 (a documentar), 8 (a documentar, ampliada), 10 (a documentar: inactividad declarada solo en gRPC), 15 (abierta, ampliada), 26 (abierta, menor), C2 (resuelta) |
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
 | WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; `-XX:+AlwaysPreTouch` ensayado y retirado en la tarea 4.2.4, entre `38ff7e3` y `b9be731`, y corregido el 27 oct 2026 con el reanálisis por tramos: efecto estable solo en REST, retirada mantenida; memoria y heap confirmados a N = 10 con el margen de la serie `v424s` y con N = 1, 10 y 50 en `v422`; ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4; método de la comprobación del 5 %, fijado en la tarea 4.2.1, entrada 37), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12; método de la comprobación del 5 %, en la entrada 37), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; desde el 19 oct 2026, solo exploración manual, fuera del arnés de la tarea 4.1.12; la medición de la sobrecarga de la tarea 4.2.1 no lo incluye si se hace con el arnés, que nunca levanta Grafana; ampliada), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
-| Validación de R4 | 10 (resuelta en cuanto a la duración: 55 s para R5 y R6, fijada con `v422`; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (comprobación de `sock` cerrada para N = 1, 10 y 50 con `v422`: hasta 0,316 MiB, error menor que el 0,06 %; abierta en cuanto al criterio de la comprobación e) del validador, con un residuo de 11,69 MiB sin explicar en `v422-p0004`; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5, contada bajo carga en el paso 10 desde la tarea 4.2.1 y por N con `v422`: los portadores de los workers REST crecen con N —2, 10–11 y 38–41—, sin explicar, con remisión a la entrada 14; ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación) y comprobada con `v422`: se cumple en las 18 corridas con captura, con k6 a 3–4 puntos del orquestador en gRPC con N = 50; variación entre corridas, comprobada con `v422`; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar), 37 (decidida el 26 oct 2026 e implementada en la tarea 4.2.1 en `0859702` y `18f6c46`, verificada sobre `0859702` con `v421s`: modo sin captura, sobrecarga con tres resultados, calentamiento con la regla del 99 %, parámetros de `v422`, criterio de memoria e hilos; resultados de `v422` registrados en las tareas 4.2.2 y 4.2.3: indicador de R4 cumplido, 1 s, 55 s y 10 s de cierre; resuelta) |
+| Validación de R4 | 10 (resuelta en cuanto a la duración: 55 s para R5 y R6, fijada con `v422`; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (comprobación de `sock` cerrada para N = 1, 10 y 50 con `v422`: hasta 0,316 MiB, error menor que el 0,06 %; abierta en cuanto al criterio de la comprobación e) del validador, con un residuo de 11,69 MiB sin explicar en `v422-p0004`; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5, contada bajo carga en el paso 10 desde la tarea 4.2.1 y por N con `v422`: los portadores de los workers REST crecen con N —2, 10–11 y 38–41—; explicados en el diagnóstico de fijación del 9 nov 2026, sobre `bc893a5` y con el análisis de `da68b1e`: compensación por la lectura bloqueante del cuerpo en Tomcat, clasificación (i), a declarar con las entradas 2 y 8; quinto portador del orquestador REST sin explicar, (iv); ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación) y comprobada con `v422`: se cumple en las 18 corridas con captura, con k6 a 3–4 puntos del orquestador en gRPC con N = 50; variación entre corridas, comprobada con `v422`; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar), 37 (decidida el 26 oct 2026 e implementada en la tarea 4.2.1 en `0859702` y `18f6c46`, verificada sobre `0859702` con `v421s`: modo sin captura, sobrecarga con tres resultados, calentamiento con la regla del 99 %, parámetros de `v422`, criterio de memoria e hilos; resultados de `v422` registrados en las tareas 4.2.2 y 4.2.3: indicador de R4 cumplido, 1 s, 55 s y 10 s de cierre; resuelta) |
 | WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: duración de 55 s fijada en R4; queda la inactividad de los canales gRPC entre escenarios), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada: la duración del caso 3 en gRPC varía entre ejecuciones de la suite, de 3,1 a 5,8 s, observada en la tarea 4.2.4), 35 (N = 50 como techo de concurrencia con un k6 de 4 CPU, decidido con `v422`) |
-| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (abierta, ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2) |
+| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (resuelta en cuanto al diagnóstico del 9 nov 2026, sobre `bc893a5` y con el análisis de `da68b1e`: sin fijación por *park* en ninguna versión; contención de monitores del orquestador REST registrada; variante (b2) a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3) y a comprobar en la sesión de verificación previa a la campaña; ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2), C5 (a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3)) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |
