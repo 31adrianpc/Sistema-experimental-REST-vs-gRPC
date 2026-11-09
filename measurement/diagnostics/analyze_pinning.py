@@ -31,6 +31,11 @@ Definiciones:
   javax., jdk., sun., com.sun.). Operación: el marco del JDK inmediatamente anterior, la API que
   ese código llamó; en una compensación, el marco que llamó a jdk.internal.misc.Blocker.begin.
   Marco superior: el primero de la pila, donde ocurre la espera.
+- Hilo: el nombre del hilo del evento con cada número sustituido por N (HttpClient-N-SelectorManager),
+  o «(sin nombre)», como los hilos virtuales del executor del fan-out.
+- Marcas de pila: prefijos de clase cuya presencia en la pila se cuenta aparte, en la fase de
+  carga: ChunkedInputFilter (lectura de un cuerpo troceado en Tomcat) y jdk.internal.net.http
+  (el HttpClient de la JDK).
 - Categoría de un marco: propio (pe.edu.pucp.scattergather), spring, tomcat (Tomcat y Coyote),
   grpc-netty, jdk-httpclient (java.net.http y jdk.internal.net.http), jdk (el resto del JDK) u
   otro.
@@ -86,6 +91,10 @@ CARRIER_COMM = "ForkJoinPool-1-"
 # no tenían: se descuentan del total para compararlo con la referencia.
 JFR_COMM = "JFR "
 BLOCKER_BEGIN = "jdk.internal.misc.Blocker.begin"
+STACK_MARKERS = {"chunked": "org.apache.coyote.http11.filters.ChunkedInputFilter.",
+                 "httpclient": "jdk.internal.net.http."}
+THREAD_NAME = re.compile(r'^"(.*?)" \(')
+DIGITS = re.compile(r"[0-9]+")
 GROUPS_IN_MD = 12
 FRAMES_IN_MD = 24
 
@@ -283,7 +292,10 @@ def normalize_text(record):
     if "startTime" not in fields:
         raise AnalysisError(f"evento {record['type']} sin startTime")
     monitor = fields.get("monitorClass")
+    thread = THREAD_NAME.match(fields.get("eventThread", ""))
+    thread = DIGITS.sub("N", thread.group(1)) if thread else ""
     return {"type": record["type"], "start_us": text_time_us(fields["startTime"]),
+            "thread": thread or "(sin nombre)",
             "duration_ms": text_duration_ms(fields.get("duration")),
             "virtual": fields.get("eventThread", "").endswith(", virtual)"),
             "monitor": monitor.split(" (classLoader", 1)[0] if monitor else None,
@@ -309,6 +321,8 @@ def is_jdk(text):
 def category(frame):
     if frame is None:
         return "sin pila"
+    if frame == "(solo marcos del JDK)":
+        return "solo-jdk"
     for name, prefixes in CATEGORIES:
         if frame.startswith(prefixes):
             return name
@@ -363,7 +377,8 @@ def bump(counter, key, duration):
 
 
 def rounded(counter):
-    return {k: {"eventos": v["eventos"], "suma_ms": round(v["suma_ms"], 3)}
+    """Contadores ordenados por tiempo acumulado; conserva los recuentos de marcas de pila."""
+    return {k: {**v, "suma_ms": round(v["suma_ms"], 3)}
             for k, v in sorted(counter.items(), key=lambda item: -item[1]["suma_ms"])}
 
 
@@ -381,6 +396,8 @@ class BlockingSummary:
         self.load_top_category = {}
         self.load_origin_category = {}
         self.load_monitor = {}
+        self.load_threads = {}
+        self.load_markers = {}
 
     def add(self, record, marks):
         frames = record["frames"]
@@ -401,6 +418,15 @@ class BlockingSummary:
             bump(self.load_origin_category, f"{category(source)} / {kind}", duration)
             if monitor:
                 bump(self.load_monitor, f"{monitor} / {kind}", duration)
+            marks_in_stack = [m for m, prefix in STACK_MARKERS.items()
+                              if any(f.startswith(prefix) for f in frames)]
+            for marker in marks_in_stack:
+                bump(self.load_markers, marker, duration)
+            key = f"{kind} | {record['thread']} | {top} | origen {category(source)}"
+            bump(self.load_threads, key, duration)
+            entry = self.load_threads[key]
+            for marker in marks_in_stack:
+                entry[marker] = entry.get(marker, 0) + 1
         group = self.groups.setdefault(source, {
             "eventos": 0, "por_fase": {p: 0 for p in PHASES},
             "por_tipo_de_hilo": {k: 0 for k in KINDS}, "duraciones": [], "duraciones_carga": [],
@@ -440,7 +466,9 @@ class BlockingSummary:
                                                   for k, v in self.load_durations.items()},
                     "por_categoria_marco_superior": rounded(self.load_top_category),
                     "por_categoria_origen": rounded(self.load_origin_category),
-                    "por_clase_de_monitor": rounded(self.load_monitor)},
+                    "por_clase_de_monitor": rounded(self.load_monitor),
+                    "por_hilo_y_marco_superior": rounded(self.load_threads),
+                    "con_marca_en_pila": rounded(self.load_markers)},
                 "grupos": groups}
 
 
@@ -693,7 +721,13 @@ def markdown(s):
                         f"{fmt_counter(load['por_categoria_marco_superior'])}",
                         f"- por categoría del marco de origen: "
                         f"{fmt_counter(load['por_categoria_origen'])}",
-                        f"- por clase de monitor: {fmt_counter(load['por_clase_de_monitor'])}"]
+                        f"- por clase de monitor: {fmt_counter(load['por_clase_de_monitor'])}",
+                        f"- con marca en la pila ({', '.join(STACK_MARKERS)}): "
+                        f"{fmt_counter(load['con_marca_en_pila'])}",
+                        "- por hilo, marco superior y categoría del origen:"]
+                for k, v in list(load["por_hilo_y_marco_superior"].items())[:8]:
+                    extra = "".join(f", {m} {v[m]}" for m in STACK_MARKERS if m in v)
+                    out.append(f"  - `{k}`: {v['eventos']} ev., {v['suma_ms']} ms{extra}")
             for g in b["grupos"][:GROUPS_IN_MD]:
                 out += ["", f"- **`{g['marco_de_origen']}`** ({g['categoria']}): {g['eventos']} "
                             f"eventos; por fase {g['por_fase']}; por tipo de hilo "
