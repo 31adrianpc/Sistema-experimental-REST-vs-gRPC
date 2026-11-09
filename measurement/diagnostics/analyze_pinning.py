@@ -3,23 +3,37 @@
 
 Lee solo runs/diag-fijacion/<id>/, lo que deja measurement/diagnostics/pinning_run.py, y escribe en
 esa misma carpeta resumen.json y resumen.md. No modifica nada de lo leído. Las grabaciones se leen
-con la herramienta jfr del equipo (jfr print --json), en flujo, evento a evento.
+con la herramienta jfr del equipo, en flujo, evento a evento y por tipo de evento:
+- jdk.ThreadStart y jdk.ThreadEnd, pocos, con jfr print --json: marcas en nanosegundos y la pila
+  completa de cada creación de portador.
+- Los eventos de bloqueo, que pueden ser millones, con la salida de texto de jfr print, agregados
+  al vuelo. La salida JSON repite en cada marco la cadena entera de cargadores de clases: unos
+  390 KB por evento con 64 marcos, cientos de GB por grabación. La de texto ocupa unos 7 KB. A
+  cambio, sus marcas tienen resolución de milisegundo, suficiente para asignar la fase, y sus
+  duraciones unas tres cifras significativas; en esta corrida las duraciones no son medidas.
+Los eventos leídos de cada tipo se comparan con los que contó jfr summary al terminar la corrida
+(diagnostico.json); si no coinciden, el análisis falla en lugar de escribir un resumen incompleto.
 
 Para cada servicio informa:
 - Los eventos de jdk.VirtualThreadPinned, jdk.JavaMonitorWait, jdk.JavaMonitorEnter y
-  jdk.VirtualThreadSubmitFailed: número por fase y por tipo de hilo, duraciones, y la pila
-  agrupada por marco de origen.
+  jdk.VirtualThreadSubmitFailed: número por fase y por tipo de hilo, duraciones, la pila agrupada
+  por marco de origen y, en la fase de carga, las duraciones por tipo de hilo, por categoría de
+  marco y por clase de monitor.
 - Los portadores creados (jdk.ThreadStart de los hilos ForkJoinPool-<n>-worker-<m>), con la fase,
   el mecanismo —compensación o creación por demanda— y la pila de cada creación; y los que se
   retiraron (jdk.ThreadEnd).
 - Los recuentos de hilos en los tres momentos de hilos.json, frente a la sesión v422 (entrada 19).
 - Las solicitudes y los fallos que registró k6, para saber si la corrida es utilizable. Los tiempos
-  no se analizan: no son medidas, por la sobrecarga de la grabación.
+  de respuesta no se analizan: no son medidas, por la sobrecarga de la grabación.
 
 Definiciones:
 - Marco de origen: el primer marco de la pila, desde la cima, cuya clase no es del JDK (java.,
   javax., jdk., sun., com.sun.). Operación: el marco del JDK inmediatamente anterior, la API que
   ese código llamó; en una compensación, el marco que llamó a jdk.internal.misc.Blocker.begin.
+  Marco superior: el primero de la pila, donde ocurre la espera.
+- Categoría de un marco: propio (pe.edu.pucp.scattergather), spring, tomcat (Tomcat y Coyote),
+  grpc-netty, jdk-httpclient (java.net.http y jdk.internal.net.http), jdk (el resto del JDK) u
+  otro.
 - Código propio: cualquier marco de pe.edu.pucp.scattergather; se señala aparte.
 - Fases, por las marcas de diagnostico.json: arranque, hasta la orden de carga; calentamiento,
   hasta el fin del calentamiento; carga, hasta el fin de la carga; cierre, después.
@@ -28,6 +42,7 @@ Uso:
     python3 measurement/diagnostics/analyze_pinning.py <id> [<id> ...]
 
 Sale con 0 si analizó todas las corridas pedidas y con 1 si alguna no existe o no se pudo leer.
+Escribe su avance en la salida de error.
 
 Usa solo la biblioteca estándar de Python y la herramienta jfr del equipo.
 """
@@ -35,10 +50,11 @@ Usa solo la biblioteca estándar de Python y la herramienta jfr del equipo.
 import csv
 import gzip
 import json
+import os
 import re
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -47,6 +63,7 @@ SERVICES = ("orchestrator-service", "catalog-service", "inventory-service", "pri
 WORKERS = SERVICES[1:]
 MOMENTS = ("antes_de_la_carga", "fin_del_calentamiento", "fin_de_la_carga")
 PHASES = ("arranque", "calentamiento", "carga", "cierre")
+KINDS = ("virtual", "plataforma")
 
 BLOCKING_EVENTS = ("jdk.VirtualThreadPinned", "jdk.JavaMonitorWait", "jdk.JavaMonitorEnter",
                    "jdk.VirtualThreadSubmitFailed")
@@ -56,6 +73,12 @@ THREAD_EVENTS = ("jdk.ThreadStart", "jdk.ThreadEnd")
 STACK_DEPTH = 64
 JDK_PREFIXES = ("java.", "javax.", "jdk.", "sun.", "com.sun.")
 OWN_PREFIX = "pe.edu.pucp.scattergather."
+CATEGORIES = (("propio", (OWN_PREFIX,)),
+              ("spring", ("org.springframework.",)),
+              ("tomcat", ("org.apache.tomcat.", "org.apache.coyote.", "org.apache.catalina.")),
+              ("grpc-netty", ("io.grpc.", "io.netty.")),
+              ("jdk-httpclient", ("java.net.http.", "jdk.internal.net.http.")),
+              ("jdk", JDK_PREFIXES))
 CARRIER = re.compile(r"(ForkJoinPool-[0-9]+)-worker-[0-9]+")
 # El kernel trunca el nombre de los hilos a 15 caracteres; así cuenta la entrada 19 los portadores.
 CARRIER_COMM = "ForkJoinPool-1-"
@@ -93,10 +116,21 @@ V422 = {
 TIMESTAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$")
 DURATION = re.compile(r"^PT(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9.]+)S)?$")
 SEPARATORS = re.compile(r"[\s,]*")
+# Salida de texto de jfr print, con TZ=UTC.
+TEXT_EVENT = re.compile(r"^(jdk\.[A-Za-z]+) \{$")
+TEXT_FIELD = re.compile(r"^  ([A-Za-z]+) = (.*)$")
+TEXT_TIME = re.compile(r"^(\d\d):(\d\d):(\d\d)(?:\.(\d+))? \((\d{4})-(\d\d)-(\d\d)\)$")
+TEXT_DURATION_PART = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(ns|us|ms|s|m|h|d)\b")
+TEXT_FRAME = re.compile(r"^(.*?)\((.*)\)(?: line: ([0-9]+))?$")
+UNIT_MS = {"ns": 1e-6, "us": 1e-3, "ms": 1.0, "s": 1e3, "m": 6e4, "h": 3.6e6, "d": 8.64e7}
 
 
 class AnalysisError(Exception):
     """Una corrida que no se puede analizar."""
+
+
+def progress(text):
+    print(f"analyze_pinning: {text}", file=sys.stderr, flush=True)
 
 
 def epoch_us(text):
@@ -120,38 +154,140 @@ def duration_ms(text):
     return ((int(hours or 0) * 60 + int(minutes or 0)) * 60 + float(seconds or 0)) * 1000
 
 
+def text_time_us(text):
+    """Microsegundos desde la época de una marca de la salida de texto, «hh:mm:ss.fff (fecha)»."""
+    match = TEXT_TIME.match(text)
+    if match is None:
+        raise AnalysisError(f"marca de tiempo no reconocida: {text}")
+    hh, mm, ss, fraction, year, month, day = match.groups()
+    moment = datetime(int(year), int(month), int(day), int(hh), int(mm), int(ss),
+                      tzinfo=timezone.utc)
+    return int(moment.timestamp()) * 1_000_000 + int((fraction or "0")[:6].ljust(6, "0"))
+
+
+def text_duration_ms(text):
+    """Milisegundos de una duración de la salida de texto: «0.0314 ms», «1 m 2 s», «0 s»."""
+    if text is None or text == "N/A":
+        return None
+    parts = TEXT_DURATION_PART.findall(text)
+    if not parts:
+        raise AnalysisError(f"duración no reconocida: {text}")
+    return sum(float(value) * UNIT_MS[unit] for value, unit in parts)
+
+
+def text_frame(line):
+    """«pkg.Clase.metodo(Args) line: N» → «pkg.Clase.metodo:N», como frame_text."""
+    match = TEXT_FRAME.match(line)
+    if match is None:
+        return line
+    name, _, number = match.groups()
+    return f"{name}:{number}" if number else name
+
+
+class JfrProcess:
+    """jfr print como proceso hijo. Se mata siempre al salir: si el lector deja de leer, jfr no
+    termina solo, porque Java ignora el error al escribir en una tubería cerrada."""
+
+    def __init__(self, args, env=None):
+        self.process = subprocess.Popen(["jfr", "print", *args], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env=env)
+
+    def __enter__(self):
+        return self.process
+
+    def __exit__(self, *exc):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+        return False
+
+
 def jfr_events(path, types):
     """Eventos de una grabación, uno a uno, de jfr print --json, sin cargar la salida entera."""
-    process = subprocess.Popen(
-        ["jfr", "print", "--json", "--stack-depth", str(STACK_DEPTH), "--events",
-         ",".join(types), str(path)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    decoder = json.JSONDecoder()
-    buffer, pos, started, finished = "", 0, False, False
-    for chunk in iter(lambda: process.stdout.read(1 << 20), ""):
-        buffer = buffer[pos:] + chunk
-        pos = 0
-        if not started:
-            start = buffer.find('"events": [')
-            if start < 0:
+    with JfrProcess(["--json", "--stack-depth", str(STACK_DEPTH), "--events", ",".join(types),
+                     str(path)]) as process:
+        decoder = json.JSONDecoder()
+        buffer, pos, started, finished = "", 0, False, False
+        for chunk in iter(lambda: process.stdout.read(1 << 20), ""):
+            buffer = buffer[pos:] + chunk
+            pos = 0
+            if not started:
+                start = buffer.find('"events": [')
+                if start < 0:
+                    continue
+                pos, started = start + len('"events": ['), True
+            while not finished:
+                pos = SEPARATORS.match(buffer, pos).end()
+                if pos >= len(buffer):
+                    break
+                if buffer[pos] == "]":
+                    finished = True
+                    break
+                try:
+                    event, pos = decoder.raw_decode(buffer, pos)
+                except json.JSONDecodeError:
+                    break
+                yield event
+        stderr = process.stderr.read()
+        if process.wait() != 0 or not finished:
+            raise AnalysisError(f"jfr print {path.name} falló o no terminó la lista de eventos: "
+                                f"{stderr.strip()}")
+
+
+def jfr_text_records(path, types):
+    """Eventos de bloqueo de una grabación, uno a uno, de la salida de texto de jfr print.
+
+    Cada uno, normalizado: tipo, marca, duración, si el hilo es virtual, clase del monitor y pila.
+    """
+    env = dict(os.environ, TZ="UTC")
+    with JfrProcess(["--stack-depth", str(STACK_DEPTH), "--events", ",".join(types),
+                     str(path)], env=env) as process:
+        record, in_stack = None, False
+        for line in process.stdout:
+            line = line.rstrip("\n")
+            if record is None:
+                match = TEXT_EVENT.match(line)
+                if match:
+                    record = {"type": match.group(1), "fields": {}, "frames": [],
+                              "truncated": False}
+                    in_stack = False
                 continue
-            pos, started = start + len('"events": ['), True
-        while not finished:
-            pos = SEPARATORS.match(buffer, pos).end()
-            if pos >= len(buffer):
-                break
-            if buffer[pos] == "]":
-                finished = True
-                break
-            try:
-                event, pos = decoder.raw_decode(buffer, pos)
-            except json.JSONDecodeError:
-                break
-            yield event
-    stderr = process.stderr.read()
-    if process.wait() != 0 or not finished:
-        raise AnalysisError(f"jfr print {path.name} falló o no terminó la lista de eventos: "
-                            f"{stderr.strip()}")
+            if in_stack:
+                if line == "  ]":
+                    in_stack = False
+                else:
+                    frame = line.strip()
+                    if frame == "...":
+                        record["truncated"] = True
+                    else:
+                        record["frames"].append(text_frame(frame))
+                continue
+            if line == "}":
+                yield normalize_text(record)
+                record = None
+                continue
+            if line == "  stackTrace = [":
+                in_stack = True
+                continue
+            match = TEXT_FIELD.match(line)
+            if match:
+                record["fields"][match.group(1)] = match.group(2)
+        stderr = process.stderr.read()
+        if process.wait() != 0 or record is not None:
+            raise AnalysisError(f"jfr print {path.name} falló o dejó un evento a medias: "
+                                f"{stderr.strip()}")
+
+
+def normalize_text(record):
+    fields = record["fields"]
+    if "startTime" not in fields:
+        raise AnalysisError(f"evento {record['type']} sin startTime")
+    monitor = fields.get("monitorClass")
+    return {"type": record["type"], "start_us": text_time_us(fields["startTime"]),
+            "duration_ms": text_duration_ms(fields.get("duration")),
+            "virtual": fields.get("eventThread", "").endswith(", virtual)"),
+            "monitor": monitor.split(" (classLoader", 1)[0] if monitor else None,
+            "frames": record["frames"], "truncated": record["truncated"]}
 
 
 def frame_text(frame):
@@ -168,6 +304,15 @@ def frame_name(text):
 
 def is_jdk(text):
     return text.startswith(JDK_PREFIXES)
+
+
+def category(frame):
+    if frame is None:
+        return "sin pila"
+    for name, prefixes in CATEGORIES:
+        if frame.startswith(prefixes):
+            return name
+    return "otro"
 
 
 def stack_of(values):
@@ -194,11 +339,6 @@ def phase_of(t_us, marks):
     return "cierre"
 
 
-def thread_kind(values):
-    thread = values.get("eventThread") or {}
-    return "virtual" if thread.get("virtual") else "plataforma"
-
-
 def percentile(sorted_values, q):
     if not sorted_values:
         return None
@@ -216,57 +356,92 @@ def duration_stats(values):
             "p99_ms": round(percentile(values, 0.99), 4), "max_ms": round(values[-1], 4)}
 
 
+def bump(counter, key, duration):
+    entry = counter.setdefault(key, {"eventos": 0, "suma_ms": 0.0})
+    entry["eventos"] += 1
+    entry["suma_ms"] += duration or 0.0
+
+
+def rounded(counter):
+    return {k: {"eventos": v["eventos"], "suma_ms": round(v["suma_ms"], 3)}
+            for k, v in sorted(counter.items(), key=lambda item: -item[1]["suma_ms"])}
+
+
 class BlockingSummary:
     """Eventos de un tipo en un servicio, agrupados por marco de origen."""
 
     def __init__(self):
         self.total = 0
         self.by_phase = {p: 0 for p in PHASES}
-        self.by_kind = {"virtual": 0, "plataforma": 0}
+        self.by_kind = {k: 0 for k in KINDS}
         self.durations = []
         self.truncated = 0
         self.groups = {}
+        self.load_durations = {k: [] for k in KINDS}
+        self.load_top_category = {}
+        self.load_origin_category = {}
+        self.load_monitor = {}
 
-    def add(self, values, marks):
-        frames, truncated = stack_of(values)
+    def add(self, record, marks):
+        frames = record["frames"]
         source, operation, own = origin(frames)
-        duration = duration_ms(values.get("duration"))
-        phase = phase_of(epoch_us(values["startTime"]), marks)
-        kind = thread_kind(values)
+        top = frames[0] if frames else None
+        duration = record["duration_ms"]
+        phase = phase_of(record["start_us"], marks)
+        kind = "virtual" if record["virtual"] else "plataforma"
+        monitor = record["monitor"]
         self.total += 1
         self.by_phase[phase] += 1
         self.by_kind[kind] += 1
         self.durations.append(duration)
-        self.truncated += truncated
+        self.truncated += record["truncated"]
+        if phase == "carga":
+            self.load_durations[kind].append(duration)
+            bump(self.load_top_category, f"{category(top)} / {kind}", duration)
+            bump(self.load_origin_category, f"{category(source)} / {kind}", duration)
+            if monitor:
+                bump(self.load_monitor, f"{monitor} / {kind}", duration)
         group = self.groups.setdefault(source, {
             "eventos": 0, "por_fase": {p: 0 for p in PHASES},
-            "por_tipo_de_hilo": {"virtual": 0, "plataforma": 0}, "duraciones": [],
-            "operaciones": {}, "clases_de_monitor": {}, "codigo_propio": {}, "pila": frames})
+            "por_tipo_de_hilo": {k: 0 for k in KINDS}, "duraciones": [], "duraciones_carga": [],
+            "operaciones": {}, "marcos_superiores": {}, "clases_de_monitor": {},
+            "codigo_propio": {}, "pila": frames, "pila_truncada": record["truncated"]})
         group["eventos"] += 1
         group["por_fase"][phase] += 1
         group["por_tipo_de_hilo"][kind] += 1
         group["duraciones"].append(duration)
-        if operation is not None:
-            group["operaciones"][operation] = group["operaciones"].get(operation, 0) + 1
-        monitor = (values.get("monitorClass") or {}).get("name")
-        if monitor:
-            monitor = monitor.replace("/", ".")
-            group["clases_de_monitor"][monitor] = group["clases_de_monitor"].get(monitor, 0) + 1
-        if own is not None:
-            group["codigo_propio"][own] = group["codigo_propio"].get(own, 0) + 1
+        if phase == "carga":
+            group["duraciones_carga"].append(duration)
+        for key, value in (("operaciones", operation), ("marcos_superiores", top),
+                           ("clases_de_monitor", monitor), ("codigo_propio", own)):
+            if value is not None:
+                group[key][value] = group[key].get(value, 0) + 1
 
     def result(self):
         groups = []
         for source, g in sorted(self.groups.items(), key=lambda item: -item[1]["eventos"]):
-            groups.append({"marco_de_origen": source, "eventos": g["eventos"],
-                           "por_fase": g["por_fase"], "por_tipo_de_hilo": g["por_tipo_de_hilo"],
+            groups.append({"marco_de_origen": source, "categoria": category(source),
+                           "eventos": g["eventos"], "por_fase": g["por_fase"],
+                           "por_tipo_de_hilo": g["por_tipo_de_hilo"],
                            "duracion": duration_stats(g["duraciones"]),
+                           "duracion_carga": duration_stats(g["duraciones_carga"]),
                            "operaciones": g["operaciones"],
+                           "marcos_superiores": dict(sorted(g["marcos_superiores"].items(),
+                                                            key=lambda item: -item[1])),
                            "clases_de_monitor": g["clases_de_monitor"],
-                           "codigo_propio": g["codigo_propio"], "pila_de_ejemplo": g["pila"]})
+                           "codigo_propio": g["codigo_propio"],
+                           "pila_de_ejemplo": g["pila"],
+                           "pila_de_ejemplo_truncada": g["pila_truncada"]})
         return {"eventos": self.total, "por_fase": self.by_phase,
                 "por_tipo_de_hilo": self.by_kind, "duracion": duration_stats(self.durations),
-                "pilas_truncadas": self.truncated, "grupos": groups}
+                "pilas_truncadas": self.truncated,
+                "carga": {
+                    "duracion_por_tipo_de_hilo": {k: duration_stats(v)
+                                                  for k, v in self.load_durations.items()},
+                    "por_categoria_marco_superior": rounded(self.load_top_category),
+                    "por_categoria_origen": rounded(self.load_origin_category),
+                    "por_clase_de_monitor": rounded(self.load_monitor)},
+                "grupos": groups}
 
 
 def carrier_start(values, marks):
@@ -294,16 +469,19 @@ def carrier_start(values, marks):
             "pila_truncada": truncated, "pila": frames}
 
 
-def analyze_recording(path, marks):
-    blocking = {t: BlockingSummary() for t in BLOCKING_EVENTS}
-    starts, ends = [], []
+def check_count(service, kind, read, expected):
+    if read != expected:
+        raise AnalysisError(f"{service}: se leyeron {read} eventos {kind} y jfr summary contó "
+                            f"{expected}")
+
+
+def analyze_recording(service, path, marks, summary_counts):
     counts = {}
-    for event in jfr_events(path, BLOCKING_EVENTS + THREAD_EVENTS):
+    starts, ends = [], []
+    progress(f"{path.parent.name} {service}: {', '.join(THREAD_EVENTS)} (JSON)")
+    for event in jfr_events(path, THREAD_EVENTS):
         kind, values = event["type"], event["values"]
         counts[kind] = counts.get(kind, 0) + 1
-        if kind in blocking:
-            blocking[kind].add(values, marks)
-            continue
         name = (values.get("thread") or {}).get("javaName") or ""
         if not CARRIER.fullmatch(name):
             continue
@@ -312,6 +490,16 @@ def analyze_recording(path, marks):
         else:
             ends.append({"hilo": name, "inicio_utc": values["startTime"],
                          "fase": phase_of(epoch_us(values["startTime"]), marks)})
+    blocking = {t: BlockingSummary() for t in BLOCKING_EVENTS}
+    for kind in BLOCKING_EVENTS:
+        if summary_counts.get(kind, 0) == 0:
+            continue
+        progress(f"{path.parent.name} {service}: {kind}, {summary_counts[kind]} eventos (texto)")
+        for record in jfr_text_records(path, (kind,)):
+            counts[record["type"]] = counts.get(record["type"], 0) + 1
+            blocking[record["type"]].add(record, marks)
+    for kind in THREAD_EVENTS + BLOCKING_EVENTS:
+        check_count(service, kind, counts.get(kind, 0), summary_counts.get(kind, 0))
     starts.sort(key=lambda s: epoch_us(s["inicio_utc"]))
     creations = {}
     for start in starts:
@@ -359,10 +547,13 @@ def thread_table(threads, version, concurrency):
 def k6_counts(path):
     requests = failed = 0
     with gzip.open(path, "rt", newline="") as f:
-        for row in csv.DictReader(f):
-            if row["metric_name"] == "http_reqs":
+        reader = csv.reader(f)
+        header = next(reader)
+        name, value = header.index("metric_name"), header.index("metric_value")
+        for row in reader:
+            if row[name] == "http_reqs":
                 requests += 1
-            elif row["metric_name"] == "http_req_failed" and float(row["metric_value"]) != 0:
+            elif row[name] == "http_req_failed" and float(row[value]) != 0:
                 failed += 1
     return {"solicitudes": requests, "fallidas": failed}
 
@@ -385,14 +576,21 @@ def analyze(run_id):
     services = {}
     for service in SERVICES:
         path = run_dir / f"{service}.jfr"
-        services[service] = (analyze_recording(path, marks) if path.is_file()
-                             else {"error": "falta la grabación"})
+        recorded = diag.get("jfr", {}).get(service)
+        if not path.is_file() or recorded is None:
+            services[service] = {"error": "falta la grabación o su recuento en diagnostico.json"}
+            continue
+        counts = {k: v["eventos"] for k, v in recorded["eventos_por_tipo"].items()}
+        services[service] = analyze_recording(service, path, marks, counts)
     k6 = run_dir / f"k6_{run_id}.csv.gz"
+    progress(f"{run_id}: k6")
     summary = {
         "nota": diag.get("nota"),
         "id": run_id, "version": diag["version"], "concurrencia": diag["concurrencia"],
         "revision": diag["revision"], "resultado_de_la_corrida": diag["resultado"],
         "incidencias": diag["incidencias"], "marcas_utc": diag["marcas_utc"],
+        "duracion_carga_s": round((marks["fin_de_la_carga"] - marks["fin_del_calentamiento"])
+                                  / 1e6, 3),
         "profundidad_de_pila_leida": STACK_DEPTH,
         "k6": k6_counts(k6) if k6.is_file() else {"error": "falta la salida de k6"},
         "hilos": thread_table(threads, diag["version"], diag["concurrencia"]),
@@ -419,12 +617,18 @@ def fmt_stats(stats):
             f"máx {stats['max_ms']} ms; suma {stats['suma_ms']} ms")
 
 
+def fmt_counter(counter, limit=8):
+    items = list(counter.items())[:limit]
+    return "; ".join(f"`{k}` {v['eventos']} ev., {v['suma_ms']} ms" for k, v in items) or "—"
+
+
 def markdown(s):
     out = [f"# Diagnóstico de fijación: {s['id']}", "",
            f"> {s['nota']}", "",
            f"- Versión: {s['version']}; N = {s['concurrencia']}; revisión {s['revision']}",
            f"- Resultado de la corrida: {s['resultado_de_la_corrida']}"
            + (f"; incidencias: {'; '.join(s['incidencias'])}" if s["incidencias"] else ""),
+           f"- Fase de carga: {s['duracion_carga_s']} s",
            f"- k6: {s['k6']}",
            f"- Pilas leídas con profundidad {s['profundidad_de_pila_leida']}.", "",
            "## Hilos por momento", "",
@@ -480,15 +684,29 @@ def markdown(s):
                     f"{b['eventos']} eventos; por fase {b['por_fase']}; por tipo de hilo "
                     f"{b['por_tipo_de_hilo']}; pilas truncadas {b['pilas_truncadas']}.",
                     f"Duración: {fmt_stats(b['duracion'])}."]
+            if b["eventos"]:
+                load = b["carga"]
+                out += ["", "Fase de carga:", ""]
+                for k in KINDS:
+                    out.append(f"- hilos {k}: {fmt_stats(load['duracion_por_tipo_de_hilo'][k])}")
+                out += [f"- por categoría del marco superior: "
+                        f"{fmt_counter(load['por_categoria_marco_superior'])}",
+                        f"- por categoría del marco de origen: "
+                        f"{fmt_counter(load['por_categoria_origen'])}",
+                        f"- por clase de monitor: {fmt_counter(load['por_clase_de_monitor'])}"]
             for g in b["grupos"][:GROUPS_IN_MD]:
-                out += ["", f"- **`{g['marco_de_origen']}`**: {g['eventos']} eventos; por fase "
-                            f"{g['por_fase']}; por tipo de hilo {g['por_tipo_de_hilo']}; "
-                            f"{fmt_stats(g['duracion'])}",
+                out += ["", f"- **`{g['marco_de_origen']}`** ({g['categoria']}): {g['eventos']} "
+                            f"eventos; por fase {g['por_fase']}; por tipo de hilo "
+                            f"{g['por_tipo_de_hilo']}; en carga: {fmt_stats(g['duracion_carga'])}",
                         f"  - operaciones: {g['operaciones'] or '—'}",
+                        f"  - marcos superiores: "
+                        f"{dict(list(g['marcos_superiores'].items())[:4]) or '—'}",
                         f"  - clases de monitor: {g['clases_de_monitor'] or '—'}",
                         f"  - código propio: {g['codigo_propio'] or 'ninguno'}", "",
                         "  ```"]
                 out += [f"  {f}" for f in g["pila_de_ejemplo"][:FRAMES_IN_MD]]
+                if g["pila_de_ejemplo_truncada"]:
+                    out.append("  ... (truncada)")
                 out.append("  ```")
             if len(b["grupos"]) > GROUPS_IN_MD:
                 out.append(f"\n({len(b['grupos']) - GROUPS_IN_MD} grupos más en resumen.json)")
