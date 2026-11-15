@@ -1,0 +1,17 @@
+# generador: a mano; measurement/make_run_list.py fija el calentamiento en 55 s
+# semilla: 20261117
+# versiones: rest,grpc
+# concurrencias: 1
+# payloads: grande
+# replicas_por_bloque: 3
+# bloques: 1
+# primera_posicion: 1
+# duraciones: calentamiento 175 s, medición 60 s, cierre 10 s; captura si
+# orden: ordenada por versión > réplica; random.Random(semilla).shuffle, como en measurement/make_run_list.py
+version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura
+grpc,1,grande,1,1,175,60,10,si
+rest,1,grande,3,2,175,60,10,si
+grpc,1,grande,2,3,175,60,10,si
+grpc,1,grande,3,4,175,60,10,si
+rest,1,grande,1,5,175,60,10,si
+rest,1,grande,2,6,175,60,10,si
