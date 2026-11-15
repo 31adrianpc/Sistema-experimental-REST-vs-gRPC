@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>pe.edu.pucp.scattergather</groupId>
+        <artifactId>tesis-rest-vs-grpc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>message-sizes</artifactId>
+    <packaging>jar</packaging>
+
+    <name>message-sizes</name>
+    <description>
+        Tamaño exacto del cuerpo de los mensajes internos (tarea 5.3.1): CatalogInfoDTO,
+        InventoryInfoDTO y PricingInfoDTO, serializados con Jackson, como los escriben los
+        workers REST, y con Protobuf, como los escriben los workers gRPC, para los tres niveles
+        de payload y los diez identificadores del conjunto de referencia. Es una herramienta de
+        medición, no parte del sistema medido.
+    </description>
+    <!--
+        El módulo no tiene src/main: es solo una prueba, que escribe los tamaños en CSV. Todas
+        las dependencias son de prueba, y ninguna es nueva en el proyecto: domain, el contrato
+        gRPC con su conversión (proto-grpc) y el mismo jackson-databind que serializa en los
+        workers REST, en la versión que gestiona Spring Boot.
+
+        Es el único módulo con Jackson y Protobuf a la vez en su classpath, y por eso vive fuera
+        de rest/ y de grpc/: ninguna de las dos versiones del sistema lo tiene en el suyo, ni lo
+        construye ningún Dockerfile. Se activa con -Ptamanos.
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>domain</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>pe.edu.pucp.scattergather</groupId>
+            <artifactId>proto-grpc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- El conjunto de referencia de e2e, del que se toman los diez ids. -->
+                        <tamanos.referencia>${project.basedir}/../../e2e/src/test/resources/reference/product-summary-reference.json</tamanos.referencia>
+                        <tamanos.salida>${project.build.directory}/tamanos-mensajes</tamanos.salida>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

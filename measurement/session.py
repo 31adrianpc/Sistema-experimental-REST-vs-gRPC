@@ -12,11 +12,17 @@ La lista es un CSV con la cabecera
 
     version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura
 
-y una corrida por fila, todos los campos obligatorios. captura es «si» o «no»: si la corrida
+y una corrida por fila, todos los campos obligatorios, precedida opcionalmente de líneas de
+metadatos «# clave: valor» —la semilla de measurement/make_run_list.py, la lista de origen de
+measurement/remaining_runs.py—, que se copian a los metadatos de cada corrida (tarea 5.3.1).
+payload es el nivel de payload: pequeno, mediano o grande. captura es «si» o «no»: si la corrida
 levanta el lector de cgroups y Prometheus (measurement/harness.py, modo sin captura). No tiene
 valor por defecto, y una lista con la cabecera anterior a la tarea 4.2.1, sin esa columna, se
 rechaza entera. La serie forma parte del id de cada corrida, y sus corridas se registran en
-runs/<serie>/corridas.csv.
+runs/<serie>/corridas.csv. Una serie admite varias sesiones, cada una con su lista, siempre que
+ninguno de sus ids esté ya registrado; el id lleva la posición, de modo que basta con que las
+posiciones no se repitan. Es lo que permite, tras una sesión detenida, seguir en la misma serie con
+la lista de las corridas restantes (measurement/remaining_runs.py).
 
 Secuencia:
  1. Valida la lista entera, comprueba que la serie puede usar su registro —no existe el registro
@@ -123,6 +129,7 @@ def main(argv):
     guard.install()
     try:
         runs = run_record.parse_run_list(args.run_list, args.series)
+        list_meta = run_record.list_metadata(args.run_list)
         requested = host_config.requested_state()
     except (OSError, ValueError) as e:
         say(f"lista no válida: {e}")
@@ -169,7 +176,8 @@ def main(argv):
 
             for number, params in enumerate(runs, start=1):
                 ctx.session = {"serie": args.series, "lista": os.path.abspath(args.run_list),
-                               "lista_sha256": list_sha256, "fila": number,
+                               "lista_sha256": list_sha256, "lista_metadatos": list_meta,
+                               "fila": number,
                                "corridas_en_la_lista": len(runs)}
                 say(f"corrida {number} de {len(runs)}: {params.run_id}, captura "
                     f"{params.capture}")

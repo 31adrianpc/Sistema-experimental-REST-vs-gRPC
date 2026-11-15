@@ -148,7 +148,7 @@ class CriteriaWithoutCaptureTest(unittest.TestCase):
         self.run_dir = Path(self.dir.name)
 
     def attempt(self, capture, rows, k6_code=0, converter_code=0):
-        params = run_record.RunParams(series="t", version="rest", concurrency=1, payload="base",
+        params = run_record.RunParams(series="t", version="rest", concurrency=1, payload="pequeno",
                                       replica=1, position=1, warmup_s=1, measurement_s=2,
                                       cooldown_s=1, capture="si" if capture else "no")
         attempt = harness.Attempt.__new__(harness.Attempt)
@@ -224,6 +224,76 @@ class CriteriaWithoutCaptureTest(unittest.TestCase):
             self.assertNotIn(name, harness.NOT_EVALUATED_WITHOUT_CAPTURE)
 
 
+# Línea de arranque con el nivel de payload, con el prefijo de Spring Boot, tal como la escribe el
+# worker de catálogo REST (tarea 5.2.2).
+PAYLOAD_STARTED = ("2026-11-15T11:49:17.259-05:00  INFO 11297 --- [catalog-service] [           "
+                   "main] p.e.p.s.r.c.config.WorkerConfiguration   : Nivel de payload: "
+                   "etiqueta=mediano delta=10000")
+
+
+class PayloadLevelTest(unittest.TestCase):
+    """Paso 2: catalog e inventory declaran una sola vez el nivel de payload de la corrida, o la
+    corrida se aborta; y la variable acompaña a toda la corrida (tarea 5.3.1)."""
+
+    def attempt(self, logs, payload="mediano"):
+        attempt = harness.Attempt.__new__(harness.Attempt)
+        attempt.params = Stub(payload=payload)
+        attempt.containers = {"catalog-service": "c", "inventory-service": "i",
+                              "pricing-service": "p"}
+        attempt.payload_declared = {}
+        attempt.log = Stub(event=lambda text: None)
+        self.logs = logs
+        return attempt
+
+    def fake_command(self, args, *rest, **kwargs):
+        return Stub(stdout=self.logs[args[-1]], stderr="")
+
+    def check(self, attempt):
+        original = harness.command
+        harness.command = self.fake_command
+        try:
+            attempt.check_payload_level()
+        finally:
+            harness.command = original
+
+    def test_line_of_the_run_in_both_services(self):
+        line = PAYLOAD_STARTED + "\n" + GRPC_STARTED + "\n"
+        attempt = self.attempt({"c": line, "i": line, "p": ""})
+        self.check(attempt)
+        self.assertEqual(attempt.payload_declared,
+                         {s: [{"etiqueta": "mediano", "delta": "10000"}]
+                          for s in harness.PAYLOAD_SERVICES})
+
+    def test_missing_repeated_or_other_level_aborts(self):
+        line = PAYLOAD_STARTED + "\n"
+        for logs, message in (
+                ({"c": line, "i": GRPC_STARTED}, "inventory-service declaró el nivel de payload 0"),
+                ({"c": line * 2, "i": line}, "catalog-service declaró el nivel de payload 2"),
+                ({"c": line.replace("mediano", "grande"), "i": line}, "'grande'")):
+            with self.subTest(message=message), \
+                    self.assertRaisesRegex(harness.SetupFailure, message):
+                self.check(self.attempt(logs))
+
+    def test_pricing_is_not_checked(self):
+        self.assertEqual(harness.PAYLOAD_SERVICES, ("catalog-service", "inventory-service"))
+
+    def test_environment_during_the_run(self):
+        saved = os.environ.pop(harness.PAYLOAD_VARIABLE, None)
+        try:
+            with harness.payload_environment("grande"):
+                self.assertEqual(os.environ[harness.PAYLOAD_VARIABLE], "grande")
+            self.assertNotIn(harness.PAYLOAD_VARIABLE, os.environ)
+            os.environ[harness.PAYLOAD_VARIABLE] = "pequeno"
+            with self.assertRaises(RuntimeError), harness.payload_environment("mediano"):
+                self.assertEqual(os.environ[harness.PAYLOAD_VARIABLE], "mediano")
+                raise RuntimeError
+            self.assertEqual(os.environ[harness.PAYLOAD_VARIABLE], "pequeno")
+        finally:
+            os.environ.pop(harness.PAYLOAD_VARIABLE, None)
+            if saved is not None:
+                os.environ[harness.PAYLOAD_VARIABLE] = saved
+
+
 class ThreadNamesTest(unittest.TestCase):
     """Hilos por nombre de /proc/<pid>/task/*/comm (bloque 2 de la tarea 4.2.1)."""
 
@@ -290,7 +360,7 @@ class RegistryRefusalTest(unittest.TestCase):
         session.start_helper = lambda: self.helpers.append(True)
         self.run_list = Path(self.dir.name) / "v421-humo.csv"
         self.run_list.write_text(",".join(run_record.RUN_LIST_HEADER) + "\n"
-                                 "rest,10,base,1,1,10,30,5,si\ngrpc,10,base,1,2,10,30,5,no\n")
+                                 "rest,10,pequeno,1,1,10,30,5,si\ngrpc,10,pequeno,1,2,10,30,5,no\n")
 
     def session(self, series):
         out = io.StringIO()
@@ -302,7 +372,7 @@ class RegistryRefusalTest(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = harness.main(["--series", series, "--version", "rest", "--concurrency", "10",
-                                 "--payload", "base", "--replica", "1", "--position", "1",
+                                 "--payload", "pequeno", "--replica", "1", "--position", "1",
                                  "--warmup-s", "10", "--measurement-s", "30",
                                  "--cooldown-s", "5", "--capture", "si"])
         return code, err.getvalue()

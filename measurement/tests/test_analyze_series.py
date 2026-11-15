@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import gzip
 import io
 import json
 import math
@@ -269,8 +270,8 @@ class SeriesTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.runs = Path(self.dir.name)
 
-    def make_run(self, position, capture):
-        run_id = f"t-p{position:04d}-rest-c2-base-r1"
+    def make_run(self, position, capture, payload="base"):
+        run_id = f"t-p{position:04d}-rest-c2-{payload}-r1"
         run_dir = self.runs / run_id
         run_dir.mkdir()
         L0 = self.L0
@@ -282,6 +283,17 @@ class SeriesTest(unittest.TestCase):
             for k in range(400):
                 f.write(f"{run_id},{L0 + k * 10_000},1.000000,200\n")
             f.write(f"{run_id},{L0 + 1_999_500},1.000000,0\n")
+        if capture == "si":
+            # Salida en bruto de k6 con data_received al final de cada solicitud: 355 bytes en las
+            # pares y 357 en las impares, y una línea de otra métrica que se ignora. En la fase
+            # terminan las solicitudes 100 a 299: media 356.
+            with gzip.open(run_dir / f"k6_{run_id}.csv.gz", "wt") as f:
+                f.write("metric_name,timestamp,metric_value,error_code,status,extra_tags,"
+                        "metadata\n")
+                for k in range(400):
+                    end_ns = (L0 + k * 10_000 + 1_000) * 1_000
+                    f.write(f"http_reqs,{end_ns},1.000000,,200,,\n")
+                    f.write(f"data_received,{end_ns},{355 + 2 * (k % 2)}.000000,,,,\n")
         meta = {"parametros": {"captura": capture, "calentamiento_s": 1, "medicion_s": 2},
                 "contenedores": {}, "hilos": {s: {"total": 40} for s in run_record.SERVICES},
                 "validez": {}, "validadores": {}}
@@ -315,7 +327,7 @@ class SeriesTest(unittest.TestCase):
         with open(run_dir / f"metadatos_{run_id}.json", "w") as f:
             json.dump(meta, f)
         row = dict(zip(run_record.CORRIDAS_HEADER, [
-            run_id, "rest", "2", "base", "1", str(position), str(L0 - S), str(m0), str(m1),
+            run_id, "rest", "2", payload, "1", str(position), str(L0 - S), str(m0), str(m1),
             str(L0 + 5 * S), "a" * 40, "b" * 64, "sha256:c", "k", "x", "y", "401", "true", ""]))
         return row
 
@@ -338,8 +350,9 @@ class SeriesTest(unittest.TestCase):
 
         out_dir = self.runs / "t" / "analisis"
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()),
-                         ["calentamiento.csv", "indicador_r4.csv", "resumen_corridas.csv",
-                          "sobrecarga.csv", "trayectorias_rest_c2.csv", "varianza.csv"])
+                         ["bytes_k6.csv", "calentamiento.csv", "comprobaciones.csv",
+                          "indicador_r4.csv", "resumen_corridas.csv", "sobrecarga.csv",
+                          "trayectorias_rest_c2_base.csv", "varianza.csv"])
         with open(out_dir / "resumen_corridas.csv") as f:
             si, no = list(csv.DictReader(f))
         # Fase [+1, +3) s: 200 respuestas 200 y 1 error, en 2 s.
@@ -375,7 +388,27 @@ class SeriesTest(unittest.TestCase):
         self.assertEqual(no["events_max_orquestador"], "0")
         self.assertEqual(no["hilos_precios"], "40")
 
-        with open(out_dir / "trayectorias_rest_c2.csv") as f:
+        self.assertEqual(si["payload"], "base")
+        with open(out_dir / "comprobaciones.csv") as f:
+            checks = {r["id_corrida"]: r for r in csv.DictReader(f)}
+        first = checks[rows[0]["id_corrida"]]
+        # 200 respuestas 200 en la fase: por debajo de las 10 000 de la comprobación.
+        self.assertEqual(first["solicitudes_200_medicion"], "200")
+        self.assertEqual(first["menos_de_10000"], "si")
+        self.assertEqual(first["iteraciones_k6"], "200")
+        self.assertEqual((first["bytes_k6_min"], first["bytes_k6_media"], first["bytes_k6_max"]),
+                         ("355", "356.00", "357"))
+        second = checks[rows[1]["id_corrida"]]
+        self.assertEqual(second["bytes_k6_media"], "-")   # sin salida en bruto de k6
+        with open(out_dir / "bytes_k6.csv") as f:
+            (bytes_row,) = list(csv.DictReader(f))
+        self.assertEqual((bytes_row["version"], bytes_row["payload"], bytes_row["corridas"],
+                          bytes_row["iteraciones"], bytes_row["bytes_media"]),
+                         ("rest", "base", "1", "200", "356.00"))
+        self.assertIn("menos de 10000 respuestas 200 en la medición (comprobación, no criterio "
+                      "de validez): 2", out.getvalue())
+
+        with open(out_dir / "trayectorias_rest_c2_base.csv") as f:
             trajectory = list(csv.DictReader(f))
         self.assertEqual(len(trajectory), 3)   # calentamiento + medición
         self.assertEqual(trajectory[0]["r_media_ms_promedio"], "1.0000")
@@ -388,6 +421,31 @@ class SeriesTest(unittest.TestCase):
         self.assertEqual(indicator[-1][-1], "no")   # sus metadatos no traen las comprobaciones
         with open(out_dir / "sobrecarga.csv") as f:
             self.assertEqual(len(list(csv.reader(f))), 1)   # ninguna corrida con N = 10
+
+    def test_payload_levels_are_not_mixed(self):
+        """Dos corridas de la misma versión y N con distinto nivel de payload son dos celdas: dos
+        trayectorias y dos filas de varianza, cada una con n = 1."""
+        rows = [self.make_run(1, "si", "pequeno"), self.make_run(2, "si", "grande")]
+        (self.runs / "t").mkdir()
+        with open(self.runs / "t" / "corridas.csv", "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=run_record.CORRIDAS_HEADER,
+                                    lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(an.main(["t", "--runs-dir", str(self.runs)]), 0)
+        out_dir = self.runs / "t" / "analisis"
+        names = sorted(p.name for p in out_dir.iterdir() if p.name.startswith("trayectorias"))
+        self.assertEqual(names, ["trayectorias_rest_c2_grande.csv",
+                                 "trayectorias_rest_c2_pequeno.csv"])
+        with open(out_dir / "varianza.csv") as f:
+            variance = [(r["payload"], r["n"]) for r in csv.DictReader(f)]
+        self.assertEqual(variance, [("grande", "1"), ("pequeno", "1")])
+        with open(out_dir / "calentamiento.csv") as f:
+            payloads = {r["payload"] for r in csv.DictReader(f) if r["version"] == "rest"}
+        self.assertEqual(payloads, {"pequeno", "grande"})
+        with open(out_dir / "bytes_k6.csv") as f:
+            self.assertEqual([r["payload"] for r in csv.DictReader(f)], ["grande", "pequeno"])
 
 
 if __name__ == "__main__":

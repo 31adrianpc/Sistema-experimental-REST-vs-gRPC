@@ -45,8 +45,13 @@ Salida, en runs/diag-fijacion/<id>/, con <id> = <fecha UTC>-<versión>-c<N>:
   registro.log                la salida de cada orden
 
 Uso:
-    python3 measurement/diagnostics/pinning_run.py --concurrency <N> --payload base \
-        --warmup-s <s> --load-s <s>
+    python3 measurement/diagnostics/pinning_run.py --concurrency <N> \
+        --payload <pequeno|mediano|grande> --warmup-s <s> --load-s <s>
+
+--payload es el nivel de payload, que pasa a los workers en SCATTERGATHER_PAYLOAD durante todo el
+diagnóstico, como en el registro de ejecución (tarea 5.3.1). El diagnóstico del 9 nov 2026 se
+corrió con --payload base, la etiqueta anterior a la tarea 5.2.2, cuyas respuestas son las del
+nivel pequeno.
 
 Sale con 0 si las dos versiones se completaron; con 1 si se negó a correr o alguna falló; y con
 130 si se interrumpió. El análisis lo hace measurement/diagnostics/analyze_pinning.py.
@@ -71,6 +76,7 @@ sys.path.insert(0, str(MEASUREMENT))
 import harness  # noqa: E402
 import host_config  # noqa: E402
 import provenance  # noqa: E402
+import run_record  # noqa: E402
 from run_record import SERVICES, VERSIONS  # noqa: E402
 
 REPO = MEASUREMENT.parent
@@ -86,7 +92,7 @@ JFR_IN_CONTAINER = "/tmp/recording.jfr"
 JFC_MOUNT = {"type": "bind", "source": str(JFC), "target": "/diag/pinning.jfc",
              "read_only": True, "bind": {"create_host_path": False}}
 
-PAYLOADS = ("base",)
+PAYLOADS = run_record.PAYLOAD_LEVELS
 # Plazo de docker compose stop: lo que tiene cada JVM, tras SIGTERM, para cerrar Spring y volcar la
 # grabación antes de que Docker la mate. El volcado de una grabación de pocos minutos tarda
 # segundos; el plazo deja margen.
@@ -510,7 +516,7 @@ def main(argv):
     guard = harness.SignalGuard()
     guard.install()
     try:
-        with harness.runs_lock():
+        with harness.runs_lock(), harness.payload_environment(args.payload):
             pre = preflight()
             OUT_DIR.mkdir(exist_ok=True)
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())

@@ -1,0 +1,46 @@
+# generador: measurement/make_run_list.py
+# semilla: 20261110
+# versiones: rest,grpc
+# concurrencias: 1,50
+# payloads: pequeno,mediano,grande
+# replicas_por_bloque: 3
+# bloques: 1
+# primera_posicion: 1
+# orden: ordenada por versión > concurrencia > payload > réplica, en el orden de los argumentos; random.Random(semilla).shuffle de cada bloque, del primero al último
+version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura
+rest,50,mediano,2,1,55,60,10,si
+grpc,50,grande,1,2,55,60,10,si
+rest,1,grande,1,3,55,60,10,si
+grpc,50,mediano,2,4,55,60,10,si
+rest,1,pequeno,1,5,55,60,10,si
+grpc,50,grande,3,6,55,60,10,si
+rest,1,pequeno,2,7,55,60,10,si
+rest,50,grande,2,8,55,60,10,si
+grpc,1,mediano,1,9,55,60,10,si
+rest,1,mediano,1,10,55,60,10,si
+rest,1,grande,3,11,55,60,10,si
+rest,50,grande,1,12,55,60,10,si
+grpc,1,grande,3,13,55,60,10,si
+rest,50,pequeno,1,14,55,60,10,si
+rest,1,pequeno,3,15,55,60,10,si
+grpc,50,pequeno,1,16,55,60,10,si
+grpc,1,mediano,2,17,55,60,10,si
+rest,50,mediano,3,18,55,60,10,si
+grpc,1,pequeno,1,19,55,60,10,si
+grpc,50,grande,2,20,55,60,10,si
+rest,1,mediano,2,21,55,60,10,si
+grpc,50,mediano,3,22,55,60,10,si
+rest,50,mediano,1,23,55,60,10,si
+grpc,1,grande,1,24,55,60,10,si
+grpc,50,pequeno,3,25,55,60,10,si
+grpc,50,pequeno,2,26,55,60,10,si
+grpc,1,grande,2,27,55,60,10,si
+rest,1,grande,2,28,55,60,10,si
+rest,50,pequeno,2,29,55,60,10,si
+rest,50,grande,3,30,55,60,10,si
+rest,1,mediano,3,31,55,60,10,si
+grpc,1,pequeno,3,32,55,60,10,si
+grpc,1,mediano,3,33,55,60,10,si
+grpc,50,mediano,1,34,55,60,10,si
+rest,50,pequeno,3,35,55,60,10,si
+grpc,1,pequeno,2,36,55,60,10,si

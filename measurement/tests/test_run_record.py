@@ -14,7 +14,7 @@ S = 1_000_000
 
 
 def params(**overrides):
-    values = dict(series="v4112", version="rest", concurrency=10, payload="base", replica=1,
+    values = dict(series="v4112", version="rest", concurrency=10, payload="pequeno", replica=1,
                   position=1, warmup_s=10, measurement_s=30, cooldown_s=5, capture="si")
     values.update(overrides)
     return RunParams(**values)
@@ -36,9 +36,9 @@ def row_values(**overrides):
 class RunParamsTest(unittest.TestCase):
 
     def test_id(self):
-        self.assertEqual(params().run_id, "v4112-p0001-rest-c10-base-r1")
+        self.assertEqual(params().run_id, "v4112-p0001-rest-c10-pequeno-r1")
         self.assertEqual(params(position=12345, version="grpc").run_id,
-                         "v4112-p12345-grpc-c10-base-r1")
+                         "v4112-p12345-grpc-c10-pequeno-r1")
 
     def test_duration(self):
         self.assertEqual(params().duration_s, 45)
@@ -69,30 +69,30 @@ class RunListTest(unittest.TestCase):
     HEADER = OLD_HEADER[:-1] + ",captura\n"
 
     def test_valid_list_keeps_order(self):
-        path = self.write(self.HEADER + "grpc,10,base,1,2,10,30,5,no\n"
-                                        "rest,10,base,1,1,10,30,5,si\n")
+        path = self.write(self.HEADER + "grpc,10,pequeno,1,2,10,30,5,no\n"
+                                        "rest,10,pequeno,1,1,10,30,5,si\n")
         runs = run_record.parse_run_list(path, "v4112")
         self.assertEqual([r.run_id for r in runs],
-                         ["v4112-p0002-grpc-c10-base-r1", "v4112-p0001-rest-c10-base-r1"])
+                         ["v4112-p0002-grpc-c10-pequeno-r1", "v4112-p0001-rest-c10-pequeno-r1"])
         self.assertEqual([r.capture for r in runs], ["no", "si"])
         self.assertEqual(runs[0].as_metadata()["captura"], "no")
 
     def test_old_header_rejected_whole(self):
         """Una lista sin la columna captura se rechaza entera, sin valor por defecto."""
-        path = self.write(self.OLD_HEADER + "rest,10,base,1,1,10,30,5\n")
+        path = self.write(self.OLD_HEADER + "rest,10,pequeno,1,1,10,30,5\n")
         with self.assertRaisesRegex(ValueError, "le falta la columna captura"):
             run_record.parse_run_list(path, "v4112")
-        path = self.write(self.OLD_HEADER + "rest,10,base,1,1,10,30,5,si\n")
+        path = self.write(self.OLD_HEADER + "rest,10,pequeno,1,1,10,30,5,si\n")
         with self.assertRaisesRegex(ValueError, "le falta la columna captura"):
             run_record.parse_run_list(path, "v4112")
 
     def test_capture_must_be_si_or_no(self):
-        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5,si\n"
-                                        "rest,10,base,1,2,10,30,5,sí\n"
-                                        "rest,10,base,1,3,10,30,5,SI\n"
-                                        "rest,10,base,1,4,10,30,5,\n"
-                                        "rest,10,base,1,5,10,30,5,true\n"
-                                        "rest,10,base,1,6,10,30,5\n")
+        path = self.write(self.HEADER + "rest,10,pequeno,1,1,10,30,5,si\n"
+                                        "rest,10,pequeno,1,2,10,30,5,sí\n"
+                                        "rest,10,pequeno,1,3,10,30,5,SI\n"
+                                        "rest,10,pequeno,1,4,10,30,5,\n"
+                                        "rest,10,pequeno,1,5,10,30,5,true\n"
+                                        "rest,10,pequeno,1,6,10,30,5\n")
         with self.assertRaises(ValueError) as caught:
             run_record.parse_run_list(path, "v4112")
         message = str(caught.exception)
@@ -101,17 +101,62 @@ class RunListTest(unittest.TestCase):
         self.assertIn("línea 7: 8 campos, se esperaban 9", message)
         self.assertNotIn("línea 2", message)
 
+    def test_payload_must_be_a_level(self):
+        path = self.write(self.HEADER + "rest,10,pequeno,1,1,10,30,5,si\n"
+                                        "rest,10,mediano,1,2,10,30,5,si\n"
+                                        "rest,10,grande,1,3,10,30,5,si\n"
+                                        "rest,10,base,1,4,10,30,5,si\n"
+                                        "rest,10,pequeño,1,5,10,30,5,si\n")
+        with self.assertRaises(ValueError) as caught:
+            run_record.parse_run_list(path, "v531")
+        message = str(caught.exception)
+        self.assertIn("línea 5: payload no válido", message)
+        self.assertIn("línea 6: payload no válido", message)
+        self.assertNotIn("línea 4", message)
+
+    def test_metadata_lines_before_the_header(self):
+        """Las líneas «# clave: valor» iniciales no son corridas, y los errores llevan la línea
+        del archivo."""
+        path = self.write("# semilla: 20261110\n# origen: runs/listas/a.csv\n" + self.HEADER
+                          + "rest,10,pequeno,1,1,10,30,5,si\nrest,10,pequeno,1,2,10,30,5,quizá\n")
+        with self.assertRaisesRegex(ValueError, "línea 5: captura no válida"):
+            run_record.parse_run_list(path, "v531")
+        path = self.write("# semilla: 20261110\n# origen: runs/listas/a.csv\n" + self.HEADER
+                          + "rest,10,pequeno,1,1,10,30,5,si\n")
+        self.assertEqual([r.run_id for r in run_record.parse_run_list(path, "v531")],
+                         ["v531-p0001-rest-c10-pequeno-r1"])
+        self.assertEqual(run_record.list_metadata(path),
+                         {"semilla": "20261110", "origen": "runs/listas/a.csv"})
+
+    def test_bad_metadata_lines(self):
+        for text in ("#sin dos puntos\n", "# semilla: 1\n# semilla: 2\n"):
+            path = self.write(text + self.HEADER + "rest,10,pequeno,1,1,10,30,5,si\n")
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                run_record.parse_run_list(path, "v531")
+        # Un «#» después de la cabecera no es un metadato: es una fila con un campo.
+        path = self.write(self.HEADER + "# semilla: 1\n")
+        with self.assertRaisesRegex(ValueError, "línea 2"):
+            run_record.parse_run_list(path, "v531")
+
+    def test_format_metadata_round_trip(self):
+        meta = {"semilla": 7, "orden": "a > b: c"}
+        text = run_record.format_list_metadata(meta)
+        self.assertEqual(run_record.split_list_metadata(text + "x\n"),
+                         ({"semilla": "7", "orden": "a > b: c"}, 2, "x\n"))
+        with self.assertRaises(ValueError):
+            run_record.format_list_metadata({"a:b": 1})
+
     def test_wrong_header(self):
         path = self.write("version,concurrencia\nrest,10\n")
         with self.assertRaisesRegex(ValueError, "cabecera"):
             run_record.parse_run_list(path, "v4112")
 
     def test_reports_every_error_with_its_line(self):
-        path = self.write(self.HEADER + "rest,10,base,1,1,10,30,5,si\n"
-                                        "rest,diez,base,1,2,10,30,5,si\n"
-                                        "soap,10,base,1,3,10,30,5,si\n"
-                                        "rest,10,base,1,1,10,30,5,no\n"
-                                        "rest,10,base,1\n")
+        path = self.write(self.HEADER + "rest,10,pequeno,1,1,10,30,5,si\n"
+                                        "rest,diez,pequeno,1,2,10,30,5,si\n"
+                                        "soap,10,pequeno,1,3,10,30,5,si\n"
+                                        "rest,10,pequeno,1,1,10,30,5,no\n"
+                                        "rest,10,pequeno,1\n")
         with self.assertRaises(ValueError) as caught:
             run_record.parse_run_list(path, "v4112")
         message = str(caught.exception)
@@ -119,7 +164,7 @@ class RunListTest(unittest.TestCase):
             self.assertIn(expected, message)
 
     def test_no_defaults(self):
-        path = self.write(self.HEADER + "rest,10,base,1,1,,30,5,si\n")
+        path = self.write(self.HEADER + "rest,10,pequeno,1,1,,30,5,si\n")
         with self.assertRaisesRegex(ValueError, "calentamiento_s"):
             run_record.parse_run_list(path, "v4112")
 
@@ -168,7 +213,7 @@ class RowTest(unittest.TestCase):
         self.assertEqual(tuple(row), CORRIDAS_HEADER)
         self.assertEqual(row["valida"], "true")
         self.assertEqual(row["causa_invalidez"], "")
-        self.assertEqual(row["id_corrida"], "v4112-p0001-rest-c10-base-r1")
+        self.assertEqual(row["id_corrida"], "v4112-p0001-rest-c10-pequeno-r1")
 
     def test_invalid_row_joins_causes(self):
         row = run_record.make_row(params(), **row_values(
@@ -254,7 +299,7 @@ class SeriesRegistryTest(unittest.TestCase):
         self.assertEqual([tuple(r) for r in rows].count(CORRIDAS_HEADER), 1)
         self.assertEqual(tuple(rows[0]), CORRIDAS_HEADER)
         self.assertEqual([r[0] for r in rows[1:]],
-                         ["v421-p0001-rest-c10-base-r1", "v421-p0002-grpc-c10-base-r1"])
+                         ["v421-p0001-rest-c10-pequeno-r1", "v421-p0002-grpc-c10-pequeno-r1"])
         self.assertFalse((self.runs / "corridas.csv").exists())
 
     def test_two_series_do_not_mix(self):
@@ -262,9 +307,9 @@ class SeriesRegistryTest(unittest.TestCase):
             run_record.append_row(run_record.series_registry(self.runs, series),
                                   run_record.make_row(params(series=series), **row_values()))
         self.assertEqual(run_record.recorded_ids(self.runs / "v421" / "corridas.csv"),
-                         {"v421-p0001-rest-c10-base-r1"})
+                         {"v421-p0001-rest-c10-pequeno-r1"})
         self.assertEqual(run_record.recorded_ids(self.runs / "v422" / "corridas.csv"),
-                         {"v422-p0001-rest-c10-base-r1"})
+                         {"v422-p0001-rest-c10-pequeno-r1"})
 
     def test_refuses_with_the_old_registry(self):
         (self.runs / "corridas.csv").write_text(",".join(CORRIDAS_HEADER) + "\n")

@@ -21,6 +21,8 @@ Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
  1. Despliegue: docker compose up de los cuatro servicios.
  2. Servicios listos, sin enviarles ninguna solicitud: la línea «Started … in» de Spring Boot en
     su registro y su puerto en escucha en /proc/<pid>/net. Se leen sus límites del cgroup.
+    catalog e inventory tienen que haber declarado en su registro, exactamente una vez, el nivel
+    de payload de la corrida; si no, la corrida se aborta (tarea 5.3.1).
  3. Prometheus, hasta su primera lectura con up = 1.
  4. k6, retenido por su entrada estándar antes de enviar nada (measurement/k6/run.sh).
  5. El lector de cgroups, con los cuatro servicios, Prometheus, k6 y él mismo, hasta su primera
@@ -36,6 +38,15 @@ Secuencia (decisiones de la tarea 4.1.12 en docs/decisiones-pendientes.md):
     despliegue con los perfiles medicion y visualizacion.
 13. Conversión de k6, validadores, criterios de validez, metadatos y fila del registro de la
     serie.
+
+Nivel de payload (tarea 5.3.1). Durante toda la corrida, cada orden de Compose y cada proceso que
+lanza el arnés reciben la variable SCATTERGATHER_PAYLOAD con la etiqueta del parámetro payload,
+que deploy/compose.common.yml pasa a los tres workers. Va en todas las órdenes y no solo en el up
+de los servicios: Compose compara la configuración de un servicio en cada orden, y sin la variable
+la vería cambiada. catalog e inventory escriben al arrancar «Nivel de payload: etiqueta=<nivel>
+delta=<Δ>» (PayloadSizePolicy, en domain); el paso 2 exige esa línea con la etiqueta de la
+corrida, y la etiqueta y el Δ declarados van a los metadatos. Que la línea falte o no coincida es
+un fallo anterior a la carga: la corrida se aborta y la sesión se detiene.
 
 Los pasos 11 a 13 se ejecutan siempre, también ante un error o una interrupción, y una señal que
 llegue durante ellos se atiende al terminar la corrida.
@@ -144,6 +155,11 @@ K6_READY = "k6/run.sh: preparado"
 K6_GO = "carga"
 K6_END = re.compile(r"k6/run\.sh: fin rc=([0-9]+)")
 STARTED_LINE = re.compile(r"\bStarted \S+ in [0-9.]+ seconds\b")
+# Línea de arranque con el nivel de payload (PayloadSizePolicy.startupLine, en domain), y los
+# servicios que la escriben: pricing recibe la variable pero no la lee.
+PAYLOAD_VARIABLE = "SCATTERGATHER_PAYLOAD"
+PAYLOAD_LINE = re.compile(r"Nivel de payload: etiqueta=(\S*) delta=(\S*)$", re.MULTILINE)
+PAYLOAD_SERVICES = ("catalog-service", "inventory-service")
 TCP_LISTEN = "0A"
 VALIDATOR_RESULT = re.compile(r"^Resultado: (.*)$", re.MULTILINE)
 
@@ -721,6 +737,7 @@ class Attempt:
         self.final_states = {}
         self.memory_events = {}
         self.threads = {}
+        self.payload_declared = {}
         self.exit_codes = {}
         self.validators = {}
         self.t_start_us = None
@@ -766,6 +783,7 @@ class Attempt:
                                    f"comprobada, {expected}")
             self.containers[service] = cid
         self.wait_services_ready()
+        self.check_payload_level()
         self.mark("servicios_listos")
         self.limits = {service: {name: read_cgroup(cid, name) for name in LIMIT_FILES}
                        for service, cid in self.containers.items()}
@@ -871,6 +889,26 @@ class Attempt:
                                    + ", ".join(sorted(pending)))
             if pending:
                 time.sleep(0.25)
+
+    def check_payload_level(self):
+        """Paso 2: catalog e inventory declaran, una sola vez, el nivel de payload de la corrida.
+
+        Cada corrida levanta los servicios desde cero, de modo que la línea aparece exactamente
+        una vez. Lanza SetupFailure si falta, se repite o no tiene la etiqueta de la corrida.
+        """
+        for service in PAYLOAD_SERVICES:
+            logs = command(["docker", "logs", self.containers[service]])
+            found = PAYLOAD_LINE.findall(logs.stdout + logs.stderr)
+            self.payload_declared[service] = [{"etiqueta": label, "delta": delta}
+                                              for label, delta in found]
+            if len(found) != 1:
+                raise SetupFailure(f"{service} declaró el nivel de payload {len(found)} veces en "
+                                   f"su registro; se esperaba una")
+            label, delta = found[0]
+            if label != self.params.payload:
+                raise SetupFailure(f"{service} declara el nivel de payload {label!r} (Δ = "
+                                   f"{delta}), y la corrida es {self.params.payload!r}")
+            self.log.event(f"{service}: nivel de payload {label}, Δ = {delta}")
 
     def read_final_states(self):
         for name, cid in self.containers.items():
@@ -1117,6 +1155,8 @@ class Attempt:
                                     "memory_events": self.memory_events.get(name)}
                              for name, cid in self.containers.items()},
             "hilos": self.threads,
+            "nivel_payload": {"variable": PAYLOAD_VARIABLE, "pedido": self.params.payload,
+                              "declarado": self.payload_declared},
             "marcas_us": self.marks,
             "pasos": self.steps,
             "codigos_salida": self.exit_codes,
@@ -1180,8 +1220,28 @@ def abort(attempt, error):
     attempt.log.event(attempt.causes[0])
 
 
+@contextlib.contextmanager
+def payload_environment(level):
+    """SCATTERGATHER_PAYLOAD con la etiqueta de la corrida, para todo lo que lanza el arnés
+    mientras dura; al salir, la variable vuelve a su valor anterior, o desaparece."""
+    previous = os.environ.get(PAYLOAD_VARIABLE)
+    os.environ[PAYLOAD_VARIABLE] = level
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(PAYLOAD_VARIABLE, None)
+        else:
+            os.environ[PAYLOAD_VARIABLE] = previous
+
+
 def run(params, ctx):
     """Ejecuta una corrida. Devuelve RunResult, o lanza Interrupted tras registrarla."""
+    with payload_environment(params.payload):
+        return run_with_level(params, ctx)
+
+
+def run_with_level(params, ctx):
     pre = preflight(params, ctx)
     # La carpeta y el registro se crean sin que una señal pueda cortar entre medias: desde que
     # existe la carpeta, el intento tiene que acabar en el registro de la serie.

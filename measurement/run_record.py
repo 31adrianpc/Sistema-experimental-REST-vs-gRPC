@@ -42,6 +42,20 @@ INTEGER_FIELDS = ("concurrencia", "replica", "posicion", "t_inicio_us", "t_inici
 RUN_LIST_HEADER = ("version", "concurrencia", "payload", "replica", "posicion",
                    "calentamiento_s", "medicion_s", "cierre_s", "captura")
 
+# Niveles de payload (tarea 5.2.2, entrada 3 de docs/decisiones-pendientes.md). La etiqueta de la
+# columna payload pasa a los workers en la variable SCATTERGATHER_PAYLOAD, y su Δ lo decide solo
+# PayloadSizePolicy, en domain: aquí no hay tabla de Δ. Se validan aquí para rechazar una lista
+# entera antes de configurar el equipo; quien decide al fin es el arranque de catalog e inventory,
+# que no arrancan con otra etiqueta, y el registro de ejecución, que comprueba la que declaran.
+PAYLOAD_LEVELS = ("pequeno", "mediano", "grande")
+
+# Líneas de metadatos de una lista de corridas: antes de la cabecera, cada una con «# clave: valor»
+# (tarea 5.3.1). Las escriben measurement/make_run_list.py —la semilla, entre otras— y
+# measurement/remaining_runs.py —la lista de origen—. La sesión las ignora al ejecutar y las
+# copia a los metadatos de cada corrida.
+LIST_COMMENT = "#"
+LIST_METADATA = re.compile(r"#\s*([^:]+?)\s*:\s*(.*?)\s*")
+
 # Modo de captura de una corrida (tarea 4.2.1): «si», con el lector de cgroups y Prometheus;
 # «no», sin ellos, para medir la sobrecarga de la captura (anexo H, H.5.1).
 CAPTURE_MODES = ("si", "no")
@@ -62,8 +76,9 @@ US_PER_S = 1_000_000
 class RunParams:
     """Parámetros de una corrida, tal como los recibe el arnés. Ninguno tiene valor por defecto.
 
-    payload es una etiqueta que solo se registra: el mecanismo de variación del tamaño es una
-    decisión reservada (CLAUDE.md), y nada actúa según su valor. capture es «si» o «no»: si la
+    payload es la etiqueta del nivel de payload, una de PAYLOAD_LEVELS: el registro de ejecución
+    la pasa a los workers y comprueba la que declaran al arrancar (tarea 5.3.1). capture es «si»
+    o «no»: si la
     corrida levanta el lector de cgroups y Prometheus. No forma parte del id; la posición ya lo
     hace único.
     """
@@ -84,8 +99,8 @@ class RunParams:
             errors.append(f"serie no válida (solo minúsculas y dígitos): {self.series!r}")
         if self.version not in VERSIONS:
             errors.append(f"versión no válida: {self.version!r}")
-        if not LABEL_PATTERN.fullmatch(self.payload):
-            errors.append(f"payload no válido (solo minúsculas y dígitos): {self.payload!r}")
+        if self.payload not in PAYLOAD_LEVELS:
+            errors.append(f"payload no válido ({', '.join(PAYLOAD_LEVELS)}): {self.payload!r}")
         if self.capture not in CAPTURE_MODES:
             errors.append(f"captura no válida (si o no): {self.capture!r}")
         for name in ("concurrency", "replica", "position", "measurement_s"):
@@ -124,16 +139,63 @@ class RunParams:
         }
 
 
+def split_list_metadata(text):
+    """Separa las líneas de metadatos iniciales de una lista: (metadatos, número de líneas, resto).
+
+    Las líneas de metadatos son las que empiezan por «#» antes de la cabecera, con la forma
+    «# clave: valor». Una línea que empieza por «#» sin esa forma, o una clave repetida, es un
+    error: lanza ValueError.
+    """
+    lines = text.splitlines(keepends=True)
+    metadata = {}
+    count = 0
+    for line in lines:
+        if not line.startswith(LIST_COMMENT):
+            break
+        count += 1
+        match = LIST_METADATA.fullmatch(line.rstrip("\r\n"))
+        if match is None:
+            raise ValueError(f"línea {count}: los metadatos tienen la forma «# clave: valor»")
+        key, value = match.groups()
+        if key in metadata:
+            raise ValueError(f"línea {count}: clave de metadatos repetida: {key}")
+        metadata[key] = value
+    return metadata, count, "".join(lines[count:])
+
+
+def list_metadata(path):
+    """Metadatos de las líneas «# clave: valor» que preceden a la cabecera de una lista."""
+    with open(path, newline="") as f:
+        return split_list_metadata(f.read())[0]
+
+
+def format_list_metadata(metadata):
+    """Líneas de metadatos de una lista, en el orden del diccionario."""
+    lines = []
+    for key, value in metadata.items():
+        key, value = str(key), str(value)
+        if not key or ":" in key or "\n" in key or "\n" in value or key != key.strip():
+            raise ValueError(f"metadato no representable: {key!r}: {value!r}")
+        lines.append(f"{LIST_COMMENT} {key}: {value}\n")
+    return "".join(lines)
+
+
 def parse_run_list(path, series):
     """Corridas de la lista de una sesión, en el orden del archivo.
 
-    CSV con la cabecera RUN_LIST_HEADER y una corrida por fila, todos los campos obligatorios.
-    Valida la lista entera antes de devolver nada, y reúne todos los errores con su línea.
+    CSV con la cabecera RUN_LIST_HEADER y una corrida por fila, todos los campos obligatorios,
+    precedido opcionalmente de líneas de metadatos «# clave: valor», que no cuentan como corridas.
+    Valida la lista entera antes de devolver nada, y reúne todos los errores con su línea, contada
+    en el archivo.
     """
     errors = []
     runs = []
     with open(path, newline="") as f:
-        reader = csv.reader(f)
+        try:
+            _, skipped, body = split_list_metadata(f.read())
+        except ValueError as e:
+            raise ValueError(f"{path}: {e}") from None
+        reader = csv.reader(body.splitlines(keepends=True))
         header = next(reader, None)
         if header is None or tuple(header) != RUN_LIST_HEADER:
             hint = ("; le falta la columna captura, que no tiene valor por defecto"
@@ -141,7 +203,7 @@ def parse_run_list(path, series):
             raise ValueError(f"{path}: la cabecera debe ser {','.join(RUN_LIST_HEADER)}; es "
                              f"{header}{hint}")
         for row in reader:
-            line = reader.line_num
+            line = reader.line_num + skipped
             if not row or all(not cell.strip() for cell in row):
                 errors.append(f"línea {line}: vacía")
                 continue

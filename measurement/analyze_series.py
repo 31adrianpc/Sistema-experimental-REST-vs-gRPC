@@ -2,7 +2,7 @@
 """Análisis de una serie de corridas (tarea 4.2.1): la prueba preliminar de WP 4.2.
 
 Lee el registro de una serie, runs/<serie>/corridas.csv, y las carpetas y los metadatos de sus
-corridas, y escribe en runs/<serie>/analisis/ cinco archivos. No modifica nada de lo leído.
+corridas, y escribe en runs/<serie>/analisis/ siete archivos. No modifica nada de lo leído.
 
 Uso:
     python3 measurement/analyze_series.py <serie> [--runs-dir <directorio>]
@@ -28,14 +28,17 @@ Convenciones:
   lecturas. La media del fan-out es el aumento de _sum entre el de _count entre la primera y la
   última lectura de Prometheus dentro de la fase.
 - Los agregados entre corridas —calentamiento, sobrecarga y varianza— usan solo corridas válidas.
+- Una celda es una combinación de versión, concurrencia y nivel de payload (tarea 5.3.1): el
+  calentamiento y la varianza se calculan por celda, y nunca mezclan niveles de payload. La
+  sobrecarga se calcula, como en R4, solo por versión, con N = 10: la serie que la mide no debe
+  mezclar niveles.
 - Las corridas sin el campo captura en sus metadatos son anteriores a la tarea 4.2.1, y todas se
   ejecutaron con captura.
 
 Archivos:
 1. resumen_corridas.csv: una fila por corrida de corridas.csv. Las columnas que una corrida sin
    captura no tiene van con «-».
-2. calentamiento.csv y trayectorias_<versión>_c<N>.csv, para cada combinación de versión y N con
-   captura: trayectorias por segundos desde L0, hasta L0 + calentamiento + medición, del tiempo
+2. calentamiento.csv y trayectorias_<versión>_c<N>_<payload>.csv, para cada celda con captura: trayectorias por segundos desde L0, hasta L0 + calentamiento + medición, del tiempo
    medio de respuesta y de la memoria de cada servicio; su promedio entre réplicas; el método de
    eliminación de datos iniciales (Jain, 1991, pp. 424–426) para l = 0…l_max sobre el promedio,
    con l_max = 60 o, en trayectorias más cortas, su longitud menos 10; el codo y el calentamiento
@@ -43,14 +46,27 @@ Archivos:
 3. sobrecarga.csv: X con captura y sin ella, con N = 10, el intervalo de confianza de su
    diferencia para observaciones no pareadas (Jain, 1991, §13.4.2, p. 210) y el resultado frente a
    H.5.1: cumple, no cumple o no concluyente.
-4. varianza.csv: media, desviación y coeficiente de variación entre réplicas.
+4. varianza.csv: media, desviación y coeficiente de variación entre réplicas, por celda.
 5. indicador_r4.csv: las comprobaciones de captura de cada corrida con captura.
+6. comprobaciones.csv (tarea 5.3.1): una fila por corrida, con las respuestas 200 de la fase de
+   medición y si son menos de MIN_OK_REQUESTS, y los bytes que k6 recibe por iteración en la fase.
+   La primera es una comprobación propia, no un criterio de validez: no invalida nada.
+7. bytes_k6.csv (tarea 5.3.1): los bytes por iteración de k6 por versión y nivel de payload, sobre
+   las corridas válidas: mínimo, media y máximo. Es el tamaño del tramo del orquestador a k6, que
+   es HTTP/REST en las dos versiones, con cabeceras y troceado: no compara los protocolos
+   internos. Los tamaños de los mensajes internos los calcula measurement/message-sizes.
+
+Bytes por iteración: la métrica data_received de la salida en bruto de k6, k6_<id>.csv.gz, que
+k6 emite una vez por iteración con los bytes recibidos en ella. El script envía una solicitud por
+iteración, de modo que es lo recibido por solicitud, cabeceras incluidas, sea cual sea su código.
+Pertenece a la fase de medición la que tiene su marca en ella.
 
 Usa solo la biblioteca estándar de Python.
 """
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import sys
@@ -90,6 +106,13 @@ READER_FIELDS = {("cpu.stat", "usage_usec"): "usage_usec",
 FANOUT_SUM = ("scattergather_fanout_seconds_sum", run_checks.NO_LABELS)
 FANOUT_COUNT = run_checks.FANOUT_COUNT
 HEAP_USED = ("scattergather_heap_used_bytes", run_checks.NO_LABELS)
+
+# Comprobación propia de la tarea 5.3.1: una corrida con menos respuestas 200 que esto en la fase de
+# medición se señala en comprobaciones.csv. No es un criterio de validez.
+MIN_OK_REQUESTS = 10_000
+
+# Métrica de k6 con los bytes recibidos en cada iteración, en la salida en bruto.
+K6_DATA_RECEIVED = "data_received"
 
 PERCENTILES = (50, 90, 95, 99)
 
@@ -327,6 +350,36 @@ def read_requests(path, measure_start_us, measure_end_us, trajectory_s):
             "all_sum_ns": all_sum_ns, "trajectory_r_ms": trajectory}
 
 
+def read_k6_bytes(path, measure_start_us, measure_end_us):
+    """Bytes de data_received por iteración en la fase de medición: {"n", "min", "max", "sum"},
+    o None si la salida en bruto no tiene la métrica. Recorre el archivo línea a línea."""
+    low, high = measure_start_us * NS_PER_US, measure_end_us * NS_PER_US
+    prefix = K6_DATA_RECEIVED + ","
+    seen = False
+    count = total = 0
+    smallest = largest = None
+    with gzip.open(path, "rt", newline="") as f:
+        for line in f:
+            if not line.startswith(prefix):
+                continue
+            seen = True
+            fields = line.split(",", 3)
+            stamp = int(fields[1])
+            if not low <= stamp < high:
+                continue
+            whole, _, fraction = fields[2].partition(".")
+            if fraction.strip("0"):
+                raise ValueError(f"{path}: data_received no entero: {fields[2]}")
+            value = int(whole)
+            count += 1
+            total += value
+            smallest = value if smallest is None else min(smallest, value)
+            largest = value if largest is None else max(largest, value)
+    if not seen:
+        return None
+    return {"n": count, "min": smallest, "max": largest, "sum": total}
+
+
 def read_containers(path):
     """contenedores_<id>.csv como {contenedor: {t_us: {campo: valor}}}, solo con los campos del
     análisis."""
@@ -359,6 +412,7 @@ class Run:
         self.id = row["id_corrida"]
         self.version = row["version"]
         self.concurrency = int(row["concurrencia"])
+        self.payload = row["payload"]
         self.replica = int(row["replica"])
         self.position = int(row["posicion"])
         self.valid = row["valida"] == "true"
@@ -378,6 +432,7 @@ class Run:
         self.requests = None
         self.containers = None
         self.orchestrator = None
+        self.k6_bytes = None
         self.load()
 
     def _json(self, name):
@@ -398,6 +453,8 @@ class Run:
             self.containers = read_containers(self.path("contenedores"))
         if self.capture == "si" and self.path("orquestador").exists():
             self.orchestrator = run_checks.load_orchestrator(self.path("orquestador"))
+        if self.path("k6", ".csv.gz").exists():
+            self.k6_bytes = read_k6_bytes(self.path("k6", ".csv.gz"), self.m0, self.m1)
         self.compute()
 
     # Cálculos de una corrida.
@@ -519,6 +576,14 @@ class Run:
     def label(self):
         return f"r{self.replica}p{self.position}"
 
+    def cell(self):
+        """Celda de la corrida: versión, concurrencia y nivel de payload."""
+        return (self.version, self.concurrency, self.payload)
+
+    def ok_requests(self):
+        """Respuestas 200 de la fase de medición, o None sin el archivo de solicitudes."""
+        return None if self.requests is None else len(self.requests["ok_ns"])
+
 
 # Formato.
 
@@ -544,7 +609,8 @@ def write_csv(path, header, rows):
 # 1. resumen_corridas.csv.
 
 def summary_header():
-    header = ["id_corrida", "version", "concurrencia", "replica", "captura", "valida", "causas",
+    header = ["id_corrida", "version", "concurrencia", "payload", "replica", "captura", "valida",
+              "causas",
               "x_200_por_s", "r_media_ms", "r_mediana_ms", "r_p90_ms", "r_p95_ms", "r_p99_ms",
               "x_todas_por_s", "r_todas_media_ms", "n_ef", "z_us"]
     for c in CONTAINERS:
@@ -563,7 +629,7 @@ def summary_header():
 def summary_row(run):
     def mib(value):
         return None if value is None else value / MIB
-    row = [run.id, run.version, run.concurrency, run.replica, run.capture,
+    row = [run.id, run.version, run.concurrency, run.payload, run.replica, run.capture,
            fmt(run.valid), run.causes or NA,
            fmt(run.x, 1), fmt(run.r.get("media"), 4), fmt(run.r.get(50), 4),
            fmt(run.r.get(90), 4), fmt(run.r.get(95), 4), fmt(run.r.get(99), 4),
@@ -602,10 +668,10 @@ def warmup(runs, out_dir):
     groups = defaultdict(list)
     for run in runs:
         if run.capture == "si" and run.valid and run.requests:
-            groups[(run.version, run.concurrency)].append(run)
+            groups[run.cell()].append(run)
     knees = []
     summary_rows = []
-    for (version, concurrency), group in sorted(groups.items()):
+    for (version, concurrency, payload), group in sorted(groups.items()):
         group.sort(key=lambda r: (r.replica, r.position))
         columns, curves = {}, {}
         for name in TRAJECTORIES:
@@ -613,8 +679,8 @@ def warmup(runs, out_dir):
             averaged = average_trajectories(per_run)
             curve = deletion_curve(averaged)
             k = knee([rc for _, _, rc in curve])
-            knees.append(((version, concurrency, name), k))
-            summary_rows.append([version, concurrency, name, len(group), len(averaged),
+            knees.append(((version, concurrency, payload, name), k))
+            summary_rows.append([version, concurrency, payload, name, len(group), len(averaged),
                                  len(curve) - 1, NA if k is None else k,
                                  "" if k is not None else "sin codo"])
             columns[name] = (per_run, averaged)
@@ -637,21 +703,21 @@ def warmup(runs, out_dir):
                 else:
                     row += [NA, NA]
             rows.append(row)
-        write_csv(out_dir / f"trayectorias_{version}_c{concurrency}.csv", header, rows)
+        write_csv(out_dir / f"trayectorias_{version}_c{concurrency}_{payload}.csv", header, rows)
     proposal = proposed_warmup([k for _, k in knees])
     missing = [key for key, k in knees if k is None]
     note = ""
     if missing:
-        note = "sin codo: " + "; ".join(f"{v} c{n} {t}" for v, n, t in missing)
+        note = "sin codo: " + "; ".join(f"{v} c{n} {p} {t}" for v, n, p, t in missing)
         present = [k for _, k in knees if k is not None]
         if present:
             note += (f"; máximo de los que tienen codo: {max(present)} s, redondeado "
                      f"{proposed_warmup(present)} s")
-    summary_rows.append(["propuesto", "", "", "", "", "",
+    summary_rows.append(["propuesto", "", "", "", "", "", "",
                          "indeterminado" if proposal is None else proposal, note])
     write_csv(out_dir / "calentamiento.csv",
-              ["version", "concurrencia", "trayectoria", "replicas", "segundos", "l_max",
-               "codo_s", "nota"], summary_rows)
+              ["version", "concurrencia", "payload", "trayectoria", "replicas", "segundos",
+               "l_max", "codo_s", "nota"], summary_rows)
     return knees, proposal, note
 
 
@@ -725,19 +791,63 @@ def variance(runs, out_dir):
     groups = defaultdict(list)
     for run in runs:
         if run.capture == "si" and run.valid:
-            groups[(run.version, run.concurrency)].append(run)
-    header = ["version", "concurrencia", "n"]
+            groups[run.cell()].append(run)
+    header = ["version", "concurrencia", "payload", "n"]
     for name, _ in VARIANCE_METRICS:
         header += [f"{name}_media", f"{name}_desv", f"{name}_cv"]
     rows = []
-    for (version, concurrency), group in sorted(groups.items()):
-        row = [version, concurrency, len(group)]
+    for (version, concurrency, payload), group in sorted(groups.items()):
+        row = [version, concurrency, payload, len(group)]
         for _, metric in VARIANCE_METRICS:
             values = [v for v in (metric(r) for r in group) if v is not None]
             row += [fmt(mean(values), 4), fmt(sample_sd(values), 4),
                     fmt(coefficient_of_variation(values), 5)]
         rows.append(row)
     write_csv(out_dir / "varianza.csv", header, rows)
+    return rows
+
+
+# 6 y 7. Comprobaciones de la tarea 5.3.1 y bytes del tramo hacia k6.
+
+def checks(runs, out_dir):
+    """Escribe comprobaciones.csv. Devuelve las corridas con menos de MIN_OK_REQUESTS
+    respuestas 200 en la fase de medición."""
+    rows = []
+    few = []
+    for run in runs:
+        ok = run.ok_requests()
+        below = None if ok is None else ok < MIN_OK_REQUESTS
+        if below:
+            few.append(run)
+        b = run.k6_bytes
+        rows.append([run.id, run.version, run.concurrency, run.payload, run.capture,
+                     fmt(run.valid), fmt(ok), fmt(below),
+                     fmt(b and b["n"]), fmt(b and b["min"]),
+                     fmt(b["sum"] / b["n"] if b and b["n"] else None, 2), fmt(b and b["max"])])
+    write_csv(out_dir / "comprobaciones.csv",
+              ["id_corrida", "version", "concurrencia", "payload", "captura", "valida",
+               "solicitudes_200_medicion", f"menos_de_{MIN_OK_REQUESTS}", "iteraciones_k6",
+               "bytes_k6_min", "bytes_k6_media", "bytes_k6_max"], rows)
+    return few
+
+
+def k6_bytes(runs, out_dir):
+    """Escribe bytes_k6.csv: bytes por iteración por versión y nivel de payload, sobre las
+    iteraciones de la fase de medición de las corridas válidas."""
+    groups = defaultdict(list)
+    for run in runs:
+        if run.valid and run.k6_bytes and run.k6_bytes["n"]:
+            groups[(run.version, run.payload)].append(run)
+    rows = []
+    for (version, payload), group in sorted(groups.items()):
+        n = sum(r.k6_bytes["n"] for r in group)
+        rows.append([version, payload, len(group), n,
+                     min(r.k6_bytes["min"] for r in group),
+                     fmt(sum(r.k6_bytes["sum"] for r in group) / n, 2),
+                     max(r.k6_bytes["max"] for r in group)])
+    write_csv(out_dir / "bytes_k6.csv",
+              ["version", "payload", "corridas", "iteraciones", "bytes_min", "bytes_media",
+               "bytes_max"], rows)
     return rows
 
 
@@ -808,7 +918,7 @@ def percent(value, digits=1):
 
 
 def print_summary(series, runs, out_dir, knees, proposal, note, overhead_results, complies,
-                  count):
+                  count, few, bytes_rows):
     valid = sum(r.valid for r in runs)
     with_capture = sum(r.capture == "si" for r in runs)
     print(f"Serie {series}: {len(runs)} corridas, {valid} válidas; {with_capture} con captura y "
@@ -824,10 +934,11 @@ def print_summary(series, runs, out_dir, knees, proposal, note, overhead_results
               f"{percent(r.utilization.get('k6')):>6}")
     print("Calentamiento (codo en s por trayectoria):")
     by_group = defaultdict(list)
-    for (version, concurrency, name), k in knees:
-        by_group[(version, concurrency)].append(f"{name}={'sin codo' if k is None else k}")
-    for (version, concurrency), items in sorted(by_group.items()):
-        print(f"  {version} c{concurrency}: " + ", ".join(items))
+    for (version, concurrency, payload, name), k in knees:
+        by_group[(version, concurrency, payload)].append(
+            f"{name}={'sin codo' if k is None else k}")
+    for (version, concurrency, payload), items in sorted(by_group.items()):
+        print(f"  {version} c{concurrency} {payload}: " + ", ".join(items))
     print(f"  propuesto: {'indeterminado' if proposal is None else f'{proposal} s'}"
           + (f" ({note})" if note else ""))
     print(f"Sobrecarga (N = {OVERHEAD_CONCURRENCY}; frente al {OVERHEAD_LIMIT:.0%} de H.5.1: "
@@ -838,6 +949,12 @@ def print_summary(series, runs, out_dir, knees, proposal, note, overhead_results
               f"{percent(res['superior'], 2)}); resultado: {fmt(res['resultado'])}")
     print(f"Indicador de R4: {count} corridas con captura; todas cumplen las comprobaciones de "
           f"captura: {fmt(complies)}")
+    print(f"Corridas con menos de {MIN_OK_REQUESTS} respuestas 200 en la medición (comprobación, "
+          f"no criterio de validez): {len(few)}"
+          + (": " + ", ".join(r.id for r in few) if few else ""))
+    print("Bytes por iteración de k6, tramo del orquestador a k6 (no los mensajes internos):")
+    for version, payload, _, _, low, average, high in bytes_rows:
+        print(f"  {version} {payload}: mínimo {low}, media {average}, máximo {high}")
     print(f"Archivos en {out_dir}")
 
 
@@ -867,8 +984,10 @@ def main(argv):
     overhead_results = overhead(runs, out_dir)
     variance(runs, out_dir)
     complies, count = indicator(runs, out_dir)
+    few = checks(runs, out_dir)
+    bytes_rows = k6_bytes(runs, out_dir)
     print_summary(args.series, runs, out_dir, knees, proposal, note, overhead_results,
-                  complies, count)
+                  complies, count, few, bytes_rows)
     return 0
 
 

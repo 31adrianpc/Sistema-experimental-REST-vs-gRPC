@@ -117,6 +117,20 @@
                 <module>e2e</module>
             </modules>
         </profile>
+
+        <!--
+            Tamaños de los mensajes internos (tarea 5.3.1): measurement/message-sizes, con el
+            contrato gRPC del que depende. Fuera del reactor por defecto y de los perfiles de las
+            dos versiones, por las mismas razones que e2e, y porque es el único módulo con
+            Jackson y Protobuf en el mismo classpath. Ningún Dockerfile lo activa.
+        -->
+        <profile>
+            <id>tamanos</id>
+            <modules>
+                <module>grpc/proto</module>
+                <module>measurement/message-sizes</module>
+            </modules>
+        </profile>
     </profiles>
 
     <!--
