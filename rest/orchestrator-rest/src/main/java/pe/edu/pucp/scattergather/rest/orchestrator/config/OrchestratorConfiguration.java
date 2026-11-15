@@ -2,6 +2,7 @@ package pe.edu.pucp.scattergather.rest.orchestrator.config;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,18 +28,17 @@ import pe.edu.pucp.scattergather.rest.orchestrator.client.RestTimeoutDetector;
  * Cableado de la versión REST del orquestador.
  *
  * <p>Aquí, y solo aquí, se decide que la comunicación con los workers sea HTTP. El
- * módulo {@code domain} recibe las tres interfaces ya implementadas, el executor del fan-out, el
+ * módulo {@code domain} recibe las tres interfaces ya implementadas, un executor, el
  * registrador de las medidas y la función que reconoce un vencimiento de plazo, y no
  * observa ninguna diferencia respecto de la versión gRPC.
  *
  * <p>Los parámetros de comunicación que se revisaron —versión de HTTP, timeout de conexión,
  * timeout de lectura, executor y compresión— se declaran de forma explícita en este archivo
- * o en {@code application.yml}, en lugar de quedar librados a un valor por defecto. El executor
- * es la excepción deliberada: el cliente HTTP conserva el suyo por defecto, por decisión y no por
- * omisión (ver {@link #scatterGatherExecutor}). La revisión no es exhaustiva: siguen rigiendo los
- * valores por defecto del caché de conexiones ociosas, del tiempo de vida de las conexiones
- * persistentes y del comportamiento de reutilización. Las decisiones tomadas están documentadas
- * junto a cada método.
+ * o en {@code application.yml}, en lugar de quedar librados a un valor por defecto. La
+ * revisión no es exhaustiva: siguen rigiendo los valores por defecto del caché de
+ * conexiones ociosas, del tiempo de vida de las conexiones persistentes y del
+ * comportamiento de reutilización. Las decisiones tomadas están documentadas junto a cada
+ * método.
  *
  * <p>Importa {@link MetricsConfiguration}, la misma en las dos versiones, que registra las
  * medidas del punto de medición del fan-out y las expone en {@code GET /metrics}.
@@ -49,23 +49,24 @@ import pe.edu.pucp.scattergather.rest.orchestrator.client.RestTimeoutDetector;
 public class OrchestratorConfiguration {
 
     /**
-     * Executor de hilos virtuales del fan-out: en él corren las tres llamadas a los workers de
-     * cada solicitud. Es su único uso.
+     * Executor de hilos virtuales, usado tanto para el fan-out del orquestador como para
+     * la entrega de las respuestas HTTP.
      *
-     * <p>La regla, la misma en las dos versiones: <b>cada biblioteca cliente con sus hilos
-     * internos por defecto; el fan-out, en hilos virtuales</b> (variante b2 de la entrada 14 de
-     * {@code docs/decisiones-pendientes.md}). El cliente HTTP de la JDK no recibe este executor:
-     * conserva el suyo por defecto, igual que el canal gRPC de la otra versión.
+     * <p>La regla, la misma en las dos versiones: <b>las dos bibliotecas cliente reciben el
+     * executor de hilos virtuales del fan-out</b>. Aquí lo recibe el cliente HTTP de la JDK; en
+     * la versión gRPC, el canal.
      *
-     * <p>Los hilos virtuales evitan el techo de un pool de tamaño fijo, que con tres llamadas por
-     * solicitud se saturaría en los niveles altos de concurrencia y pasaría a ser él mismo el
-     * cuello de botella medido, en lugar del protocolo.
+     * <p>Los hilos virtuales no tienen un tamaño máximo que agotar, de modo que compartir el
+     * executor no introduce riesgo de inanición, y <b>no existe ningún pool de tamaño fijo en
+     * la ruta de la solicitud</b>. Un pool fijo, con tres llamadas por solicitud, se saturaría
+     * en los niveles altos de concurrencia y pasaría a ser él mismo el cuello de botella
+     * medido, en lugar del protocolo.
      *
-     * <p>Hasta la variante b2, este executor se pasaba también al cliente HTTP, que ejecutaba en
-     * él sus tareas internas. El diagnóstico de fijación de la entrada 14 registró, en esas
-     * tareas, esperas de un monitor del selector del cliente, y en la JDK 21 un hilo virtual que
-     * espera un monitor bloquea su portador. Con el executor por defecto, esas tareas corren en
-     * hilos de plataforma del propio cliente.
+     * <p><b>La variante b2 se ensayó y se descartó.</b> En ella cada biblioteca cliente usaba su
+     * executor por defecto, y el fan-out seguía en hilos virtuales. Se ensayó en la sesión
+     * v531 y se descartó porque triplicó la demanda de CPU del orquestador REST con 50
+     * usuarios, de 0,63 a 1,86 ms por solicitud. Ver la entrada 14 de
+     * {@code docs/decisiones-pendientes.md}.
      */
     @Bean
     public ExecutorService scatterGatherExecutor() {
@@ -73,21 +74,21 @@ public class OrchestratorConfiguration {
     }
 
     @Bean
-    public CatalogClient catalogClient(OrchestratorProperties properties) {
+    public CatalogClient catalogClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
         return new RestCatalogClient(
-                workerRestClient(properties.catalog().url(), properties.timeout()));
+                workerRestClient(properties.catalog().url(), properties.timeout(), scatterGatherExecutor));
     }
 
     @Bean
-    public InventoryClient inventoryClient(OrchestratorProperties properties) {
+    public InventoryClient inventoryClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
         return new RestInventoryClient(
-                workerRestClient(properties.inventory().url(), properties.timeout()));
+                workerRestClient(properties.inventory().url(), properties.timeout(), scatterGatherExecutor));
     }
 
     @Bean
-    public PricingClient pricingClient(OrchestratorProperties properties) {
+    public PricingClient pricingClient(OrchestratorProperties properties, ExecutorService scatterGatherExecutor) {
         return new RestPricingClient(
-                workerRestClient(properties.pricing().url(), properties.timeout()));
+                workerRestClient(properties.pricing().url(), properties.timeout(), scatterGatherExecutor));
     }
 
     /**
@@ -122,7 +123,7 @@ public class OrchestratorConfiguration {
      * aquí resulta además preferible para el experimento: no se incorpora instrumentación
      * de observabilidad ni ningún otro comportamiento implícito a la ruta medida.
      *
-     * <p>Cuatro parámetros quedan decididos de forma explícita:
+     * <p>Cuatro parámetros quedan fijados de forma explícita:
      *
      * <ul>
      *   <li><b>Un cliente HTTP por worker.</b> Cada uno mantiene su propio conjunto de
@@ -137,16 +138,15 @@ public class OrchestratorConfiguration {
      *   <li><b>Timeout de conexión y de lectura.</b> Ambos toman el mismo valor declarado
      *       en configuración. Sin reintentos en ningún nivel: agotado el timeout, la
      *       llamada falla y con ella la solicitud completa.</li>
-     *   <li><b>Executor por defecto, deliberadamente.</b> No se llama a {@code executor(...)}.
-     *       {@code JdkClientHttpRequestFactory} ejecuta toda petición mediante
-     *       {@code sendAsync}, y sin executor propio el cliente de la JDK 21 entrega sus tareas
-     *       internas en un pool en caché de hilos de plataforma,
-     *       {@code HttpClient-<id>-Worker-<n>}: un {@code ThreadPoolExecutor} de 0 a
-     *       {@code Integer.MAX_VALUE} hilos, retirados a los 60 s sin uso ({@code HttpClientImpl}
-     *       y {@code Executors.newCachedThreadPool}). No es un pool de tamaño fijo, de modo que
-     *       no pone un techo en la ruta de la solicitud (corrección C5 de
-     *       {@code docs/decisiones-pendientes.md}). El hilo virtual del fan-out sigue siendo el
-     *       que espera la respuesta. Ver {@link #scatterGatherExecutor}.</li>
+     *   <li><b>Executor de hilos virtuales.</b> {@code JdkClientHttpRequestFactory} ejecuta
+     *       toda petición mediante {@code sendAsync}, y el cliente de la JDK entrega sus tareas
+     *       internas en el executor que se le indique: aquí, el del fan-out. Sin
+     *       {@code executor(...)}, el cliente de la JDK 21 usaría un pool en caché de hilos de
+     *       plataforma, {@code HttpClient-<id>-Worker-<n>}: un {@code ThreadPoolExecutor} de 0
+     *       a {@code Integer.MAX_VALUE} hilos, retirados a los 60 s sin uso
+     *       ({@code HttpClientImpl} y {@code Executors.newCachedThreadPool}). No es un pool de
+     *       tamaño fijo ni un techo en la ruta de la solicitud (corrección C5 de
+     *       {@code docs/decisiones-pendientes.md}). Ver {@link #scatterGatherExecutor}.</li>
      * </ul>
      *
      * <p>La compresión se desactiva de forma explícita porque
@@ -156,10 +156,11 @@ public class OrchestratorConfiguration {
      * bastaría con que un worker la activara para que la versión REST comprimiera y la
      * versión gRPC no, que es justamente la asimetría que el diseño experimental prohíbe.
      */
-    private static RestClient workerRestClient(String baseUrl, Duration timeout) {
+    private static RestClient workerRestClient(String baseUrl, Duration timeout, Executor executor) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(timeout)
+                .executor(executor)
                 .build();
 
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);

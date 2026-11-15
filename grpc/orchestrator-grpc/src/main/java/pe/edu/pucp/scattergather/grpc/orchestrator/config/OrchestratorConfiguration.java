@@ -32,19 +32,17 @@ import pe.edu.pucp.scattergather.metrics.MetricsConfiguration;
  * Cableado de la versión gRPC del orquestador.
  *
  * <p>Aquí, y solo aquí, se decide que la comunicación con los workers sea gRPC. El módulo
- * {@code domain} recibe las tres interfaces ya implementadas, el executor del fan-out, el
- * registrador de las medidas y la función que reconoce un vencimiento de plazo, y no observa
- * ninguna diferencia respecto de la versión REST.
+ * {@code domain} recibe las tres interfaces ya implementadas, un executor, el registrador
+ * de las medidas y la función que reconoce un vencimiento de plazo, y no observa ninguna
+ * diferencia respecto de la versión REST.
  *
  * <p>Los canales son los que autoconfigura el soporte gRPC de Spring Boot, uno por worker,
  * con nombre {@code catalog}, {@code inventory} y {@code pricing}. Cada ajuste que se revisó
  * se declara de forma explícita: por propiedad en {@code application.yml} cuando el soporte
  * ofrece una —dirección, deadline, texto plano, balanceo, inactividad y keepalive—, y en
- * {@link #workerChannelCustomizer} cuando no la ofrece —reintentos, compresión—. El executor
- * del canal es la excepción deliberada: conserva el suyo por defecto, por decisión y no por
- * omisión (ver {@link #scatterGatherExecutor}). La revisión no es exhaustiva: siguen rigiendo los
- * valores por defecto de los tamaños máximos de mensaje y de metadatos, y el user-agent de
- * grpc-java.
+ * {@link #workerChannelCustomizer} cuando no la ofrece —executor, reintentos, compresión—.
+ * La revisión no es exhaustiva: siguen rigiendo los valores por defecto de los tamaños
+ * máximos de mensaje y de metadatos, y el user-agent de grpc-java.
  *
  * <p>Importa {@link MetricsConfiguration}, la misma en las dos versiones, que registra las
  * medidas del punto de medición del fan-out y las expone en {@code GET /metrics}.
@@ -59,17 +57,19 @@ public class OrchestratorConfiguration {
     static final String PRICING_CHANNEL = "pricing";
 
     /**
-     * Executor de hilos virtuales del fan-out: en él corren las tres llamadas a los workers de
-     * cada solicitud. Es su único uso.
+     * Executor de hilos virtuales, usado tanto para el fan-out del orquestador como para
+     * los canales gRPC. Es el mismo diseño de la versión REST: un único executor, sin
+     * ningún pool de tamaño fijo en la ruta de la solicitud.
      *
-     * <p>La regla, la misma en las dos versiones: <b>cada biblioteca cliente con sus hilos
-     * internos por defecto; el fan-out, en hilos virtuales</b> (variante b2 de la entrada 14 de
-     * {@code docs/decisiones-pendientes.md}). Los canales gRPC no reciben este executor:
-     * conservan el suyo por defecto, igual que el cliente HTTP de la otra versión.
+     * <p>La regla, la misma en las dos versiones: <b>las dos bibliotecas cliente reciben el
+     * executor de hilos virtuales del fan-out</b>. Aquí lo recibe el canal, en
+     * {@link #workerChannelCustomizer}; en la versión REST, el cliente HTTP de la JDK.
      *
-     * <p>Los hilos virtuales evitan el techo de un pool de tamaño fijo, que con tres llamadas por
-     * solicitud se saturaría en los niveles altos de concurrencia y pasaría a ser él mismo el
-     * cuello de botella medido, en lugar del protocolo.
+     * <p><b>La variante b2 se ensayó y se descartó.</b> En ella cada biblioteca cliente usaba su
+     * executor por defecto, y el fan-out seguía en hilos virtuales. Se ensayó en la sesión
+     * v531 y se descartó porque triplicó la demanda de CPU del orquestador REST con 50
+     * usuarios, de 0,63 a 1,86 ms por solicitud. Ver la entrada 14 de
+     * {@code docs/decisiones-pendientes.md}.
      */
     @Bean
     public ExecutorService scatterGatherExecutor() {
@@ -81,17 +81,16 @@ public class OrchestratorConfiguration {
      * Se aplica a cada canal que crea la fábrica autoconfigurada, después de los ajustes que
      * vienen de las propiedades.
      *
-     * <p>No fija el executor del canal, deliberadamente: el canal conserva el de grpc-java por
-     * defecto (ver {@link #scatterGatherExecutor}). En este sistema no debería cambiar el
-     * comportamiento: grpc-java usa el executor del canal solo para las llamadas que no traen
-     * executor propio, y un stub bloqueante siempre lo trae, porque ejecuta la entrega de la
-     * respuesta en el mismo hilo que espera. Las tres llamadas del fan-out corren, por tanto,
-     * íntegras sobre su hilo virtual, con el executor del canal fijado o sin fijar. Es una
-     * inferencia del código de grpc-java; la comprueba la sesión de verificación previa a la
-     * campaña (entrada 14). Hasta la variante b2 se le pasaba el executor de hilos virtuales del
-     * fan-out, «como en la versión REST»; al dejar REST de pasarlo, se deja también aquí.
-     *
      * <ul>
+     *   <li><b>Executor.</b> El mismo executor de hilos virtuales del fan-out, como en la
+     *       versión REST (ver {@link #scatterGatherExecutor}). Su alcance es menor que allí:
+     *       grpc-java lo usa solo para las llamadas que no traen executor propio, y un stub
+     *       bloqueante siempre lo trae, porque ejecuta la entrega de la respuesta en el mismo
+     *       hilo que espera. En este sistema las tres llamadas del fan-out corren, por tanto,
+     *       íntegras sobre su hilo virtual. Sin esta línea, el canal usaría el executor por
+     *       defecto de grpc-java, {@code grpc-default-executor}: un pool en caché, cuyos hilos
+     *       se retiran tras un minuto sin uso, y no un pool de tamaño fijo (entrada 19 y
+     *       corrección C5 de {@code docs/decisiones-pendientes.md}).</li>
      *   <li><b>Sin reintentos.</b> grpc-java trae el subsistema de reintentos activado por
      *       defecto. Desactivarlo elimina también los reintentos transparentes, los que
      *       repiten una llamada que no llegó a la aplicación del servidor: solo existen dentro
@@ -105,9 +104,11 @@ public class OrchestratorConfiguration {
      * </ul>
      */
     @Bean
-    public <T extends ManagedChannelBuilder<T>> GrpcChannelBuilderCustomizer<T>
-            workerChannelCustomizer() {
+    public <T extends ManagedChannelBuilder<T>> GrpcChannelBuilderCustomizer<T> workerChannelCustomizer(
+            ExecutorService scatterGatherExecutor) {
+
         return (target, builder) -> {
+            builder.executor(scatterGatherExecutor);
             builder.disableRetry();
             builder.compressorRegistry(CompressorRegistry.newEmptyInstance());
             builder.decompressorRegistry(DecompressorRegistry.emptyInstance().with(Codec.Identity.NONE, false));
