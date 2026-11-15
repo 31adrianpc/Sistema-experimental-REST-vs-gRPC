@@ -1,5 +1,7 @@
 package pe.edu.pucp.scattergather.e2e;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +48,10 @@ class ReferenceResponsesGeneratorIT {
     @EnabledIfSystemProperty(named = "e2e.regenerate", matches = "true")
     @DisplayName("Regenera el conjunto de respuestas de referencia desde el sistema desplegado")
     void regenerar() throws IOException {
+        // El archivo es el del nivel pequeno, el de R2. Con otro nivel se reescribiría con
+        // respuestas de varios cientos de kilobytes que ReferenceResponsesIT no compara.
+        assertTrue(DeployedPayload.esPequeno(),
+                "El conjunto de referencia solo se regenera con -De2e.payload=pequeno");
         List<ProductSummaryDTO> respuestas = new ArrayList<>();
         for (long productId : ReferenceSet.IDENTIFICADORES) {
             respuestas.add(DeployedSystem.resumenDe(productId));

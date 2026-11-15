@@ -26,10 +26,16 @@ import pe.edu.pucp.scattergather.domain.generator.InventoryInfoGenerator;
 @RequestMapping("/api/inventory")
 public class InventoryController {
 
+    private final InventoryInfoGenerator generator;
+
+    public InventoryController(InventoryInfoGenerator generator) {
+        this.generator = generator;
+    }
+
     @PostMapping(path = "/info",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public InventoryInfoDTO info(@RequestBody ProductRequestDTO request) {
-        return InventoryInfoGenerator.generate(request.productId());
+        return generator.generate(request.productId());
     }
 }

@@ -34,10 +34,16 @@ import pe.edu.pucp.scattergather.grpc.proto.conversion.ProtobufConverter;
 @GrpcService
 public class InventoryGrpcService extends InventoryServiceGrpc.InventoryServiceImplBase {
 
+    private final InventoryInfoGenerator generator;
+
+    public InventoryGrpcService(InventoryInfoGenerator generator) {
+        this.generator = generator;
+    }
+
     @Override
     public void info(ProductRequest request, StreamObserver<InventoryInfo> responseObserver) {
         ProductRequestDTO dto = ProtobufConverter.toDto(request);
-        responseObserver.onNext(ProtobufConverter.toMessage(InventoryInfoGenerator.generate(dto.productId())));
+        responseObserver.onNext(ProtobufConverter.toMessage(generator.generate(dto.productId())));
         responseObserver.onCompleted();
     }
 }

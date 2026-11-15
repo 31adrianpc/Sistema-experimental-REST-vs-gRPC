@@ -26,10 +26,16 @@ import pe.edu.pucp.scattergather.domain.generator.CatalogInfoGenerator;
 @RequestMapping("/api/catalog")
 public class CatalogController {
 
+    private final CatalogInfoGenerator generator;
+
+    public CatalogController(CatalogInfoGenerator generator) {
+        this.generator = generator;
+    }
+
     @PostMapping(path = "/info",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public CatalogInfoDTO info(@RequestBody ProductRequestDTO request) {
-        return CatalogInfoGenerator.generate(request.productId());
+        return generator.generate(request.productId());
     }
 }

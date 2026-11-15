@@ -15,6 +15,30 @@
 # (tarea 4.1.9), no forman parte del sistema medido y no difieren entre versiones, de modo que
 # se declaran completos, con su imagen o su construcción.
 
+# Entorno de los cuatro servicios. Está en un ancla propia porque la fusión de anclas de YAML
+# no mezcla mapas anidados: los workers, que añaden la variable del nivel de payload, la heredan
+# de aquí y no repiten los flags de la JVM.
+x-entorno-jvm: &entorno-jvm
+  # Flags de la JVM, los mismos en los ocho servicios. Sin ellos, la ergonomía de la JVM
+  # elegiría el recolector y el tamaño del heap según el límite del contenedor: con 1 GiB
+  # pasaría al recolector Serial, y el heap sería una fracción de la memoria que cambiaría
+  # con el límite. Se fijan G1 y un heap de 512 MiB, inicial y máximo iguales para que no
+  # crezca ni se contraiga durante la corrida, y la JVM termina ante un OutOfMemoryError en
+  # lugar de seguir en un estado degradado. Valores tentativos: WP 4.2 los confirma.
+  JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+
+# Entorno de los tres workers: el de los cuatro servicios y la etiqueta del nivel de payload
+# (tarea 5.2.2, entrada 3 de docs/decisiones-pendientes.md): pequeno, mediano o grande. Se
+# declara sin valor, de modo que Compose la toma del entorno de quien lo invoca: el registro de
+# ejecución la fija con la columna payload de la lista, y a mano se antepone a la orden, por
+# ejemplo SCATTERGATHER_PAYLOAD=pequeno docker compose -f deploy/docker-compose.rest.yml up -d.
+# No tiene valor por defecto: si falta, no llega al contenedor, y catalog e inventory no
+# arrancan, como tampoco con un valor que no sea un nivel. pricing la recibe pero no la lee, y
+# el orquestador no la recibe. No lleva «:?», que haría fallar también build, config y down.
+x-entorno-worker: &entorno-worker
+  <<: *entorno-jvm
+  SCATTERGATHER_PAYLOAD:
+
 # Lo que es igual en los cuatro servicios.
 x-servicio-medido: &servicio-medido
   # Memoria: 1 GiB por contenedor y sin swap. memswap_limit igual a mem_limit deja el
@@ -26,14 +50,7 @@ x-servicio-medido: &servicio-medido
   # reinicia solo enmascara fallos, y la tasa de error es un criterio de validez de las
   # corridas.
   restart: "no"
-  environment:
-    # Flags de la JVM, los mismos en los ocho servicios. Sin ellos, la ergonomía de la JVM
-    # elegiría el recolector y el tamaño del heap según el límite del contenedor: con 1 GiB
-    # pasaría al recolector Serial, y el heap sería una fracción de la memoria que cambiaría
-    # con el límite. Se fijan G1 y un heap de 512 MiB, inicial y máximo iguales para que no
-    # crezca ni se contraiga durante la corrida, y la JVM termina ante un OutOfMemoryError en
-    # lugar de seguir en un estado degradado. Valores tentativos: WP 4.2 los confirma.
-    JDK_JAVA_OPTIONS: "-XX:+UseG1GC -Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+  environment: *entorno-jvm
   # Revisión del repositorio de la que sale la imagen (tarea 4.1.12). Se combina con el
   # contexto y el Dockerfile que declara cada despliegue. El registro de ejecución se niega a
   # correr si la etiqueta de alguna imagen no es la revisión actual. El valor lo fija
@@ -66,14 +83,17 @@ services:
 
   catalog-service:
     <<: *servicio-medido
+    environment: *entorno-worker
     cpuset: "0-1"
 
   inventory-service:
     <<: *servicio-medido
+    environment: *entorno-worker
     cpuset: "2-3"
 
   pricing-service:
     <<: *servicio-medido
+    environment: *entorno-worker
     cpuset: "4-5"
 
   # Lector de cgroups (tarea 4.1.11): el observador del punto P3 del anexo H, que copia cada

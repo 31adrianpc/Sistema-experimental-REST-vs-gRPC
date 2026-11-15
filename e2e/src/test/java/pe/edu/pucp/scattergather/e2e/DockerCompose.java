@@ -37,11 +37,31 @@ final class DockerCompose {
         return Path.of(ARCHIVO).toAbsolutePath().normalize().toString();
     }
 
-    /** Comando para volver a ejecutar la suite contra el mismo archivo de Compose. */
+    /** Comando para volver a ejecutar la suite contra el mismo archivo de Compose y nivel. */
     static String comandoDeLaSuite() {
+        String nivel = " -D" + DeployedPayload.PROPIEDAD + "=" + nivelPedido();
         return System.getProperty("e2e.compose") == null
-                ? "./mvnw -B -Pe2e verify"
-                : "./mvnw -B -Pe2e verify -De2e.compose=" + ARCHIVO;
+                ? "./mvnw -B -Pe2e verify" + nivel
+                : "./mvnw -B -Pe2e verify -De2e.compose=" + ARCHIVO + nivel;
+    }
+
+    /**
+     * Comando para levantar el despliegue del archivo de Compose con el nivel de payload pedido.
+     * Sin la variable, catalog-service e inventory-service no arrancan.
+     */
+    static String comandoDeDespliegue() {
+        return "SCATTERGATHER_PAYLOAD=" + nivelPedido() + " docker compose -f " + rutaDelArchivo()
+                + " up -d --build";
+    }
+
+    private static String nivelPedido() {
+        return System.getProperty(DeployedPayload.PROPIEDAD, "<pequeno|mediano|grande>");
+    }
+
+    /** Registro completo de un servicio del despliegue, sin el prefijo de Compose. */
+    static String registroDe(String servicio) {
+        return salidaDe(List.of("docker", "compose", "-f", ARCHIVO, "logs", "--no-color",
+                "--no-log-prefix", servicio));
     }
 
     /**
@@ -73,13 +93,13 @@ final class DockerCompose {
 
                     Baja el despliegue en marcha y levanta el de ese archivo:
                       %s
-                      docker compose -f %s up -d --build
+                      %s
                     """.formatted(puerto,
                     encontrado.isEmpty() ? "ningún contenedor de Compose publica ese puerto" : encontrado,
                     esperado, rutaDelArchivo(),
                     encontrado.isEmpty() ? "(libera el puerto)"
                             : "docker compose -p " + encontrado.substring(0, encontrado.indexOf('/')) + " down",
-                    rutaDelArchivo()));
+                    comandoDeDespliegue()));
         }
     }
 

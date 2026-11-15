@@ -60,8 +60,9 @@ final class DeployedSystem {
     }
 
     /**
-     * Comprueba que el sistema responde antes de ejecutar ninguna prueba, y que quien responde
-     * es el despliegue del archivo de Compose con el que se invocó la suite.
+     * Comprueba que el sistema responde antes de ejecutar ninguna prueba, que quien responde es
+     * el despliegue del archivo de Compose con el que se invocó la suite, y que su nivel de
+     * payload es el de {@code -De2e.payload} ({@link DeployedPayload}).
      *
      * <p>Falla con instrucciones concretas en lugar de dejar que cada prueba se rompa por su
      * cuenta con una excepción de conexión, o que pase contra la versión equivocada.
@@ -82,15 +83,16 @@ final class DeployedSystem {
                         No hay nada escuchando en %s.
 
                         Estas pruebas NO levantan el sistema: lo dan por desplegado. Arráncalo con
-                          docker compose -f %s up -d --build
+                          %s
                         y vuelve a ejecutar
                           %s
-                        """.formatted(BASE_URL, DockerCompose.rutaDelArchivo(),
+                        """.formatted(BASE_URL, DockerCompose.comandoDeDespliegue(),
                         DockerCompose.comandoDeLaSuite()));
             }
             throw e;
         }
         DockerCompose.exigirQueElOrquestadorSeaDelDespliegue(URI.create(BASE_URL).getPort());
+        DeployedPayload.politica();
     }
 
     /**

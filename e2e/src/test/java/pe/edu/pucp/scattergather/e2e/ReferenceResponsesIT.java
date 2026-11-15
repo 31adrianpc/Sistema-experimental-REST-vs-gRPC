@@ -3,6 +3,7 @@ package pe.edu.pucp.scattergather.e2e;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.InputStream;
 import java.util.LinkedHashMap;
@@ -27,6 +28,10 @@ import pe.edu.pucp.scattergather.domain.dto.ProductSummaryDTO;
  * <p>Que ambas versiones reproduzcan este archivo es la evidencia de equivalencia funcional
  * exigida antes de comparar su rendimiento: si difirieran en los datos, comparar sus tiempos
  * no significaría nada.
+ *
+ * <p>El archivo es el del nivel de payload pequeno, con el que las respuestas son las de R2, y la
+ * prueba solo se ejecuta con ese nivel. Los niveles mediano y grande se verifican en
+ * {@link PayloadLevelResponsesIT}, sobre este mismo archivo.
  */
 class ReferenceResponsesIT {
 
@@ -35,6 +40,9 @@ class ReferenceResponsesIT {
     @BeforeAll
     static void prepararse() {
         DeployedSystem.exigirSistemaLevantado();
+        assumeTrue(DeployedPayload.esPequeno(),
+                "el conjunto de referencia es el del nivel pequeno; los demás niveles los verifica "
+                        + "PayloadLevelResponsesIT");
         referencia = cargar();
     }
 
@@ -60,7 +68,7 @@ class ReferenceResponsesIT {
                 }));
     }
 
-    private static Map<Long, ProductSummaryDTO> cargar() {
+    static Map<Long, ProductSummaryDTO> cargar() {
         try (InputStream entrada = ReferenceResponsesIT.class.getResourceAsStream(ReferenceSet.RECURSO)) {
             assertNotNull(entrada, () -> """
                     No se encontró el conjunto de referencia en el classpath (%s).

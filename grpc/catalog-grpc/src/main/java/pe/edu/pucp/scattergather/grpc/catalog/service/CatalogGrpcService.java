@@ -34,10 +34,16 @@ import pe.edu.pucp.scattergather.grpc.proto.conversion.ProtobufConverter;
 @GrpcService
 public class CatalogGrpcService extends CatalogServiceGrpc.CatalogServiceImplBase {
 
+    private final CatalogInfoGenerator generator;
+
+    public CatalogGrpcService(CatalogInfoGenerator generator) {
+        this.generator = generator;
+    }
+
     @Override
     public void info(ProductRequest request, StreamObserver<CatalogInfo> responseObserver) {
         ProductRequestDTO dto = ProtobufConverter.toDto(request);
-        responseObserver.onNext(ProtobufConverter.toMessage(CatalogInfoGenerator.generate(dto.productId())));
+        responseObserver.onNext(ProtobufConverter.toMessage(generator.generate(dto.productId())));
         responseObserver.onCompleted();
     }
 }
