@@ -259,6 +259,38 @@ class AssignmentTest(unittest.TestCase):
         self.assertIsNone(an.cpu_count(run_record.NOT_OBTAINED))
 
 
+class InconsistentMemoryTest(unittest.TestCase):
+    """Lecturas de memoria inconsistentes (tarea 5.3.1): (anon + kernel + sock) − current por encima
+    de 1 MiB en la misma pasada."""
+
+    MIB = an.MIB
+
+    def fields(self, anon, kernel, sock, current):
+        return {"anon": anon, "file": 0, "kernel": kernel, "sock": sock, "current": current}
+
+    def test_reading_that_meets_the_condition(self):
+        # La pasada de v531-p0020: sock de 397 MiB con memory.current de 609 MiB.
+        reading = self.fields(603 * self.MIB, 3 * self.MIB, 397 * self.MIB, 609 * self.MIB)
+        self.assertTrue(an.inconsistent_memory(reading))
+        self.assertIsNone(an.memory_in_use(reading))
+
+    def test_reading_that_does_not(self):
+        reading = self.fields(603 * self.MIB, 3 * self.MIB, 1 * self.MIB, 609 * self.MIB)
+        self.assertFalse(an.inconsistent_memory(reading))
+        self.assertEqual(an.memory_in_use(reading), 607 * self.MIB)
+        # Justo en el umbral, 1 MiB exacto, no se marca: la condición es «más de 1 MiB».
+        edge = self.fields(600 * self.MIB, 0, 0, 599 * self.MIB)
+        self.assertFalse(an.inconsistent_memory(edge))
+        # Sin memory.current no se puede decidir y la lectura se conserva.
+        unknown = {"anon": 900 * self.MIB, "kernel": 0, "sock": 0}
+        self.assertFalse(an.inconsistent_memory(unknown))
+        self.assertEqual(an.memory_in_use(unknown), 900 * self.MIB)
+
+    def test_fewer_replicas_are_counted(self):
+        self.assertEqual(an.seconds_with_fewer_replicas([[1, 2, 3], [1, None, 3], [1, 2]]), 2)
+        self.assertEqual(an.average_trajectories([[1, 2, 3], [3, None, 5]]), [2, 2, 4])
+
+
 class SeriesTest(unittest.TestCase):
     """Una serie sintética de dos corridas, una con captura y otra sin ella, de extremo a
     extremo: lo que se calcula de cada una y que la corrida sin captura lleva «-»."""
@@ -269,6 +301,7 @@ class SeriesTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.runs = Path(self.dir.name)
+        self.spike = False
 
     def make_run(self, position, capture, payload="base"):
         run_id = f"t-p{position:04d}-rest-c2-{payload}-r1"
@@ -314,8 +347,12 @@ class SeriesTest(unittest.TestCase):
                         for field, value in (("anon", mem), ("file", 0), ("kernel", an.MIB),
                                              ("sock", 4096)):
                             f.write(f"{run_id},{t},{c},memory.stat,{field},{value}\n")
-                        f.write(f"{run_id},{t},{c},memory.current,current,"
-                                f"{mem + an.MIB + 4096 + 8192}\n")
+                        current = mem + an.MIB + 4096 + 8192
+                        if (self.spike and c == "orchestrator-service" and k == 2):
+                            # Pasada de +1,8 s, en la fase: sock de 300 MiB que memory.current no
+                            # refleja. Lectura inconsistente, que se excluye.
+                            f.write(f"{run_id},{t},{c},memory.stat,sock,{300 * an.MIB}\n")
+                        f.write(f"{run_id},{t},{c},memory.current,current,{current}\n")
             with open(run_dir / f"orquestador_{run_id}.csv", "w") as f:
                 f.write("id_corrida,t_us,metrica,etiquetas,valor\n")
                 for k in range(5):
@@ -446,6 +483,44 @@ class SeriesTest(unittest.TestCase):
         self.assertEqual(payloads, {"pequeno", "grande"})
         with open(out_dir / "bytes_k6.csv") as f:
             self.assertEqual([r["payload"] for r in csv.DictReader(f)], ["grande", "pequeno"])
+
+    def test_inconsistent_reading_is_excluded_everywhere(self):
+        """Una lectura inconsistente del orquestador en la fase: fuera de su media y su máximo, de
+        la suma de servicios y de la trayectoria, y contada en comprobaciones.csv."""
+        self.spike = True
+        rows = [self.make_run(1, "si")]
+        (self.runs / "t").mkdir()
+        with open(self.runs / "t" / "corridas.csv", "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=run_record.CORRIDAS_HEADER,
+                                    lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(an.main(["t", "--runs-dir", str(self.runs)]), 0)
+        out_dir = self.runs / "t" / "analisis"
+        with open(out_dir / "resumen_corridas.csv") as f:
+            (summary,) = list(csv.DictReader(f))
+        # Fase: pasadas de +1,8 y +2,8 s. La de +1,8 queda fuera: solo la de +2,8 s, con 103 MiB de
+        # anon, 1 MiB de kernel y 4 KiB de sock.
+        self.assertEqual(summary["mem_media_mib_orquestador"], f"{104 + 4096 / an.MIB:.3f}")
+        self.assertEqual(summary["mem_max_mib_orquestador"], f"{104 + 4096 / an.MIB:.3f}")
+        self.assertEqual(summary["mem_media_mib_catalogo"], f"{103.5 + 4096 / an.MIB:.3f}")
+        with open(out_dir / "comprobaciones.csv") as f:
+            (checks,) = list(csv.DictReader(f))
+        self.assertEqual(checks["lecturas_memoria_excluidas_orquestador"], "1")
+        self.assertEqual(checks["lecturas_memoria_excluidas_catalogo"], "0")
+        run = an.load_series(self.runs, "t")[0]
+        # La suma de servicios solo con la pasada de +2,8 s, la pasada entera: cuatro servicios de
+        # 103 MiB de anon, 1 MiB de kernel y 4 KiB de sock.
+        self.assertAlmostEqual(run.memory_sum_mean, 4 * (104 * an.MIB + 4096))
+        # Trayectoria: la pasada de +1,8 s cae en el segundo 1, que se queda sin dato.
+        self.assertIsNone(run.trajectory_mem["orchestrator-service"][1])
+        self.assertIsNotNone(run.trajectory_mem["catalog-service"][1])
+        with open(out_dir / "calentamiento.csv") as f:
+            fewer = {r["trayectoria"]: r["segundos_con_menos_replicas"]
+                     for r in csv.DictReader(f) if r["version"] == "rest"}
+        self.assertEqual(fewer["mem_mib_orquestador"], "1")
+        self.assertEqual(fewer["mem_mib_catalogo"], "0")
 
 
 if __name__ == "__main__":

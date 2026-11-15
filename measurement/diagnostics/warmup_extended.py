@@ -20,7 +20,9 @@ las réplicas del tiempo medio de respuesta y de la memoria de cada servicio. Pa
   rc(l) con l_max = longitud − EXTENDED_TAIL_S;
 - rc(l) cada 10 s, de 0 a l_max;
 - el codo de la regla oficial, tal como está, aplicada a los primeros OFFICIAL_LENGTH_S segundos
-  de la trayectoria: los 55 s de calentamiento y los 60 s de medición de R5.
+  de la trayectoria: los 55 s de calentamiento y los 60 s de medición de R5;
+- los segundos promediados con menos réplicas, como en calentamiento.csv: las lecturas de memoria
+  inconsistentes se excluyen igual que en el análisis de la serie.
 
 Escribe en runs/<serie>/diagnostico_calentamiento/calentamiento_extendido.csv y no modifica nada
 de lo leído. No es parte del análisis oficial de la serie.
@@ -87,6 +89,7 @@ def diagnose(runs):
             rows.append({
                 "version": version, "concurrencia": concurrency, "payload": payload,
                 "trayectoria": name, "replicas": len(group), "segundos": len(averaged),
+                "segundos_con_menos_replicas": an.seconds_with_fewer_replicas(per_run),
                 "l_max_extendido": len(curve) - 1, "codo_extendido": an.knee(rc),
                 "codo_oficial_115": official_knee(averaged),
                 "rc": {l: rc[l] for l in range(0, len(rc), RC_STEP_S)},
@@ -97,12 +100,14 @@ def diagnose(runs):
 def write(rows, path):
     steps = sorted({l for row in rows for l in row["rc"]})
     header = ["version", "concurrencia", "payload", "trayectoria", "replicas", "segundos",
-              "l_max_extendido", "codo_extendido", "codo_oficial_115"]
+              "segundos_con_menos_replicas", "l_max_extendido", "codo_extendido",
+              "codo_oficial_115"]
     header += [f"rc_l{l}" for l in steps]
     table = []
     for row in rows:
         table.append([row["version"], row["concurrencia"], row["payload"], row["trayectoria"],
-                      row["replicas"], row["segundos"], row["l_max_extendido"],
+                      row["replicas"], row["segundos"], row["segundos_con_menos_replicas"],
+                      row["l_max_extendido"],
                       "sin codo" if row["codo_extendido"] is None else row["codo_extendido"],
                       "sin codo" if row["codo_oficial_115"] is None else row["codo_oficial_115"]]
                      + [an.fmt(row["rc"].get(l), 5) for l in steps])

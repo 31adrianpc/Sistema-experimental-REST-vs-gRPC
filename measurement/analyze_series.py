@@ -22,7 +22,13 @@ Convenciones:
   pasada del lector dentro de la fase, entre el tiempo transcurrido entre ellas y el número de CPU
   de su conjunto (cpuset.cpus.effective, de los metadatos). La demanda de CPU es esa CPU por
   segundo entre X, en ms por solicitud 200.
-- La memoria de un servicio es anon + kernel + sock de memory.stat (entrada 18). Su media y su
+- La memoria de un servicio es anon + kernel + sock de memory.stat (entrada 18).
+- Lecturas de memoria inconsistentes (tarea 5.3.1): una pasada de un servicio en que
+  (anon + kernel + sock) − memory.current supera INCONSISTENT_MEMORY_BYTES. Se excluye de todos los
+  cálculos que usan esa lectura: la media y el máximo de la memoria del servicio; la suma de
+  servicios, de la que se excluye la pasada entera, porque exige los cuatro servicios en la misma
+  pasada; y la trayectoria de memoria del servicio en el calentamiento, en la que el promedio de
+  ese segundo usa solo las réplicas con lectura válida. No invalida la corrida. Su media y su
   máximo son de la fase; memory.current, sock y memory.current − (anon + file + kernel + sock),
   de todas las pasadas de la corrida, como el rango del heap usado del orquestador, de todas sus
   lecturas. La media del fan-out es el aumento de _sum entre el de _count entre la primera y la
@@ -49,7 +55,8 @@ Archivos:
 4. varianza.csv: media, desviación y coeficiente de variación entre réplicas, por celda.
 5. indicador_r4.csv: las comprobaciones de captura de cada corrida con captura.
 6. comprobaciones.csv (tarea 5.3.1): una fila por corrida, con las respuestas 200 de la fase de
-   medición y si son menos de MIN_OK_REQUESTS, y los bytes que k6 recibe por iteración en la fase.
+   medición y si son menos de MIN_OK_REQUESTS, los bytes que k6 recibe por iteración en la fase y
+   las lecturas de memoria inconsistentes excluidas de cada servicio, en toda la corrida.
    La primera es una comprobación propia, no un criterio de validez: no invalida nada.
 7. bytes_k6.csv (tarea 5.3.1): los bytes por iteración de k6 por versión y nivel de payload, sobre
    las corridas válidas: mínimo, media y máximo. Es el tamaño del tramo del orquestador a k6, que
@@ -110,6 +117,11 @@ HEAP_USED = ("scattergather_heap_used_bytes", run_checks.NO_LABELS)
 # Comprobación propia de la tarea 5.3.1: una corrida con menos respuestas 200 que esto en la fase de
 # medición se señala en comprobaciones.csv. No es un criterio de validez.
 MIN_OK_REQUESTS = 10_000
+
+# Lectura de memoria inconsistente (tarea 5.3.1): (anon + kernel + sock) − memory.current por encima
+# de esto, en la misma pasada. En v422 y v531 la diferencia es negativa en todas las pasadas salvo
+# dos, de 21 y 395 MiB, con un sock de 22 y 397 MiB.
+INCONSISTENT_MEMORY_BYTES = MIB
 
 # Métrica de k6 con los bytes recibidos en cada iteración, en la salida en bruto.
 K6_DATA_RECEIVED = "data_received"
@@ -296,6 +308,15 @@ def in_phase(t_us, start_us, end_us):
     return start_us <= t_us < end_us
 
 
+def seconds_with_fewer_replicas(trajectories):
+    """Segundos de average_trajectories que se promediaron con menos réplicas que trayectorias,
+    por un segundo sin dato en alguna: una lectura excluida o una pasada que no cayó en él."""
+    length = max((len(t) for t in trajectories), default=0)
+    return sum(1 for second in range(length)
+               if sum(1 for t in trajectories if second < len(t) and t[second] is not None)
+               < len(trajectories))
+
+
 def average_trajectories(trajectories):
     """Promedio segundo a segundo de varias trayectorias, con los segundos que tengan dato."""
     length = max((len(t) for t in trajectories), default=0)
@@ -397,11 +418,23 @@ def read_containers(path):
 
 
 def memory_in_use(fields):
-    """anon + kernel + sock de una pasada (entrada 18), o None si falta algún campo."""
+    """anon + kernel + sock de una pasada (entrada 18), o None si falta algún campo o la lectura
+    es inconsistente."""
     try:
-        return fields["anon"] + fields["kernel"] + fields["sock"]
+        value = fields["anon"] + fields["kernel"] + fields["sock"]
     except KeyError:
         return None
+    return None if inconsistent_memory(fields) else value
+
+
+def inconsistent_memory(fields):
+    """Si (anon + kernel + sock) − memory.current de la pasada supera INCONSISTENT_MEMORY_BYTES.
+    Sin alguno de los cuatro valores no se puede decidir, y la lectura no se marca."""
+    try:
+        excess = fields["anon"] + fields["kernel"] + fields["sock"] - fields["current"]
+    except KeyError:
+        return False
+    return excess > INCONSISTENT_MEMORY_BYTES
 
 
 class Run:
@@ -478,6 +511,7 @@ class Run:
         self.memory = {}
         self.memory_sum_mean = None
         self.trajectory_mem = {}
+        self.excluded_readings = {}
         if self.containers is not None:
             self.compute_containers()
         self.fanout_ms = self.heap_min = self.heap_max = None
@@ -507,6 +541,7 @@ class Run:
             passes = self.containers.get(service)
             if not passes:
                 continue
+            self.excluded_readings[service] = sum(inconsistent_memory(f) for f in passes.values())
             in_use = [memory_in_use(f) for t, f in passes.items() if in_phase(t, self.m0, self.m1)]
             in_use = [v for v in in_use if v is not None]
             residue = [f["current"] - (f["anon"] + f["file"] + f["kernel"] + f["sock"])
@@ -681,8 +716,8 @@ def warmup(runs, out_dir):
             k = knee([rc for _, _, rc in curve])
             knees.append(((version, concurrency, payload, name), k))
             summary_rows.append([version, concurrency, payload, name, len(group), len(averaged),
-                                 len(curve) - 1, NA if k is None else k,
-                                 "" if k is not None else "sin codo"])
+                                 seconds_with_fewer_replicas(per_run), len(curve) - 1,
+                                 NA if k is None else k, "" if k is not None else "sin codo"])
             columns[name] = (per_run, averaged)
             curves[name] = curve
         header = ["segundo"]
@@ -713,11 +748,11 @@ def warmup(runs, out_dir):
         if present:
             note += (f"; máximo de los que tienen codo: {max(present)} s, redondeado "
                      f"{proposed_warmup(present)} s")
-    summary_rows.append(["propuesto", "", "", "", "", "", "",
+    summary_rows.append(["propuesto", "", "", "", "", "", "", "",
                          "indeterminado" if proposal is None else proposal, note])
     write_csv(out_dir / "calentamiento.csv",
               ["version", "concurrencia", "payload", "trayectoria", "replicas", "segundos",
-               "l_max", "codo_s", "nota"], summary_rows)
+               "segundos_con_menos_replicas", "l_max", "codo_s", "nota"], summary_rows)
     return knees, proposal, note
 
 
@@ -823,11 +858,13 @@ def checks(runs, out_dir):
         rows.append([run.id, run.version, run.concurrency, run.payload, run.capture,
                      fmt(run.valid), fmt(ok), fmt(below),
                      fmt(b and b["n"]), fmt(b and b["min"]),
-                     fmt(b["sum"] / b["n"] if b and b["n"] else None, 2), fmt(b and b["max"])])
+                     fmt(b["sum"] / b["n"] if b and b["n"] else None, 2), fmt(b and b["max"])]
+                    + [fmt(run.excluded_readings.get(s)) for s in SERVICES])
     write_csv(out_dir / "comprobaciones.csv",
               ["id_corrida", "version", "concurrencia", "payload", "captura", "valida",
                "solicitudes_200_medicion", f"menos_de_{MIN_OK_REQUESTS}", "iteraciones_k6",
-               "bytes_k6_min", "bytes_k6_media", "bytes_k6_max"], rows)
+               "bytes_k6_min", "bytes_k6_media", "bytes_k6_max"]
+              + [f"lecturas_memoria_excluidas_{LABELS[s]}" for s in SERVICES], rows)
     return few
 
 
