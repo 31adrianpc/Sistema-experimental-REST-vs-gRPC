@@ -1,0 +1,65 @@
+# generador: measurement/make_run_list.py
+# semilla: 2026111603
+# versiones: rest,grpc
+# concurrencias: 1,10,50
+# payloads: pequeno,mediano,grande
+# replicas_por_bloque: 3
+# bloques: 1
+# primera_replica: 7
+# primera_posicion: 109
+# orden: ordenada por versión > concurrencia > payload > réplica, en el orden de los argumentos; random.Random(semilla).shuffle de cada bloque, del primero al último
+version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura
+rest,50,grande,9,109,140,60,10,si
+grpc,50,grande,9,110,140,60,10,si
+grpc,50,mediano,9,111,140,60,10,si
+grpc,10,mediano,8,112,140,60,10,si
+rest,1,pequeno,9,113,140,60,10,si
+rest,1,pequeno,7,114,140,60,10,si
+grpc,1,grande,9,115,140,60,10,si
+rest,50,pequeno,8,116,140,60,10,si
+rest,1,mediano,7,117,140,60,10,si
+grpc,1,grande,7,118,140,60,10,si
+rest,50,grande,7,119,140,60,10,si
+grpc,1,mediano,9,120,140,60,10,si
+rest,1,grande,8,121,140,60,10,si
+rest,50,pequeno,7,122,140,60,10,si
+rest,50,mediano,9,123,140,60,10,si
+grpc,10,grande,9,124,140,60,10,si
+rest,10,grande,9,125,140,60,10,si
+grpc,10,grande,8,126,140,60,10,si
+rest,10,mediano,8,127,140,60,10,si
+grpc,1,mediano,8,128,140,60,10,si
+grpc,50,pequeno,9,129,140,60,10,si
+rest,10,grande,8,130,140,60,10,si
+grpc,10,pequeno,7,131,140,60,10,si
+grpc,10,pequeno,8,132,140,60,10,si
+rest,50,pequeno,9,133,140,60,10,si
+grpc,10,mediano,7,134,140,60,10,si
+rest,10,mediano,7,135,140,60,10,si
+grpc,1,grande,8,136,140,60,10,si
+rest,1,pequeno,8,137,140,60,10,si
+rest,1,mediano,9,138,140,60,10,si
+grpc,50,mediano,8,139,140,60,10,si
+rest,10,mediano,9,140,140,60,10,si
+rest,50,mediano,8,141,140,60,10,si
+grpc,10,pequeno,9,142,140,60,10,si
+grpc,50,grande,8,143,140,60,10,si
+rest,1,grande,9,144,140,60,10,si
+grpc,50,mediano,7,145,140,60,10,si
+grpc,50,pequeno,7,146,140,60,10,si
+grpc,50,grande,7,147,140,60,10,si
+grpc,10,mediano,9,148,140,60,10,si
+grpc,1,pequeno,7,149,140,60,10,si
+rest,10,pequeno,9,150,140,60,10,si
+grpc,1,pequeno,9,151,140,60,10,si
+rest,10,grande,7,152,140,60,10,si
+rest,1,grande,7,153,140,60,10,si
+grpc,10,grande,7,154,140,60,10,si
+grpc,1,pequeno,8,155,140,60,10,si
+grpc,50,pequeno,8,156,140,60,10,si
+rest,50,mediano,7,157,140,60,10,si
+rest,1,mediano,8,158,140,60,10,si
+grpc,1,mediano,7,159,140,60,10,si
+rest,10,pequeno,7,160,140,60,10,si
+rest,50,grande,8,161,140,60,10,si
+rest,10,pequeno,8,162,140,60,10,si
