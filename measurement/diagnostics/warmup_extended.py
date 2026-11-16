@@ -16,8 +16,8 @@ concurrencia y payload), con las corridas válidas con captura, el promedio segu
 las réplicas del tiempo medio de respuesta y de la memoria de cada servicio. Para cada una:
 
 - el codo extendido: la regla de analyze_series.knee —codo 0 si |rc| < 0,01 en todo [0, l_max];
-  si no, el menor l con |rc(l)| ≥ 0,99 · |rc(l_max)|, aceptado si l ≤ l_max − 5— sobre la curva
-  rc(l) con l_max = longitud − EXTENDED_TAIL_S;
+  si no, el menor l con |rc(l_max) − rc(l)| ≤ máx(0,01 · |rc(l_max)|, 0,001), aceptado si
+  l ≤ l_max − 5— sobre la curva rc(l) con l_max = longitud − EXTENDED_TAIL_S;
 - rc(l) cada 10 s, de 0 a l_max;
 - el codo de la regla oficial, tal como está, aplicada a los primeros OFFICIAL_LENGTH_S segundos
   de la trayectoria: los 55 s de calentamiento y los 60 s de medición de R5;

@@ -158,13 +158,28 @@ class WarmupTest(unittest.TestCase):
         self.assertEqual([(l, m) for l, m, _ in curve], [(0, 3.0), (1, 3.0), (2, 2.0)])
 
     def test_a_small_linear_rise_then_plateau(self):
-        """(a) Subida lineal del 6 % hasta l = 19 y meseta, en 40 s (l_max = 30): codo 18 ± 1.
-        La regla anterior, con un umbral absoluto de 0,01 sobre rc, lo detectaba demasiado
-        pronto."""
+        """(a) Subida lineal del 6 % hasta l = 19 y meseta, en 40 s (l_max = 30).
+
+        Se comprueba la propiedad de la regla, no un valor fijo: el codo no pasa del final de la
+        subida; es el menor l con |rc(30) − rc(l)| ≤ máx(0,01 · |rc(30)|, 0,001); y aquí esa
+        tolerancia es el piso absoluto, porque el 1 % de |rc(30)| es menor que 0,001.
+
+        Con el piso, el codo de una subida gradual puede caer antes de que la subida termine:
+        cuando lo que queda de ella mueve la media menos de un 0,1 %, ese resto ya no cuenta como
+        transitorio. Con el criterio anterior al piso, el codo de esta trayectoria caía al final
+        de la subida."""
         trajectory = [100 * (1 + 0.06 * min(i, 19) / 19) for i in range(40)]
         curve = an.deletion_curve(trajectory)
         self.assertEqual(curve[-1][0], 30)
-        self.assertLessEqual(abs(an.knee([rc for _, _, rc in curve]) - 18), 1)
+        rc = [rc for _, _, rc in curve]
+        k = an.knee(rc)
+        tolerance = max(an.KNEE_TOLERANCE * abs(rc[30]), an.KNEE_ABSOLUTE_FLOOR)
+        self.assertEqual(tolerance, an.KNEE_ABSOLUTE_FLOOR)
+        self.assertIsNotNone(k)
+        self.assertGreater(k, 0)
+        self.assertLessEqual(k, 19)
+        self.assertLessEqual(abs(rc[30] - rc[k]), tolerance)
+        self.assertGreater(abs(rc[30] - rc[k - 1]), tolerance)
 
     def test_a_prime_same_rise_in_90_s_is_no_transient(self):
         """(a') La misma subida en 90 s (l_max = 60) mueve la media menos de un 1 %
@@ -176,7 +191,8 @@ class WarmupTest(unittest.TestCase):
 
     def test_b_large_early_drop(self):
         """(b) Caída grande concentrada al principio: codo en el fin de la caída, l = 5.
-        media_0 = 270/90 = 3; rc(4) = (90/86)/3 − 1 = −0,651 < 0,99 · 2/3; rc(5) = rc(60)."""
+        media_0 = 270/90 = 3; rc(60) = −2/3; rc(4) = (90/86)/3 − 1 = −0,651, a 0,016 de rc(60),
+        más que la tolerancia, 0,01 · 2/3 = 0,0067; rc(5) = rc(60)."""
         trajectory = [100.0, 50.0, 20.0, 10.0, 5.0] + [1.0] * 85
         self.assertEqual(self.knee_of(trajectory), 5)
 
@@ -187,9 +203,25 @@ class WarmupTest(unittest.TestCase):
         self.assertEqual(self.knee_of(trajectory), 0)
 
     def test_d_continuous_ramp(self):
-        """(d) Rampa continua: rc(l) = l/89, el 99 % de rc(60) se alcanza en l = 60 > 55: sin
-        codo."""
+        """(d) Rampa continua: rc no se estabiliza, y no queda a menos del 1 % de rc(60) hasta
+        l = 60 > 55: sin codo."""
         self.assertIsNone(self.knee_of([float(i) for i in range(90)]))
+
+    def test_e_step_then_slow_drift_below_the_floor(self):
+        """(e) Escalón de 110 a 100 durante 20 s, seguido de una deriva lenta que baja la media un
+        0,095 % en los 95 s siguientes, en 115 s (l_max = 60): por debajo del piso absoluto de un
+        0,1 %, la deriva no retrasa el codo, que queda en el final del escalón."""
+        trajectory = [110.0 if i < 20 else 100.0 - 0.095 * (i - 20) / 94 for i in range(115)]
+        curve = an.deletion_curve(trajectory)
+        self.assertEqual(curve[-1][0], 60)
+        rc = [rc for _, _, rc in curve]
+        # La tolerancia es el piso: el 1 % de |rc(60)| es menor.
+        self.assertLess(an.KNEE_TOLERANCE * abs(rc[-1]), an.KNEE_ABSOLUTE_FLOOR)
+        self.assertLessEqual(abs(an.knee(rc) - 20), 2)
+
+    def test_absolute_floor_is_one_per_mille(self):
+        self.assertEqual(an.KNEE_ABSOLUTE_FLOOR, 0.001)
+        self.assertEqual(an.KNEE_TOLERANCE, 0.01)
 
     def test_proposed_warmup(self):
         self.assertEqual(an.proposed_warmup([12, 4, 17]), 20)

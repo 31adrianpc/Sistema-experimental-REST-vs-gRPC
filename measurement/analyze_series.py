@@ -129,14 +129,22 @@ K6_DATA_RECEIVED = "data_received"
 PERCENTILES = (50, 90, 95, 99)
 
 # Eliminación de datos iniciales (Jain, 1991, pp. 424–426) y regla del codo (decisión del autor,
-# 26 oct 2026): el codo es el menor l en [0, l_max] con |rc(l)| ≥ 0,99 · |rc(l_max)|, un umbral
-# proporcional al tamaño del transitorio; si |rc| < 0,01 en todo [0, l_max], no hay transitorio y
-# el codo es 0; si el codo pasa de l_max − 5, la trayectoria no se estabilizó y no hay codo. Los
-# umbrales son una elección propia: Jain presenta los métodos como heurísticos (p. 423).
+# 26 oct 2026; piso absoluto, tarea 5.3.1): el codo es el menor l en [0, l_max] con
+# |rc(l_max) − rc(l)| ≤ máx(KNEE_TOLERANCE · |rc(l_max)|, KNEE_ABSOLUTE_FLOOR): lo que le queda
+# por recorrer a rc hasta su valor final es a lo sumo un 1 % del transitorio, o el piso absoluto
+# si ese 1 % es menor. Si |rc| < 0,01 en todo [0, l_max], no hay transitorio y el codo es 0; si el
+# codo pasa de l_max − 5, la trayectoria no se estabilizó y no hay codo. Los umbrales son una
+# elección propia: Jain presenta los métodos como heurísticos (p. 423).
 # l_max = 60, o la longitud de la trayectoria menos 10 si es más corta.
 MAX_DELETED_S = 60
 TAIL_KEPT_S = 10
-KNEE_FRACTION = 0.99
+# Lo que rc puede tener aún por recorrer en el codo, como fracción de |rc(l_max)|: un 1 % del
+# transitorio. Sustituye al criterio anterior, |rc(l)| ≥ 0,99 · |rc(l_max)|.
+KNEE_TOLERANCE = 0.01
+# Piso absoluto de esa tolerancia (tarea 5.3.1): el cambio residual tolerado en la media, un 0,1 %
+# de la media. Sin él, en un transitorio pequeño, el 1 % de |rc(l_max)| exigiría detener derivas
+# lentas de una fracción de un 0,1 %, y el codo caería al final de la deriva y no del transitorio.
+KNEE_ABSOLUTE_FLOOR = 0.001
 NO_TRANSIENT = 0.01
 KNEE_MARGIN_S = 5
 WARMUP_ROUNDING_S = 5
@@ -273,16 +281,17 @@ def deletion_curve(trajectory, l_max=None):
 
 def knee(rc):
     """Codo de la curva rc(l), l = 0…l_max (la lista entera): el menor l con
-    |rc(l)| ≥ 0,99 · |rc(l_max)|. 0 si |rc| < 0,01 en todo [0, l_max]: sin transitorio. None si
-    el codo pasa de l_max − 5, o si no hay curva: la trayectoria no se estabilizó.
+    |rc(l_max) − rc(l)| ≤ máx(0,01 · |rc(l_max)|, 0,001). 0 si |rc| < 0,01 en todo [0, l_max]:
+    sin transitorio. None si el codo pasa de l_max − 5, o si no hay curva: la trayectoria no se
+    estabilizó.
     """
     if not rc or any(v is None for v in rc):
         return None
     l_max = len(rc) - 1
     if max(abs(v) for v in rc) < NO_TRANSIENT:
         return 0
-    target = KNEE_FRACTION * abs(rc[l_max])
-    found = next(l for l, v in enumerate(rc) if abs(v) >= target)
+    tolerance = max(KNEE_TOLERANCE * abs(rc[l_max]), KNEE_ABSOLUTE_FLOOR)
+    found = next(l for l, v in enumerate(rc) if abs(rc[l_max] - v) <= tolerance)
     return None if found > l_max - KNEE_MARGIN_S else found
 
 
