@@ -76,8 +76,9 @@ de hilos virtuales más que uno gRPC (38–40 frente a 2), por la compensación 
 
 ## 3. Mecanismo de variación del tamaño de payload
 
-**Estado:** no decidido
-**Momento:** tarea 5.2.2 (26 oct – 1 nov 2026).
+**Estado:** cerrada. Decidido en el anexo J e implementado en la tarea 5.2.2, en `c688445`
+(15 nov 2026); verificado sobre `ef64083`
+**Momento:** tarea 5.2.2.
 
 El experimento requiere al menos tres tamaños de payload. El Anexo D fija DTOs planos y un
 `ProductRequestDTO` que contiene únicamente el `productId`, por lo que el tamaño debe
@@ -109,6 +110,49 @@ Dado que en *scatter-gather* el tiempo total lo determina la llamada más lenta,
 significa que la variación de tamaño actuaría sobre una sola de las tres ramas del
 fan-out. Debe decidirse explícitamente si eso es aceptable o si el mecanismo debe hacer
 crecer las tres respuestas de forma proporcional.
+
+
+**Decisión (anexo J; implementada en la tarea 5.2.2, `c688445`, 15 nov 2026): relleno de campos
+escalares.** Cada nivel de payload añade un mismo número Δ de caracteres ASCII deterministas al
+final de dos campos, `description` (`CatalogInfoDTO`) y `warehouse` (`InventoryInfoDTO`), sin
+truncar el valor de partida. `name`, `category` y la respuesta de pricing no cambian.
+
+| Nivel | Δ (caracteres) |
+|---|---|
+| `pequeno` | 0 |
+| `mediano` | 10 000 |
+| `grande` | 100 000 |
+
+- **Con Δ = 0 las respuestas son idénticas byte a byte a las anteriores.** La prueba de huella de
+  `domain` compara la salida de catálogo e inventario con la de `8023451` para los identificadores
+  de −1000 a 1000 y seis extremos.
+- **El tamaño no depende del `productId` ni del almacén:** las longitudes de partida son fijas,
+  32 y 9 caracteres, y Δ es constante en cada nivel.
+- **Punto único de cambio (CLAUDE.md, §6):** `PayloadSizePolicy`. Contiene la tabla de niveles y
+  el texto de relleno, y añade el relleno con `grow()`, un método distinto de `text()`, para que
+  `name` no crezca. El relleno se construye una vez, al crear la política: es una constante del
+  nivel y no una caché, porque el costo por solicitud es constante y no depende de las solicitudes
+  anteriores. Catálogo e inventario concatenan el relleno en cada solicitud, de modo que las dos
+  ramas que crecen hacen el mismo trabajo. Sus generadores reciben la política en el constructor;
+  el de precios sigue siendo estático.
+- **Señal del nivel:** la variable de entorno `SCATTERGATHER_PAYLOAD`, declarada sin valor en
+  `deploy/compose.common.yml` para los tres workers de las dos versiones. Sin ella, o con un valor
+  que no sea un nivel, catalog e inventory no arrancan, y escriben al arrancar
+  `Nivel de payload: etiqueta=<nivel> delta=<Δ>`. pricing la recibe y no la lee. El registro de
+  ejecución pasa la etiqueta de la columna `payload` y aborta la corrida si la línea no coincide
+  (entrada 37).
+- **Respuesta a la restricción de la tarea 2.1.3:** el mecanismo hace crecer dos de las tres ramas
+  del fan-out, catalog e inventory. `warehouse` crece aunque sea un código de ancho fijo, porque el
+  relleno va detrás del código. pricing no crece, porque no tiene ningún campo de texto. Se declara
+  como característica del diseño.
+
+**Evidencia.**
+- Pruebas unitarias de `domain` y suite e2e de R2 en las dos versiones y los tres niveles, sobre
+  `ef64083`. En mediano y grande, la suite compara las respuestas con la referencia de R2 más el
+  relleno, y campo por campo con los generadores de `domain`.
+- Contenido de `domain` idéntico en las ocho imágenes, `cc220afce77a5649…`, con la misma suma del
+  jar, `1cfd7398118166a8…` (entrada 17).
+- Tamaños de los mensajes internos en la entrada 11.
 
 ---
 
@@ -621,9 +665,10 @@ resultado registrado aquí.
 
 ## 10. Calentamiento previo a la medición
 
-**Estado:** método decidido en R3 (5 oct 2026) y concretado en la tarea 4.2.1 (entrada 37);
-duración fijada en 55 s para R5 y R6 con la sesión preliminar `v422` (27 oct 2026); queda para
-WP 5.2 la inactividad de los canales gRPC entre escenarios
+**Estado:** cerrada (15 nov 2026). Método decidido en R3 (5 oct 2026) y concretado en la tarea
+4.2.1 (entrada 37); duración fijada en 55 s con `v422` (27 oct 2026) y sustituida por **140 s para
+R6** (D7, 15 nov 2026), con el piso absoluto y el diagnóstico extendido de la tarea 5.3.1
+(entrada 37); la inactividad de los canales gRPC entre escenarios no se da
 **Momento:** R4, réplicas preliminares, para medir la duración del calentamiento; WP 5.2 para
 fijarla en los escenarios.
 
@@ -691,12 +736,24 @@ cambiarla a la vista de los datos. El cierre se mantiene en 10 s. Los codos y lo
 están en la entrada 37. Se aplica igual en las dos versiones; si R5 elige niveles fuera de 1–50,
 se vuelve a comprobar (entrada 37, limitación de la decisión 6).
 
+
+**Duración para R6: 140 s (D7, 15 nov 2026).** Sustituye a los 55 s de `v422`. La fijan la regla
+del codo con el piso absoluto de la tarea 5.3.1 y el diagnóstico extendido de las sesiones `v533` y
+`v534`: el codo más tardío es el de la memoria de pricing en gRPC con N = 1 y payload grande, 138 s.
+El procedimiento y los datos están en la entrada 37. El cierre se mantiene en 10 s.
+
+**Inactividad de los canales gRPC entre escenarios: no se da.** Cada corrida levanta los servicios
+desde cero y los baja al terminar (anexo H, H.5.2; registro de ejecución, pasos 1 y 12), de modo que
+ningún canal queda en reposo entre dos escenarios. Los costos de la primera llamada de cada canal
+caen siempre dentro del calentamiento de su propia corrida.
+
 ---
 
 ## 11. Composición de los datos experimentales
 
-**Estado:** fijada de forma incidental, pendiente de justificación; el tipo Protobuf de
-`productId` quedó fijado en la tarea 2.3.2
+**Estado:** cerrada en la tarea 5.2.2 (15 nov 2026): niveles definidos por contenido lógico
+(entrada 3); criterio enunciado; tamaños de cada nivel medidos con su margen, con la herramienta
+de `ef64083`. El tipo Protobuf de `productId` quedó fijado en la tarea 2.3.2
 **Momento:** tarea 5.2.2, junto con la definición de los tamaños de payload.
 
 Durante la tarea 2.1.3 quedaron fijados los valores que determinan el tamaño y la forma de
@@ -834,6 +891,43 @@ solicitud quedaría vacía, cero bytes.
 la versión gRPC debe incluir esta elisión, que depende del descuento que corresponda a cada
 identificador.
 
+
+**Cierre (tarea 5.2.2, 15 nov 2026).**
+
+- **Criterio, enunciado.** Se elimina la variación no acotada —textos de longitud arbitraria,
+  residuos de coma flotante— y se acepta la acotada, que no puede fijarse sin romper el contrato de
+  datos del Anexo D: el `productId` y la representación de los precios.
+- **Los niveles se definen por contenido lógico**, el Δ de la entrada 3, y no por bytes en el
+  cable. Los bytes de cada versión son un resultado que se informa con su margen.
+- **Identificadores de magnitud acotada:** de 1 a 1000 en la campaña (entrada 24). Dentro de cada
+  nivel, el `productId` aporta como mucho 4 bytes en JSON.
+- **Tamaños medidos.** `measurement/message-sizes` (`ef64083`) serializa los tres DTO de los workers
+  con Jackson, como los workers REST, y con Protobuf, como los gRPC. Lo hace para los diez
+  identificadores del conjunto de referencia, que abarcan de 1 a 19 dígitos, de modo que el margen
+  es el del caso más desfavorable. Cuerpo del mensaje, en bytes (mínimo / media / máximo):
+
+| DTO | Formato | pequeno | mediano | grande |
+|---|---|---|---|---|
+| Catalog | JSON | 132 / 137,3 / 150 | 10 132 / 10 137,3 / 10 150 | 100 132 / 100 137,3 / 100 150 |
+| Catalog | Protobuf | 84 / 86,2 / 92 | 10 085 / 10 087,2 / 10 093 | 100 086 / 100 088,2 / 100 094 |
+| Inventory | JSON | 63 / 68,3 / 81 | 10 063 / 10 068,3 / 10 081 | 100 063 / 100 068,3 / 100 081 |
+| Inventory | Protobuf | 15 / 17,8 / 23 | 10 016 / 10 018,8 / 10 024 | 100 017 / 100 019,8 / 100 025 |
+| Pricing | JSON | 64 / 71,4 / 85 | igual | igual |
+| Pricing | Protobuf | 20 / 27,6 / 37 | igual | igual |
+
+- **Qué incluyen y qué no.** El margen de pricing en Protobuf incluye la elisión de `discount`
+  cuando vale 0,00. Los tamaños son del cuerpo, sin el troceado de REST (entrada 8) ni el prefijo
+  de 5 bytes y los marcos de gRPC.
+- **Comprobación contra el sistema.** Los 90 cuerpos de los workers REST desplegados, tres niveles
+  por diez identificadores por tres workers, midieron exactamente lo que da la herramienta (sobre
+  `ef64083`).
+- **Tramo del orquestador a k6.** Lo mide `data_received` de k6, y es HTTP/REST en las dos
+  versiones (`bytes_k6.csv` de la serie `v532`). Bytes por respuesta, mínimo / media / máximo,
+  iguales en las dos versiones:
+  - pequeno: 354 / 359,14 / 361;
+  - mediano: 20 371 / 20 376,14 / 20 378;
+  - grande: 200 547 / 200 552,14 / 200 554.
+
 ---
 
 ## 12. Expectativa de resultados con payloads pequeños
@@ -948,10 +1042,11 @@ kernel vacía en hilos no atados a ningún núcleo (entrada 35).
 
 ## 14. Fijación de hilos virtuales en la ruta caliente
 
-**Estado:** resuelta en cuanto al diagnóstico, el 9 nov 2026, sobre `bc893a5` y con el análisis
-de `da68b1e`: no hay fijación por *park* en ninguna versión; la compensación de los workers REST
-queda explicada (entrada 19); la contención de monitores del orquestador REST queda registrada,
-con la variante (b2) decidida y a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3)
+**Estado:** cerrada (15 nov 2026). Diagnóstico del 9 nov 2026, sobre `bc893a5` y con el análisis
+de `da68b1e`: no hay fijación por *park* en ninguna versión, y la compensación de los workers REST
+queda explicada (entrada 19). La variante (b2) se aplicó en `8eb5696`, se ensayó en `v531`, triplicó
+la demanda de CPU del orquestador REST con N = 50 y se revirtió en `29a3534`; `v532` reproduce
+`v422`. La contención de monitores del orquestador REST queda como limitación
 **Momento:** antes de las corridas de R6. El plan de R4 (13 oct 2026) no la incluye en la
 validación de R4. Diagnóstico ejecutado el 9 nov 2026; la variante (b2), en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3),
 y su comprobación, en la sesión de verificación previa a la campaña.
@@ -1123,6 +1218,41 @@ de las dos `OrchestratorConfiguration`.
 - **La sesión de verificación previa a la campaña añade las dos versiones con el nivel de payload
   pequeño, idéntico a las respuestas actuales, en N = 1 y N = 50, con 3 réplicas,** porque `v422` ya no
   describe exactamente la configuración de ninguna de las dos.
+
+
+*La variante (b2) se revirtió el 15 nov 2026: ver el bloque siguiente.*
+
+**Resultado de la variante (b2) y reversión (tarea 5.3.1, 15 nov 2026).**
+
+- **Aplicada en `8eb5696`** y ensayada en la sesión `v531`, sobre `ef64083`.
+- **Triplicó la demanda de CPU del orquestador REST con N = 50 y payload pequeño:** de 0,627 ms por
+  solicitud en `v422` a 1,856 en `v531`. El throughput cayó de 6 287 a 1 930 respuestas por
+  segundo. gRPC no cambió: 16 775 y 16 882 respuestas por segundo, y 0,215 y 0,214 ms por solicitud.
+- **El mecanismo, en el paso 10 de los metadatos: los hilos `HttpClient-*-Worker` del orquestador
+  REST.** Hay 0 en `v422`, y en `v531` 9–11 con N = 1 y 143–154 con N = 50, unos 50 por cliente. Es
+  el pool en caché que el `HttpClient` usa cuando no recibe executor (corrección C5): no tiene
+  techo, y con N = 50 llega a unos 50 hilos de plataforma por cliente, tantos como usuarios
+  virtuales.
+- **Revertida en `29a3534`.** Las dos bibliotecas cliente vuelven a recibir el executor de hilos
+  virtuales del fan-out, la configuración de `8023451`. El diff de las dos
+  `OrchestratorConfiguration` contra `8023451` es vacío fuera de los comentarios.
+- **`v532`, sobre `3cb3f3a`, reproduce `v422`** con payload pequeño, y vuelve a haber 0 hilos
+  Worker en las 18 corridas REST.
+
+| Celda REST, payload pequeño | `v422`, respuestas/s | `v532`, respuestas/s | `v422`, ms/sol. | `v532`, ms/sol. |
+|---|---|---|---|---|
+| N = 1 | 2 142 | 2 169 | 0,938 | 0,914 |
+| N = 50 | 6 287 | 6 332 | 0,627 | 0,623 |
+
+- **La contención de monitores del orquestador REST queda como limitación.** Es la del hallazgo del
+  diagnóstico de fijación: esperas de un monitor del selector del `HttpClient` en hilos virtuales,
+  que en la JDK 21 bloquean su portador. Su cota superior es la cifra del JFR: 16,73 s de espera en
+  hilos virtuales durante la fase de carga, el 7,0 % de la capacidad de los portadores. Es una cota
+  superior porque la grabación, con umbral de 0 ms, infla las esperas. Se declara junto con las
+  asimetrías de la pila de red (entradas 2 y 19).
+- **La corrección C5 se mantiene.** El executor por defecto del `HttpClient` es un pool en caché y
+  no un techo fijo. El Javadoc restituido conserva esa corrección. Lo que cambia es el motivo de pasar
+  el executor del fan-out: ya no es evitar un techo, sino que sin él aparecen los hilos Worker.
 
 ---
 
@@ -1306,6 +1436,14 @@ mayor; no era seguro, porque `outputTimestamp` fija las fechas pero no el byteco
 la evidencia que usará la campaña queda así validada; su valor será el de la revisión congelada.
 Comandos y salidas en `verificacion-4.1.10.md`, §5.
 
+
+**Estado al cerrar R5 (15 nov 2026).** El mecanismo de payload modificó `domain` en `c688445`, como
+preveía esta entrada; después de él, `domain` no ha vuelto a cambiar. Las corridas de R5, de `v531`
+a `v534`, registran la misma suma del jar, `1cfd7398118166a8…`, en las cuatro series y en las ocho
+imágenes, y sobre `ef64083` el contenido del jar es idéntico en las ocho: `cc220afce77a5649…`. La
+regla de congelar `domain` y la verificación de equivalencia sobre la revisión congelada se
+trasladan a R6 (`plan-r5.md`).
+
 ---
 
 ## 18. Qué se mide como «uso de memoria»
@@ -1461,6 +1599,13 @@ corridas, y margen mínimo de 439,8 MiB por `memory.current`, en el orquestador 
 (entrada 37). Se confirma que N = 1 es el caso más lento de la subida: en s30, la memoria de los
 workers todavía estaba entre 11,6 y 70,3 MiB por debajo de su meseta (entrada 37, «Qué producen
 los codos tardíos de la memoria»).
+
+
+**Lecturas inconsistentes en R5 (tarea 5.3.1).** En cuatro pasadas de las sesiones de R5, `sock`
+superó en decenas o centenares de MiB lo que reflejaba `memory.current` en la misma pasada. El
+análisis las excluye desde `3cb3f3a`; datos y alcance en la entrada 38. La comprobación e) del
+validador de captura sigue siendo informativa: muestra esas pasadas como una diferencia negativa en
+el rango de `memory.current − (anon + file + kernel + sock)`.
 
 ---
 
@@ -1703,6 +1848,13 @@ que el diagnóstico sí observó en el catalog gRPC, en el calentamiento; ocurri
 su paralelismo, añadiría un portador. Explicaría también el 3 aislado de un catalog gRPC con
 N = 10. Su efecto es menor: un portador, que no crece con N.
 
+
+**Variante (b2) del executor (tarea 5.3.1).** Con el `HttpClient` en su executor por defecto
+(`v531`, sobre `ef64083`), el orquestador REST tuvo de 9 a 11 hilos `HttpClient-*-Worker` con N = 1
+y de 143 a 154 con N = 50, frente a 0 en `v422`. Su total de hilos pasó de 38–39 a 47–49 y a
+183–192. Tras la reversión (`29a3534`), `v532` vuelve a 0 hilos Worker y a 38–40 hilos en total.
+Detalle en la entrada 14.
+
 ---
 
 ## 20. Recolección de los contadores de estrangulamiento de CPU
@@ -1751,8 +1903,8 @@ dos versiones.
 
 ## 21. Orden de las corridas y deriva de frecuencia
 
-**Estado:** decidido en R3 (5 oct 2026) y reflejado en el procedimiento de R6 del capítulo 1;
-se aplica en WP 5.2
+**Estado:** decidido en R3 (5 oct 2026) y modificado por la decisión D10 (8 nov 2026): campaña en
+tres bloques aleatorizados; herramientas de la tarea 5.3.1 en `ef64083`; se aplica en R6
 **Momento:** WP 5.2, definición de escenarios de carga.
 
 Un procesador de escritorio ajusta su frecuencia según carga y temperatura. En una campaña
@@ -1788,6 +1940,31 @@ orden de ejecución, y el análisis comprueba la deriva con un gráfico de resid
 posición (Jain, 1991, p. 302). Como cada corrida arranca con contenedores nuevos, aleatorizar no
 añade arranques en frío a los que ya habría. Una corrida inválida se repite en una posición
 aleatoria nueva, de modo que todas las combinaciones conserven el mismo número de réplicas.
+
+
+**Modificación: decisión D10 (8 nov 2026).**
+
+- **Tres bloques de 54 corridas.** Cada bloque contiene tres réplicas de las 18 celdas y se
+  aleatoriza por dentro, con las dos versiones mezcladas. Cada bloque se ejecuta en una sesión.
+- **Justificación.** La de H.6.9 para la deriva en el tiempo, extendida a la variación entre
+  sesiones. El bloque cambia el orden, no el modelo: el ANOVA de H.6 conserva sus factores, la
+  variación entre sesiones queda en el término de error, una opción conservadora, y una prueba
+  visual de residuos frente a la sesión la vigila (H.6.7).
+- **Corridas inválidas: se sustituye la regla «se repite en una posición aleatoria nueva».** Las
+  inválidas pasan a una lista final barajada con su propia semilla, que es la tarea 6.1.4 de R6. Se
+  declara que esas corridas caen fuera de su bloque.
+- **Sesión abortada a mitad de bloque.** Las corridas restantes del bloque se ejecutan en una sesión
+  nueva, con las posiciones restantes de la misma lista y sin volver a barajar. Las corridas de la
+  sesión abortada pasan a la lista de la tarea 6.1.4.
+
+**Herramientas (tarea 5.3.1, `ef64083`).**
+- `measurement/make_run_list.py` genera la lista de un conjunto de bloques: cada bloque, con k
+  réplicas de todas las combinaciones, se baraja con un único `random.Random(semilla)`, y las
+  posiciones continúan entre bloques. La semilla queda en las líneas de metadatos de la lista.
+- `measurement/remaining_runs.py` deriva la lista de las corridas no registradas de una sesión
+  abortada, con su posición y su orden.
+- `session.py` admite varias sesiones con listas distintas en una misma serie (prueba
+  `test_session`).
 
 ---
 
@@ -1978,8 +2155,9 @@ y cuenta en la tasa de error bajo carga.
 
 ## 24. Rango de identificadores utilizable por k6
 
-**Estado:** no decidido en cuanto a la regla definitiva; regla provisional aplicada en la tarea
-4.1.9. Corregida el 19 oct 2026: un identificador por encima de 2^53 no produce un 502
+**Estado:** cerrada (15 nov 2026): la regla provisional de la tarea 4.1.9 pasa a definitiva
+(anexo J), sin cambios de código. Corregida el 19 oct 2026: un identificador por encima de 2^53
+no produce un 502
 **Momento:** WP 5.2, definición de escenarios de carga, para la decisión definitiva; tarea
 4.1.9, para una regla provisional que necesita el script de R4.
 
@@ -2016,6 +2194,12 @@ debajo de 2^53: el usuario virtual v (desde 1), en su iteración i (desde 0), en
 consecutivos, y la secuencia recorre de 1 a 1000 y vuelve a empezar. Es determinista e igual en
 las dos versiones (`measurement/k6/script.js`; entrada 35). La regla definitiva se decide en
 WP 5.2, con los escenarios de carga.
+
+
+**Regla definitiva (anexo J; cerrada el 15 nov 2026).** Identificadores de 1 a 1000, en el ciclo
+determinista de la regla provisional, sin cambios en `measurement/k6/script.js`. Están muy por
+debajo de 2^53 y acotan el tamaño de la respuesta dentro de cada nivel (entrada 11). Es la regla
+con que se ejecutaron las sesiones de R5, de `v531` a `v534`.
 
 ---
 
@@ -3147,6 +3331,18 @@ resumen y el fin del proceso k6.
    corrida queda inválida, con su causa registrada. Los 2 s fijos del arnés de verificación
    bastaron, pero no lo garantizan.
 
+
+**Niveles de concurrencia de la campaña: N = 1, 10 y 50 (D6, 8 nov 2026).** La justificación usa
+el nivel de carga de Jain (p. 69) y los valores de U y X de `v422`:
+- N = 1, por debajo de la capacidad, como referencia sin contención y no como caso típico;
+- N = 10, a plena capacidad;
+- N = 50, más allá de ella.
+
+La verificación de R5 usó los extremos, 1 y 50.
+
+**Criterio de saturación en R5.** Se cumple en todas las corridas de `v531` a `v534`. La distancia
+mínima de k6 al orquestador fue de 3,6 puntos, en gRPC con N = 50 y payload pequeño (`v532-p0009`).
+
 ---
 
 ## 36. Registro de ejecución de las corridas
@@ -3482,8 +3678,11 @@ se versionan (`runs/` está en `.gitignore`). *Desde la tarea 4.2.1, el registro
 el resultado de la sobrecarga en tres casos en `18f6c46`, y verificado sobre `0859702` con la
 serie `v421s`. La sesión preliminar, `v422`, se ejecutó sobre `8958dd5` en las tareas 4.2.2 y
 4.2.3, y sus resultados fijan el intervalo de 1 s, el calentamiento de 55 s y el cierre de 10 s
-(27 oct 2026)
-**Momento:** WP 4.2, tarea 4.2.1; resultados en las tareas 4.2.2 y 4.2.3.
+(27 oct 2026). En la tarea 5.3.1 (15 nov 2026): piso absoluto en la regla del codo (`33fe5a5`),
+diagnóstico extendido del calentamiento con `v533` y `v534`, calentamiento de 140 s para R6 (D7) y
+criterio nuevo de aborto por el nivel de payload
+**Momento:** WP 4.2, tarea 4.2.1; resultados en las tareas 4.2.2 y 4.2.3; revisión en la tarea
+5.3.1.
 
 Esta entrada fija los parámetros de la prueba preliminar y el método con que se analiza:
 sobrecarga de la captura, calentamiento, niveles y réplicas, memoria e hilos. Añade al registro
@@ -3790,6 +3989,139 @@ sesión dejaban parte de la subida de la memoria dentro de la medición.
 `runs/v422/corridas.csv` y los análisis en `runs/v421s/analisis/` y `runs/v422/analisis/`; las
 listas, en `runs/listas/v421s.csv` y `runs/listas/v422.csv`. No se versionan.
 
+**Revisión en la tarea 5.3.1 (15 nov 2026).**
+
+**Piso absoluto en la regla del codo (`33fe5a5`).**
+- **La regla.** El codo pasa a ser el menor l con |rc(l_max) − rc(l)| ≤ máx(0,01 · |rc(l_max)|,
+  0,001). El resto no cambia: codo 0 si |rc| < 0,01 en todo l, y sin codo por encima de
+  l_max − 5. Sustituye al criterio |rc(l)| ≥ 0,99 · |rc(l_max)|.
+- **El problema que corrige.** En un transitorio pequeño, el 1 % de |rc(l_max)| exigía detener
+  derivas lentas de una fracción de un 0,1 % de la media, y el codo caía al final de la deriva y
+  no del transitorio.
+- **Justificación del valor.** El sesgo residual que tolera el piso, un 0,1 % de la media, es 25
+  veces menor que el semiancho objetivo del 2,5 %. El valor es una décima parte del umbral de «sin
+  transitorio», 0,01.
+- **Consecuencia, declarada en la prueba de la regla.** Con el piso, el codo de una subida gradual
+  puede caer antes de que la subida termine, cuando lo que queda de ella mueve la media menos de un
+  0,1 %.
+- **Pruebas.** Los codos recalculados coinciden con los de un cálculo independiente de la misma
+  regla en los 140 comparados: los de las 130 trayectorias de `v531`, `v532` y `v533` con
+  l_max = 60, y los de las 10 de `v533` también con l_max = 175.
+
+**Procedimiento del calentamiento de R6.**
+- Decide la regla con l_max = 60 aplicada a `v532`, la verificación sobre la revisión final.
+- Solo las trayectorias que esa regla deja sin codo se extienden, con corridas de 175 s de
+  calentamiento:
+  - `v533`: 6 corridas de rest y grpc con N = 1 y payload grande, sobre `3cb3f3a`;
+  - `v534`: 6 corridas de grpc c50 mediano y rest c50 grande, sobre `60b032f`.
+- Para ellas, el codo es el de la misma regla con l_max = longitud − 60 = 175
+  (`measurement/diagnostics/warmup_extended.py`, `05d74f1`).
+- El calentamiento es el mayor de los codos, redondeado hacia arriba a un múltiplo de 5 s.
+
+| Trayectoria sin codo en `v532` | Codo extendido | Sesión |
+|---|---|---|
+| Memoria de pricing, gRPC, N = 1, grande | 138 s | `v533` |
+| Memoria de pricing, REST, N = 1, grande | 69 s | `v533` |
+| Memoria de pricing, gRPC, N = 50, mediano | 89 s | `v534` |
+| Memoria del orquestador, REST, N = 50, grande | sin codo | `v534` |
+
+**Trayectorias no estacionarias.** Una trayectoria que sigue sin codo en la corrida extendida se
+declara no estacionaria y no fija el calentamiento. Es el caso de la memoria del orquestador REST
+con N = 50 y payload grande:
+- **anon sube a ritmo constante**: +0,27 MiB/s en la fase de medición, +0,2675 [+0,2661; +0,2689]
+  MiB/s en `v534` (175–234 s) y +0,2706 en `v532` (55–114 s). Explica toda la subida de
+  `memory.current`; kernel y sock no se mueven.
+- **El suelo del heap tras la recolección sube a la vez**: el mínimo del heap usado en ventanas de
+  20 s pasa de 50,9 a 103,1 MiB entre el principio y el final de la corrida de `v534`.
+- **El heap reservado está en 512 MiB desde el inicio** (`-Xms512m -Xmx512m`), y las páginas del
+  heap entran en anon al tocarse por primera vez. Lo que queda sin tocar es como mucho de 129 a
+  135 MiB por corrida: el reservado menos el máximo de heap usado observado. Las series registradas
+  no permiten dar una cota inferior.
+- **La subida depende de la combinación de N = 50 y payload grande.** La pendiente de anon en la
+  fase es de +0,018 MiB/s en REST con N = 50 y mediano; de +0,005 MiB/s en REST con N = 1 y grande
+  (`v533`); y de +0,010 MiB/s en gRPC con N = 50 y grande.
+- **Consecuencia: sesgo a la baja frente a la meseta.** La memoria media de esa celda en la
+  medición queda por debajo de la meseta que alcanzaría el proceso, que no se observa en 235 s. Se
+  declara como limitación de la métrica de memoria en esa celda.
+
+**Resultado: calentamiento único de 140 s para R6 (D7, 15 nov 2026).** Lo fija la memoria de
+pricing de gRPC con N = 1 y payload grande: codo extendido de 138 s en `v533`. El cierre se
+mantiene en 10 s, y la medición, en 60 s.
+
+**Criterio nuevo de aborto (Tabla H.5).** catalog e inventory escriben al arrancar el nivel de
+payload que leen de `SCATTERGATHER_PAYLOAD` (entrada 3). El registro de ejecución, en el paso 2,
+exige esa línea exactamente una vez y con la etiqueta de la corrida; si falta, se repite o no
+coincide, la corrida se aborta y la sesión se detiene (`harness.py`, `ef64083`).
+
+**Datos.** `runs/v531-p*/` a `runs/v534-p*/`, con sus registros en `runs/<serie>/corridas.csv` y sus
+análisis en `runs/<serie>/analisis/`. El diagnóstico extendido está en
+`runs/v533/diagnostico_calentamiento/` y `runs/v534/diagnostico_calentamiento/`. Las listas están
+versionadas en `measurement/listas/`. Los datos no se versionan.
+
+---
+
+## 38. Lecturas de memoria inconsistentes
+
+**Estado:** resuelta en la tarea 5.3.1 (15 nov 2026): el análisis excluye esas lecturas desde
+`3cb3f3a`
+**Momento:** tarea 5.3.1.
+
+En algunas pasadas del lector de cgroups, la suma de los componentes de la métrica de memoria
+(entrada 18) supera a `memory.current` de la misma pasada: (anon + kernel + sock) − memory.current
+> 1 MiB.
+- En `v422` esa diferencia es negativa en todas las pasadas.
+- En las cuatro series de R5, fuera de los cuatro casos de abajo, no pasa de +0,8 MiB: el máximo es
+  0,797 MiB, en catalog de `v532`. Su percentil 99,9 es negativo en todos los servicios.
+
+**Las observadas.** En los cuatro casos el exceso está en `sock`, y la pasada anterior y la
+siguiente son normales:
+
+| Corrida | Servicio | Segundo desde L0 | Exceso | `sock` | `memory.current` |
+|---|---|---|---|---|---|
+| `v531-p0020-grpc-c50-grande-r2` | orquestador | 64,1 | 395,02 MiB | 397,45 MiB | 609,2 MiB |
+| `v531-p0027-grpc-c1-grande-r2` | inventory | 24,1 | 21,21 MiB | 22,43 MiB | 453,3 MiB |
+| `v532-p0025-grpc-c1-grande-r1` | inventory | 76,1 | 42,90 MiB | 43,93 MiB | 449,6 MiB |
+| `v534-p0001-grpc-c50-mediano-r2` | orquestador | 140,2 | 163,26 MiB | 165,91 MiB | 578,3 MiB |
+
+**Qué dice la documentación del kernel.** El `Documentation/admin-guide/cgroup-v2.rst` del kernel
+del equipo es idéntico byte a byte en la etiqueta `Ubuntu-hwe-7.0-7.0.0-38.38_24.04.4`
+(`102c85de1d67…`) y en la etiqueta upstream `v7.0` (`028ef9c96e96…`):
+- `memory.current` es «The total amount of memory currently being used by the cgroup and its
+  descendants».
+- Entre los usos que contabiliza el controlador están los «TCP socket buffers».
+- `sock` es «Amount of memory used in network transmission buffers».
+
+El documento no dice si `sock` forma parte de `memory.current`, ni si `kernel` incluye a `sock`. El
+lector lee `memory.stat` y `memory.current` uno tras otro en cada pasada, con una sola marca de
+tiempo, y no registra el intervalo entre las dos lecturas.
+
+**Decisión (tarea 5.3.1, `3cb3f3a`).** Una lectura de un servicio en que la suma supera a
+`memory.current` en más de 1 MiB se marca como inconsistente y se excluye de todos los cálculos que
+la usan:
+- la media y el máximo de la memoria del servicio;
+- la suma de servicios, de la que se excluye la pasada entera, porque exige los cuatro servicios en
+  la misma pasada;
+- la trayectoria de memoria del servicio en el calentamiento, donde el promedio de ese segundo usa
+  solo las réplicas con lectura válida.
+
+`comprobaciones.csv` informa el número de lecturas excluidas por corrida y servicio, y
+`calentamiento.csv`, los segundos que se promediaron con menos réplicas. No invalida la corrida.
+
+**Efecto, comprobado con el analizador anterior y el nuevo sobre `v422` y `v531`.**
+- En `v422` no cambia nada.
+- En `v531` cambian solo:
+  - la media y el máximo de memoria del orquestador en `p0020`: de 614,0 y 1 004,3 MiB a 607,4 y
+    610,5 MiB;
+  - la suma de servicios de esa corrida;
+  - las filas de memoria de grpc c50 grande en `varianza.csv`;
+  - el codo de la memoria del orquestador de grpc c50 grande, de «sin codo» a 43 s, y el de la
+    memoria de inventory de grpc c1 grande, de 22 a 23 s.
+
+  La lectura de `p0027` cae en el calentamiento, fuera de la fase de medición, y solo afecta a su
+  trayectoria.
+- El margen de memoria frente a 1 GiB se sigue calculando con `memory.current`, que estas lecturas
+  no alteran.
+
 ---
 
 ## Aprendizajes de método
@@ -3921,8 +4253,8 @@ afirmando, sin nota al pie, que ambas versiones se verificaron sobre `1061a27`.
 
 ### C5. El executor por defecto del `HttpClient` no es un techo fijo
 
-**Estado:** a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3), junto con el cambio de executor de la variante
-(b2) de la entrada 14.
+**Estado:** resuelta (15 nov 2026). Aplicada en `8eb5696` junto con la variante (b2) y mantenida en
+`29a3534`, que revierte (b2) y conserva la corrección en el Javadoc (entrada 14).
 
 **Texto actual**, en el Javadoc de `workerRestClient` de `OrchestratorConfiguration`, en el
 orquestador REST: «el cliente de la JDK entrega esas continuaciones en un pool de hilos de
@@ -3961,6 +4293,13 @@ solo JRE y no trae fuentes; que sea igual en Temurin 21.0.12 es inferencia.
 también el Javadoc del orquestador gRPC, que describe su executor de canal con la frase «El mismo
 executor de hilos virtuales del fan-out, como en la versión REST».
 
+**Aplicada (tarea 5.3.1).** `8eb5696` sustituye la frase del «techo fijo escondido» por la
+descripción del pool en caché y quita el executor de las dos bibliotecas (variante b2). `29a3534`
+revierte el cambio de configuración, pero los Javadoc restituidos conservan la corrección. El
+`HttpClient` y el canal gRPC vuelven a recibir el executor de hilos virtuales del fan-out, y el
+motivo que se documenta ya no es un techo fijo, que no existe, sino lo que ocurrió sin ese
+executor: los hilos `HttpClient-*-Worker` de `v531` (entrada 14).
+
 ---
 
 ## Resumen por momento del cronograma
@@ -3981,6 +4320,7 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | R3, definición de métricas (cerrado el 6 oct) | 16 (parcialmente cerrada, ampliada: mitigación decidida y documentada en el anexo H), 18 (documentada en el anexo H; la comprobación de `sock` sigue en la validación de R4, ampliada), 20 (a aplicar en R4 en cuanto a la captura, ampliada), 23 (a aplicar en R4, ampliada), 25 (resuelta en cuanto a R2, ampliada) |
 | WP 4.1 (ventana 21 sep – 11 oct; se ejecuta desde el 13 oct) | 5 (resuelta en la tarea 4.1.5; `-XX:+AlwaysPreTouch` ensayado y retirado en la tarea 4.2.4, entre `38ff7e3` y `b9be731`, y corregido el 27 oct 2026 con el reanálisis por tramos: efecto estable solo en REST, retirada mantenida; memoria y heap confirmados a N = 10 con el margen de la serie `v424s` y con N = 1, 10 y 50 en `v422`; ampliada), 13 (resuelta: aplicada en la tarea 4.1.9, ampliada), 17 (`outputTimestamp` fijado y comprobado en la tarea 4.1.10: una sola suma del jar de `domain` en las ocho imágenes, sobre `b06037f`), 20 (resuelta en cuanto al límite de CPU: sin cuota, tarea 4.1.5, ampliada), 22 (resuelta en la tarea 4.1.5: solo JRE y digests, ampliada), 23 (aplicada en las tareas 4.1.10 y 4.1.6 y comprobada con la suite sobre `b06037f`; queda el vencimiento durante la lectura del cuerpo, ampliada), 24 (regla provisional aplicada en la tarea 4.1.9; corregida: por encima de 2^53 no hay 502, sino sustitución silenciosa), 27 (aplicada y comprobada en la tarea 4.1.6, ampliada), 32 (resuelta en la tarea 4.1.11 y verificada sobre `a85a94d`; H.4 y la Tabla H.7, a documentar al redactar R4; método de la comprobación del 5 %, fijado en la tarea 4.2.1, entrada 37), 33 (resuelta en la tarea 4.1.7 y verificada sobre `31916fb`; sus tres requisitos, aplicados en la tarea 4.1.12; método de la comprobación del 5 %, en la entrada 37), 34 (resuelta en la tarea 4.1.8 y verificada sobre `9c838f7`; desde el 19 oct 2026, solo exploración manual, fuera del arnés de la tarea 4.1.12; la medición de la sobrecarga de la tarea 4.2.1 no lo incluye si se hace con el arnés, que nunca levanta Grafana; ampliada), 35 (resuelta en las tareas 4.1.1 y 4.1.9 y verificada sobre `d4640bd`; sus cuatro requisitos, aplicados en la tarea 4.1.12), 36 (resuelta en la tarea 4.1.12 y verificada sobre `3c97222`; las ediciones del anexo H, a documentar al redactar R4), C3 (resuelta) |
 | Validación de R4 | 10 (resuelta en cuanto a la duración: 55 s para R5 y R6, fijada con `v422`; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (comprobación de `sock` cerrada para N = 1, 10 y 50 con `v422`: hasta 0,316 MiB, error menor que el 0,06 %; abierta en cuanto al criterio de la comprobación e) del validador, con un residuo de 11,69 MiB sin explicar en `v422-p0004`; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5, contada bajo carga en el paso 10 desde la tarea 4.2.1 y por N con `v422`: los portadores de los workers REST crecen con N —2, 10–11 y 38–41—; explicados en el diagnóstico de fijación del 9 nov 2026, sobre `bc893a5` y con el análisis de `da68b1e`: compensación por la lectura bloqueante del cuerpo en Tomcat, clasificación (i), a declarar con las entradas 2 y 8; quinto portador del orquestador REST sin explicar, (iv); ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación) y comprobada con `v422`: se cumple en las 18 corridas con captura, con k6 a 3–4 puntos del orquestador en gRPC con N = 50; variación entre corridas, comprobada con `v422`; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar), 37 (decidida el 26 oct 2026 e implementada en la tarea 4.2.1 en `0859702` y `18f6c46`, verificada sobre `0859702` con `v421s`: modo sin captura, sobrecarga con tres resultados, calentamiento con la regla del 99 %, parámetros de `v422`, criterio de memoria e hilos; resultados de `v422` registrados en las tareas 4.2.2 y 4.2.3: indicador de R4 cumplido, 1 s, 55 s y 10 s de cierre; resuelta) |
-| WP 5.2 (26 oct – 1 nov) | 3 (abierta), 10 (parcialmente cerrada, ampliada: duración de 55 s fijada en R4; queda la inactividad de los canales gRPC entre escenarios), 11 (a documentar, ampliada), 21 (a aplicar, ampliada), 24 (abierta en cuanto a la regla definitiva, ampliada), 30 (abierta, ampliada: la duración del caso 3 en gRPC varía entre ejecuciones de la suite, de 3,1 a 5,8 s, observada en la tarea 4.2.4), 35 (N = 50 como techo de concurrencia con un k6 de 4 CPU, decidido con `v422`) |
-| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 14 (resuelta en cuanto al diagnóstico del 9 nov 2026, sobre `bc893a5` y con el análisis de `da68b1e`: sin fijación por *park* en ninguna versión; contención de monitores del orquestador REST registrada; variante (b2) a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3) y a comprobar en la sesión de verificación previa a la campaña; ampliada), 17 (abierta, ampliada: evidencia de R2 publicada; suite de R2 sobre la revisión congelada tras la tarea 5.2.2), C5 (a aplicar en la tarea que implementa el mecanismo de variación del tamaño de payload (entrada 3)) |
+| WP 5.2 (26 oct – 1 nov) | 3 (resuelta: mecanismo del anexo J implementado en la tarea 5.2.2, `c688445`, ampliada), 10 (resuelta: 140 s para R6, D7, y sin inactividad de canales entre escenarios, ampliada), 11 (resuelta: criterio enunciado y tamaños medidos, ampliada), 21 (modificada por D10: tres bloques aleatorizados; se aplica en R6, ampliada), 24 (resuelta: regla de 1 a 1000 definitiva, ampliada), 30 (abierta, ampliada: la duración del caso 3 en gRPC varía entre ejecuciones de la suite, de 3,1 a 5,8 s, observada en la tarea 4.2.4), 35 (N = 50 como techo de concurrencia con un k6 de 4 CPU, decidido con `v422`; niveles 1, 10 y 50, D6, ampliada) |
+| R5, verificación (tarea 5.3.1, hasta el 15 nov) | 14 (resuelta: variante b2 ensayada en `v531`, descartada y revertida en `29a3534`; contención de monitores como limitación, ampliada), 17 (`domain` sin cambios desde `c688445`; congelación en R6, ampliada), 18 (lecturas inconsistentes, entrada 38, ampliada), 19 (hilos Worker de b2, ampliada), 37 (piso absoluto, diagnóstico extendido y 140 s, ampliada), 38 (resuelta: lecturas de memoria inconsistentes excluidas en `3cb3f3a`), C5 (resuelta) |
+| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 17 (abierta, ampliada: evidencia de R2 publicada; congelar `domain` y verificar la equivalencia, con la suite de R2 en los tres niveles, sobre la revisión congelada de R6), 21 (a aplicar: listas de los tres bloques de D10) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

@@ -229,16 +229,28 @@ Razones, que no deben revertirse sin consultar:
 **No usar `WebClient` ni programación reactiva.** **No usar stubs asíncronos de gRPC.**
 **No usar pools de hilos de plataforma de tamaño fijo.**
 
+Las dos bibliotecas cliente —el `HttpClient` de la versión REST y el canal de la versión gRPC—
+reciben el executor de hilos virtuales del fan-out. No dejarlas en su executor por defecto: la
+variante que lo hacía se ensayó en la sesión `v531`, triplicó la demanda de CPU del orquestador
+REST con 50 usuarios y se revirtió (entrada 14 de `docs/decisiones-pendientes.md`).
+
 ### Generación determinista
 
 Toda la generación de respuestas pasa por `domain/generator`. Debe ser una función pura
 del `productId`: sin aleatoriedad, sin reloj, sin estado entre invocaciones.
 
-Los generadores deben estar escritos de modo que **el tamaño de la respuesta sea
-modificable desde un único punto**. Más adelante el experimento requerirá al menos tres
-tamaños de payload, y ese cambio no debe tocar ninguna capa de protocolo. Dejar el punto
-de extensión preparado, pero **no implementar todavía ninguna estrategia de variación de
-tamaño**: esa decisión está pendiente de justificación metodológica.
+**El tamaño de la respuesta se decide en un único punto, `PayloadSizePolicy`,** y ningún cambio de
+tamaño toca una capa de protocolo. El mecanismo está implementado (tarea 5.2.2; entrada 3 de
+`docs/decisiones-pendientes.md`):
+- tres niveles, `pequeno`, `mediano` y `grande`, que añaden Δ = 0, 10 000 y 100 000 caracteres
+  ASCII al final de `description` y `warehouse`;
+- la tabla de niveles y el texto de relleno viven solo en `PayloadSizePolicy`;
+- con `pequeno`, las respuestas son las de R2, byte a byte.
+
+El nivel llega a los workers por la variable de entorno `SCATTERGATHER_PAYLOAD`, **sin valor por
+defecto**: sin ella, o con un valor que no sea un nivel, catalog e inventory no arrancan. Los
+generadores de catálogo e inventario reciben la política en su constructor y siguen siendo
+funciones puras del `productId` para un nivel dado.
 
 ### Manejo de errores
 
@@ -306,6 +318,8 @@ estar declarados explícitamente en configuración, nunca por defecto implícito
 
 ## 8. Cómo trabajar en este repositorio
 
+**Responde siempre en español.**
+
 El autor de la tesis no escribe el código, pero **debe entender cada decisión**. Por eso:
 
 1. Antes de implementar una tarea, explica brevemente qué vas a hacer y por qué.
@@ -320,11 +334,13 @@ El autor de la tesis no escribe el código, pero **debe entender cada decisión*
 
 ### Decisiones reservadas — no tomarlas por cuenta propia
 
-- Mecanismo de variación del tamaño de payload.
 - Estructura de los DTOs y del `ProductSummaryDTO`.
 - Modelo de concurrencia del orquestador.
 - Protocolo de la interfaz externa.
 - Cualquier cambio que haga divergir las dos versiones.
+
+El mecanismo de variación del tamaño de payload ya no es una decisión pendiente: está decidido e
+implementado (§6). Cambiarlo sigue exigiendo consultar, como cualquier parámetro del experimento.
 
 ---
 
@@ -347,15 +363,29 @@ construidas con `python3 measurement/build_images.py` y ningún otro contenedor 
 `python3 measurement/session.py <serie> <lista.csv>`. La lista es un CSV con la cabecera
 `version,concurrencia,payload,replica,posicion,calentamiento_s,medicion_s,cierre_s,captura`;
 `captura` es `si` o `no`, sin valor por defecto, y una corrida `no` no levanta ni el lector de
-cgroups ni Prometheus (entrada 37 de `docs/decisiones-pendientes.md`). La sesión
+cgroups ni Prometheus (entrada 37 de `docs/decisiones-pendientes.md`). `payload` es el nivel,
+`pequeno`, `mediano` o `grande`: el registro de ejecución lo pasa a los workers en
+`SCATTERGATHER_PAYLOAD` y aborta la corrida si catalog o inventory no declaran ese nivel al
+arrancar. Antes de la cabecera, la lista admite líneas de metadatos `# clave: valor`. Las listas se
+generan con `python3 measurement/make_run_list.py` (con semilla y bloques), y las corridas
+restantes de una sesión abortada se derivan con `python3 measurement/remaining_runs.py`. La sesión
 pide la contraseña de sudo una vez, para configurar el equipo —regulador `performance`,
 `no_turbo` = 1, y `user.slice` y el workqueue `writeback` del kernel confinados a las CPU 16-19—, y
 la revierte al terminar, también ante un fallo o Ctrl-C. El asistente no puede escribir esa
 contraseña: las sesiones las lanza el autor desde su terminal. Cada corrida deja sus archivos en
 `runs/<id_corrida>/` y una fila en el registro de su serie, `runs/<serie>/corridas.csv`, que no se
 versionan. Una serie se analiza con `python3 measurement/analyze_series.py <serie>`, que escribe
-en `runs/<serie>/analisis/` y no modifica nada de lo leído. Las pruebas del registro:
+en `runs/<serie>/analisis/` y no modifica nada de lo leído; el diagnóstico extendido del
+calentamiento, `python3 measurement/diagnostics/warmup_extended.py <serie>`, escribe en
+`runs/<serie>/diagnostico_calentamiento/`. Las pruebas del registro:
 `python3 -m unittest discover -s measurement/tests -t measurement`.
+
+La suite e2e se ejecuta contra un despliegue levantado con un nivel de payload, y exige ese nivel:
+`SCATTERGATHER_PAYLOAD=<nivel> docker compose -f deploy/docker-compose.<versión>.yml up -d` y
+`./mvnw -B -Pe2e verify -De2e.payload=<nivel>`, con
+`-De2e.compose=../deploy/docker-compose.grpc.yml` para la versión gRPC. Los tamaños de los mensajes
+internos en los dos formatos los calcula
+`./mvnw -B -Ptamanos -pl measurement/message-sizes -am test`.
 El desglose de tareas, su estado y los criterios de cierre están en `docs/plan-r2.md`.
 
 R3, la especificación del esquema de medición, está cerrado (6 oct 2026). Su producto es el
@@ -366,5 +396,16 @@ R4, la infraestructura de medición, está cerrado (4 nov 2026). Su producto son
 medición de este repositorio y el reporte de la prueba preliminar de validación, la sesión `v422`,
 que cumplió el indicador de R4: `docs/reporte-prueba-preliminar-r4.md`. El estado de sus tareas
 está en `docs/plan-r4.md`, y lo que traslada a la etapa siguiente, en ese plan y en
-`docs/decisiones-pendientes.md`. El siguiente resultado es R5. El capítulo 5 de la tesis cubre R3
-y R4.
+`docs/decisiones-pendientes.md`. El capítulo 5 de la tesis cubre R3 y R4.
+
+R5, los escenarios de carga, está cerrado en lo que toca al repositorio (15 nov 2026). Quedan
+pendientes de cierre en el documento de tesis la tarea 5.3.2 y la actividad V5.1. Su producto es el
+anexo J del documento de tesis; en el repositorio, el mecanismo de payload (tarea 5.2.2) y las
+sesiones de verificación `v531` a `v534` (tarea 5.3.1). Parámetros de la campaña de R6:
+- diseño de 2 versiones × 3 niveles de concurrencia (N = 1, 10 y 50) × 3 niveles de payload;
+- r = 9, es decir, 162 corridas, en 3 bloques de 54, cada uno aleatorizado por dentro y ejecutado
+  en una sesión;
+- 140 s de calentamiento, 60 s de medición y 10 s de cierre.
+
+El estado de sus tareas, la evidencia y lo que traslada a R6 están en `docs/plan-r5.md`. El
+siguiente resultado es R6.
