@@ -30,8 +30,8 @@ suma de las de sus tareas.
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
 | 6.1.1 | Verificar estado inicial del entorno antes de cada sesión de ejecución (total acumulado) | 2 | Cerrada (17 nov 2026); última comprobación el 16 nov 2026, antes del bloque 3 |
-| 6.1.2 | Ejecutar la primera mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Ejecutada; pendiente de registro |
-| 6.1.3 | Ejecutar la segunda mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Ejecutada; pendiente de registro |
+| 6.1.2 | Ejecutar la primera mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Cerrada (17 nov 2026) |
+| 6.1.3 | Ejecutar la segunda mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Cerrada (17 nov 2026) |
 | 6.1.4 | Repetir las corridas inválidas en una posición nueva del orden de ejecución (contingencia riesgo 2) | 2 | Pendiente de registro |
 
 (*) La nota del Anexo A dice: «Duración sujeta a revisión una vez definido el número de
@@ -45,7 +45,8 @@ intervención y su duración es tiempo de máquina, no de atención.
 - la revisión de la validez de cada bloque al terminar.
 
 **Las tareas 6.1.2 y 6.1.3 se ejecutan como los tres bloques de J.7** (opción C, decisión del
-autor), y no como dos mitades de 81 corridas. Su cierre se registra en «Particularidades de R6».
+autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único commit
+(«Particularidades de R6»).
 
 ## Desglose de WP 6.2
 
@@ -151,3 +152,87 @@ campaña pasan las cinco comprobaciones de `verificacion-6.1.1.md`:
 Dos diferencias de condiciones respecto de la tarea 4.1.10: sin `--no-cache`, porque se verifican
 las imágenes de la campaña, de `build_images.py`, y con los límites de `compose.common.yml`. La
 configuración del equipo no se aplicó, porque solo la aplica el registro de ejecución.
+
+**Las tareas 6.1.2 y 6.1.3 se cierran con un único commit (opción C, decisión del autor).** «Las
+tareas 6.1.2 y 6.1.3 se ejecutan como los tres bloques de J.7 y se cierran con un único commit,
+excepción declarada a la regla 2 de la disciplina de commits, con el mismo criterio que las tareas
+4.2.2 y 4.2.3 (plan-r4.md). Sus horas no cambian». Los bloques son de 54 corridas y no coinciden con
+dos mitades de 81: el bloque 2 contendría corridas de las dos tareas. Es una excepción declarada a
+«ningún commit cruza la frontera entre dos tareas» (`CLAUDE.md`, disciplina de commits, regla 2).
+
+**Ejecución: tres sesiones, el 16 nov 2026 (UTC−5).** Cada bloque se ejecutó en una sesión, con
+`python3 measurement/session.py r6 measurement/listas/r6-blockN.csv`, sobre A2 y con las imágenes
+de la sección anterior. El comando se reconstruye a partir de los metadatos de las corridas, que
+registran la serie y la ruta de la lista; no de un registro de la terminal. Horas del inicio de la primera corrida y del fin de la última, de
+`runs/r6/corridas.csv`; `lista_sha256`, de los metadatos de cada corrida, un valor por sesión:
+
+| Bloque | Primera corrida | Última corrida | Corridas válidas | `lista_sha256` |
+|---|---|---|---|---|
+| 1 | 03:47:47 (`r6-p0001`) | 07:50:30 (`r6-p0054`) | 54 de 54 | `2360f987…` |
+| 2 | 10:30:18 (`r6-p0055`) | 14:33:20 (`r6-p0108`) | 54 de 54 | `e3efd2bb…` |
+| 3 | 15:27:28 (`r6-p0109`) | 19:29:43 (`r6-p0162`) | 54 de 54 | `5e02df9a…` |
+
+**Duración.** Estimada en R5: unas 11,3 h de máquina, unas 3,75 h por bloque, con 40 s de
+sobrecarga por corrida (`plan-r5.md`). Real: unas 12,1 h, unas 4 h 03 min por bloque, con unos
+60 s de sobrecarga media por corrida. Las horas de 6.1.2 y 6.1.3 no cambian (nota (*)).
+
+**Revisión de la validez tras cada bloque.** Las 54 corridas de cada bloque son válidas, con sus
+tres réplicas de cada escenario. Por bloque, de `runs/r6/analisis/`:
+
+| Bloque | Réplicas | Mínimo de respuestas 200 en la medición | Margen mínimo de memoria frente a 1 GiB | Lecturas de memoria excluidas |
+|---|---|---|---|---|
+| 1 | 1–3 | 38 276 | 369,7 MiB | 8 |
+| 2 | 4–6 | 38 163 | 382,5 MiB | 1 |
+| 3 | 7–9 | 38 552 | 369,6 MiB | 4 |
+
+**Revisión de la validez de la serie completa.**
+- 162 corridas válidas, sin causas de invalidez; 9 réplicas válidas por escenario, las réplicas
+  1–9, una vez cada una; posiciones 1–162.
+- Captura del 100 % (H.5.4) en las 162 (`indicador_r4.csv`).
+- 0 vencimientos, 0 errores, 0 estrangulamiento y 0 incidencias del lector; balance de flujo
+  exacto en las 162.
+- Ningún aborto por Δ: catalog e inventory declararon al arrancar el nivel pedido en las 162.
+- Mínimo de 38 163 respuestas 200 en la fase de medición (`r6-p0060`).
+- `max` y `oom_kill` a 0 en todos los contenedores; margen mínimo de memoria de 369,6 MiB respecto
+  de 1 GiB, por `memory.current` (`r6-p0119`, orquestador).
+- La misma revisión, la misma suma de `domain`, la misma imagen base, el mismo kernel y los mismos
+  límites en las 162 corridas, con una procedencia por versión: los ids de las imágenes de cada
+  versión son propios, el del lector incluido (observación b).
+- Tres valores de `lista_sha256`, uno por sesión.
+
+**Observaciones.**
+- **a) k6 frente al orquestador.** El criterio de saturación de k6 se cumple en las 162 corridas.
+  La celda más ajustada es gRPC con N = 50 y payload pequeño, con márgenes de 2,25 a 4,17 puntos
+  (`r6-p0023` y `r6-p0076`).
+- **b) La imagen del lector tiene un id distinto en cada versión.** Difieren solo en la etiqueta
+  `com.docker.compose.project`, que pone Compose; las capas son las mismas
+  (`verificacion-6.1.1.md`, §5).
+- **c) Dos réplicas de gRPC con N = 50 y payload grande se separan de las otras siete:**
+  `r6-p0071-grpc-c50-grande-r4` y `r6-p0143-grpc-c50-grande-r8`, de bloques distintos (2 y 3), con
+  throughput y CPU del orquestador casi idénticos entre sí. Son válidas, y su tratamiento queda para
+  la tarea 6.2.2, con la regla de outliers que se aplique a toda la serie.
+- **d) Lecturas de memoria excluidas** por la regla de la entrada 38: 13 en la serie, en 10
+  corridas —3 del orquestador, 6 de catalog, 4 de inventory y 0 de pricing—
+  (`comprobaciones.csv`). No invalidan ninguna corrida.
+- **e) El análisis da el calentamiento propuesto como «indeterminado»** (`calentamiento.csv`): tres
+  trayectorias de memoria sin codo. La regla oficial, con l_max = 60, declara sin codo todo codo por
+  encima de l_max − 5 = 55 s. Las tres son las de R5:
+  - pricing gRPC con N = 1 y payload grande, la que fijó los 140 s (138 s en `v533`);
+  - pricing REST en esa celda, que dio 69 s en `v533`;
+  - el orquestador REST con N = 50 y payload grande, la trayectoria no estacionaria.
+
+  No cambia el calentamiento.
+- **f) Bytes por respuesta.** La respuesta del orquestador al id 1 mide 231, 20 231 y 200 231 B
+  con `pequeno`, `mediano` y `grande` (`verificacion-6.1.1.md`, §4.5), con una diferencia exacta de
+  2·Δ. El Anexo J, J.9, informa 359, 20 376 y 200 552 B por respuesta medidos en k6; las medias de
+  `bytes_k6.csv` de `r6` son 359,14, 20 376,14 y 200 552,14 B, las cifras de J.9. Son medidas
+  distintas.
+- **g) Disco.** Las corridas ocupan 22,5 GiB exactos (24 180 551 680 B) en `runs/r6-p0*`, en la
+  partición de `/home`. La partición de Docker, `/`, tenía 14 GiB libres al terminar la campaña
+  (`df -h`). Antes, el reporte de la sesión de verificación (16 nov 2026, antes del bloque 1) indicó
+  14 GB libres en `/`; el autor observó 14 GiB libres después del bloque 1, y la revisión del
+  bloque 2 indicó 14 GiB. Ninguna de esas dos salidas se conservó en archivo.
+
+**Datos de la serie.** No están versionados: `runs/` está en `.gitignore`. Cada corrida está en
+`runs/r6-p<posición>-…/`, con su fila en `runs/r6/corridas.csv`, y el análisis de la serie, en
+`runs/r6/analisis/`, escrito por `python3 measurement/analyze_series.py r6`.
