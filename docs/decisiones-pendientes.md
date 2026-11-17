@@ -1373,8 +1373,9 @@ diferencia se reporta como resultado.
 
 ## 17. Deriva temporal del artefacto `domain`
 
-**Estado:** parcialmente decidido: `outputTimestamp` fijado en R4 (13 oct 2026) y comprobado en
-la tarea 4.1.10 sobre `b06037f`; la regla de congelar `domain` sigue abierta
+**Estado:** resuelta en la tarea 6.1.1 (16 nov 2026): `domain` congelado en A2 = `98d92ec` y
+equivalencia verificada sobre esa revisión; `outputTimestamp` fijado en R4 (13 oct 2026) y
+comprobado en la tarea 4.1.10 sobre `b06037f`
 **Momento:** antes del inicio de la campaña de medición (R6), para congelar `domain` y verificar
 la equivalencia sobre la revisión congelada.
 
@@ -1443,6 +1444,23 @@ a `v534`, registran la misma suma del jar, `1cfd7398118166a8…`, en las cuatro 
 imágenes, y sobre `ef64083` el contenido del jar es idéntico en las ocho: `cc220afce77a5649…`. La
 regla de congelar `domain` y la verificación de equivalencia sobre la revisión congelada se
 trasladan a R6 (`plan-r5.md`).
+
+**Congelación y verificación (tarea 6.1.1, 16 nov 2026).** La revisión congelada de la campaña es
+A2 = `98d92ec`, y la campaña, la serie `r6`, corrió entera sobre ella. Sobre A2 y con las imágenes
+de la campaña pasan las cinco comprobaciones de `verificacion-6.1.1.md`:
+- la suite de R2 en las dos versiones y los tres niveles de payload, con tasa de error funcional
+  del 0 %;
+- el jar de `domain`, idéntico byte a byte en las ocho imágenes, con una sola suma,
+  `1cfd7398118166a85febba5046924b44f9aff145df198c2ab67edbc3753fef77`, y una sola suma de contenido,
+  `cc220afce77a56498880deb911479a6dd71a82b183738b295ceb266ccbb62aff`;
+- el grafo de módulos y las dependencias de ejecución de cada versión;
+- la misma longitud y el mismo SHA-256 del cuerpo por id entre versiones, para los ids 1–1000 y los
+  10 de referencia, en los tres niveles;
+- `domain` sin cambios desde `c688445`.
+
+Es la suma que registra `suma_domain` en las 162 corridas de `r6`. La regla de esta entrada queda
+aplicada: cualquier cambio de `domain` posterior a A2 invalidaría las corridas de las dos
+versiones.
 
 ---
 
@@ -1904,7 +1922,8 @@ dos versiones.
 ## 21. Orden de las corridas y deriva de frecuencia
 
 **Estado:** decidido en R3 (5 oct 2026) y modificado por la decisión D10 (8 nov 2026): campaña en
-tres bloques aleatorizados; herramientas de la tarea 5.3.1 en `ef64083`; se aplica en R6
+tres bloques aleatorizados; herramientas de la tarea 5.3.1 en `ef64083`; aplicado en R6, con una
+lista y una semilla por bloque (tarea 6.1.1, A2 = `98d92ec`)
 **Momento:** WP 5.2, definición de escenarios de carga.
 
 Un procesador de escritorio ajusta su frecuencia según carga y temperatura. En una campaña
@@ -1954,8 +1973,9 @@ aleatoria nueva, de modo que todas las combinaciones conserven el mismo número 
   inválidas pasan a una lista final barajada con su propia semilla, que es la tarea 6.1.4 de R6. Se
   declara que esas corridas caen fuera de su bloque.
 - **Sesión abortada a mitad de bloque.** Las corridas restantes del bloque se ejecutan en una sesión
-  nueva, con las posiciones restantes de la misma lista y sin volver a barajar. Las corridas de la
-  sesión abortada pasan a la lista de la tarea 6.1.4.
+  nueva, con las posiciones restantes de la misma lista y sin volver a barajar. La corrida abortada
+  pasa a la lista de la tarea 6.1.4. *Corregido en la tarea 6.1.1:* decía «las corridas de la
+  sesión abortada», en plural; J.7 lo dice en singular.
 
 **Herramientas (tarea 5.3.1, `ef64083`).**
 - `measurement/make_run_list.py` genera la lista de un conjunto de bloques: cada bloque, con k
@@ -1965,6 +1985,19 @@ aleatoria nueva, de modo que todas las combinaciones conserven el mismo número 
   abortada, con su posición y su orden.
 - `session.py` admite varias sesiones con listas distintas en una misma serie (prueba
   `test_session`).
+
+**Aplicación en R6 (tarea 6.1.1).**
+- **Una semilla por bloque.** Cada bloque tiene su propia lista, generada por separado con su
+  semilla —2026111601, 2026111602 y 2026111603— y con `--first-replica` y `--first-position` para
+  continuar la numeración de réplicas y posiciones (A1 = `9cc3879`). Sustituye a la generación de
+  los tres bloques en una sola lista con un único `random.Random(semilla)`. Las tres listas están
+  en A2 = `98d92ec` y se reproducen byte a byte desde A1 (`verificacion-6.1.1.md`, §2).
+- **Documentación después de la campaña.** La campaña corrió entera sobre A2, y su documentación
+  se escribe después, para que ninguna sesión cambiara de revisión.
+- **Listas creadas durante la campaña.** Una lista que hubiera que crear durante la campaña —la de
+  las corridas restantes de una sesión abortada o la final de la tarea 6.1.4— va a `runs/listas/`,
+  que no se versiona, y no a `measurement/listas/`, para no cambiar de revisión. No se creó
+  ninguna.
 
 ---
 
@@ -4322,5 +4355,5 @@ redacción original, y **(menor)**, para lo que no bloquea ningún paso del cron
 | Validación de R4 | 10 (resuelta en cuanto a la duración: 55 s para R5 y R6, fijada con `v422`; arranque en frío bajo carga observado en la tarea 4.1.9, ampliada), 18 (comprobación de `sock` cerrada para N = 1, 10 y 50 con `v422`: hasta 0,316 MiB, error menor que el 0,06 %; abierta en cuanto al criterio de la comprobación e) del validador, con un residuo de 11,69 MiB sin explicar en `v422-p0004`; interpretación del nivel precisada en la tarea 4.2.4: refleja la configuración del heap, la diferencia entre versiones mezcla la memoria fuera del heap y las regiones que estrena G1, y el calentamiento debe cubrir la subida de `anon`; ampliada), 19 (medida en contenedores en la tarea 4.1.5, contada bajo carga en el paso 10 desde la tarea 4.2.1 y por N con `v422`: los portadores de los workers REST crecen con N —2, 10–11 y 38–41—; explicados en el diagnóstico de fijación del 9 nov 2026, sobre `bc893a5` y con el análisis de `da68b1e`: compensación por la lectura bloqueante del cuerpo en Tomcat, clasificación (i), a declarar con las entradas 2 y 8; quinto portador del orquestador REST sin explicar, (iv); ampliada), 31 (decidida y aplicada en la tarea 4.1.12: frecuencia y confinamiento del escritorio en cada sesión; confinamiento del `writeback`, decidido el 22 oct 2026 y fijo en las CPU 16–19 desde la tarea 4.2.1, verificado sobre `b85bb6d`; ampliada), 35 (CPU de k6: decidida en la tarea 4.2.1 (N ofrecida, N_ef y Z informados, criterio de saturación) y comprobada con `v422`: se cumple en las 18 corridas con captura, con k6 a 3–4 puntos del orquestador en gRPC con N = 50; variación entre corridas, comprobada con `v422`; escritura a disco, resuelta en la tarea 4.2.1), 36 (worker detenido bajo carga en REST, observado sin explicar), 37 (decidida el 26 oct 2026 e implementada en la tarea 4.2.1 en `0859702` y `18f6c46`, verificada sobre `0859702` con `v421s`: modo sin captura, sobrecarga con tres resultados, calentamiento con la regla del 99 %, parámetros de `v422`, criterio de memoria e hilos; resultados de `v422` registrados en las tareas 4.2.2 y 4.2.3: indicador de R4 cumplido, 1 s, 55 s y 10 s de cierre; resuelta) |
 | WP 5.2 (26 oct – 1 nov) | 3 (resuelta: mecanismo del anexo J implementado en la tarea 5.2.2, `c688445`, ampliada), 10 (resuelta: 140 s para R6, D7, y sin inactividad de canales entre escenarios, ampliada), 11 (resuelta: criterio enunciado y tamaños medidos, ampliada), 21 (modificada por D10: tres bloques aleatorizados; se aplica en R6, ampliada), 24 (resuelta: regla de 1 a 1000 definitiva, ampliada), 30 (abierta, ampliada: la duración del caso 3 en gRPC varía entre ejecuciones de la suite, de 3,1 a 5,8 s, observada en la tarea 4.2.4), 35 (N = 50 como techo de concurrencia con un k6 de 4 CPU, decidido con `v422`; niveles 1, 10 y 50, D6, ampliada) |
 | R5, verificación (tarea 5.3.1, hasta el 15 nov) | 14 (resuelta: variante b2 ensayada en `v531`, descartada y revertida en `29a3534`; contención de monitores como limitación, ampliada), 17 (`domain` sin cambios desde `c688445`; congelación en R6, ampliada), 18 (lecturas inconsistentes, entrada 38, ampliada), 19 (hilos Worker de b2, ampliada), 37 (piso absoluto, diagnóstico extendido y 140 s, ampliada), 38 (resuelta: lecturas de memoria inconsistentes excluidas en `3cb3f3a`), C5 (resuelta) |
-| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 17 (abierta, ampliada: evidencia de R2 publicada; congelar `domain` y verificar la equivalencia, con la suite de R2 en los tres niveles, sobre la revisión congelada de R6), 21 (a aplicar: listas de los tres bloques de D10) |
+| Antes de la campaña R6 | 9 (parcialmente cerrada, ampliada: parámetros de conexión de Tomcat declarados en la corrección de la tarea 4.1.5), 17 (resuelta en la tarea 6.1.1: `domain` congelado en A2 = `98d92ec` y equivalencia verificada sobre A2 en los tres niveles, jar `1cfd7398…`, ampliada), 21 (aplicada en la tarea 6.1.1: una lista y una semilla por bloque en A2; «la corrida abortada», en singular; listas creadas durante la campaña, en `runs/listas/`, ampliada) |
 | Análisis R6 | 12 (a documentar, ampliada; comparación con el corpus pendiente de cita), 20 (a aplicar, ampliada), 25 (a documentar: «tasa de error bajo carga») |

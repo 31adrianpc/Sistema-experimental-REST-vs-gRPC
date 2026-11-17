@@ -139,12 +139,14 @@ y se declara no estacionaria. Medición de 60 s y cierre de 10 s, sin cambios.
 
 **Lo que se traslada a R6.**
 
-| Asunto | Origen |
-|---|---|
-| El calentamiento de 140 s en `measurement/make_run_list.py`, que hoy fija 55 s | Entradas 10 y 37; D7 |
-| Las tres listas de bloque de la campaña: 2 versiones × 3 niveles de N × 3 de payload, r = 9, 162 corridas en 3 bloques de 54, con 140/60/10 s | Entrada 21; D10 |
-| Congelar `domain` y verificar la equivalencia sobre la revisión congelada, con la suite de R2 en los tres niveles | Entrada 17 |
-| La lista final de corridas inválidas, barajada con su propia semilla | Tarea 6.1.4; D10 |
+| Asunto | Origen | Atendido en R6 |
+|---|---|---|
+| El calentamiento de 140 s en `measurement/make_run_list.py`, que en R5 fijaba 55 s | Entradas 10 y 37; D7 | A1 = `9cc3879` (tarea 6.1.1) |
+| Las tres listas de bloque de la campaña: 2 versiones × 3 niveles de N × 3 de payload, r = 9, 162 corridas en 3 bloques de 54, con 140/60/10 s | Entrada 21; D10 | A2 = `98d92ec` (tarea 6.1.1) |
+| Congelar `domain` y verificar la equivalencia sobre la revisión congelada, con la suite de R2 en los tres niveles | Entrada 17 | A2, verificada el 16 nov 2026 (`verificacion-6.1.1.md`) |
+| La lista final de corridas inválidas, barajada con su propia semilla | Tarea 6.1.4; D10 | Tarea 6.1.4 (`plan-r6.md`) |
+
+Los tres primeros se commitearon con el identificador 6.1.1, sin horas propias (`plan-r6.md`).
 
 Con 40 s de sobrecarga por corrida, la observada en `v532`, cada bloque dura unas 3,75 h y la
 campaña unas 11,25 h de corridas: 162 × (140 + 60 + 10 + 40) s.
@@ -154,3 +156,9 @@ campaña unas 11,25 h de corridas: 162 × (140 + 60 + 10 + 40) s.
 `runs/<serie>/analisis/`. El diagnóstico extendido está en
 `runs/v533/diagnostico_calentamiento/` y `runs/v534/diagnostico_calentamiento/`. Las listas sí
 están versionadas, en `measurement/listas/`.
+
+**Reproducibilidad de las listas.** Desde A1, el generador fija 140 s y exige `--first-replica`, y
+ya no reproduce las listas de R5. `v531` y `v532` se reproducen byte a byte con el generador de
+`f51cabd` y los parámetros de sus metadatos, comprobado con `cmp` el 16 nov 2026
+(`verificacion-6.1.1.md`, §2.4). `v533` y `v534` se escribieron a mano, con 175 s de calentamiento,
+y no son regenerables.
