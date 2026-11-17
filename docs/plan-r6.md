@@ -17,7 +17,7 @@ tareas, la congelación y su verificación, y la ejecución de cada bloque.
 
 | ID | Tareas | Horas | Estado |
 |---|---|---|---|
-| WP 6.1 | 6.1.1 a 6.1.4 | 12 | En registro |
+| WP 6.1 | 6.1.1 a 6.1.4 | 12 | Cerrado (17 nov 2026) |
 | WP 6.2 | 6.2.1 a 6.2.3 | 4 | Pendiente |
 | WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | Pendiente |
 
@@ -32,7 +32,7 @@ suma de las de sus tareas.
 | 6.1.1 | Verificar estado inicial del entorno antes de cada sesión de ejecución (total acumulado) | 2 | Cerrada (17 nov 2026); última comprobación el 16 nov 2026, antes del bloque 3 |
 | 6.1.2 | Ejecutar la primera mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Cerrada (17 nov 2026) |
 | 6.1.3 | Ejecutar la segunda mitad de las corridas, en orden aleatorio, con supervisión activa (*) | 4 | Cerrada (17 nov 2026) |
-| 6.1.4 | Repetir las corridas inválidas en una posición nueva del orden de ejecución (contingencia riesgo 2) | 2 | Pendiente de registro |
+| 6.1.4 | Repetir las corridas inválidas en una posición nueva del orden de ejecución (contingencia riesgo 2) | 2 | Cerrada (17 nov 2026), sin corridas |
 
 (*) La nota del Anexo A dice: «Duración sujeta a revisión una vez definido el número de
 escenarios y repeticiones en R5». R5 lo definió: 162 corridas, unas 11,3 h de máquina, unas 3,75 h
@@ -133,7 +133,7 @@ bloques:
 | `r6-block2.csv` | 4–6 | 2026111602 | 55–108 | `e3efd2bba8ae1046e90f4423b2020ad82d3c28b2e42ab608333344724c3b8ceb` |
 | `r6-block3.csv` | 7–9 | 2026111603 | 109–162 | `5e02df9a9b31db16844076f8404372c1480f651e6b2f47e881e578b6ff17cd92` |
 
-La semilla 2026111604 queda fijada para la lista final de la tarea 6.1.4.
+La semilla 2026111604 quedó fijada para la lista final de la tarea 6.1.4; no se usó.
 
 **Revisión congelada: A2 = `98d92ec`.** La campaña corre entera sobre A2, y la documentación de
 R6 se escribe después de la campaña, en revisiones que solo tocan `docs/` y `CLAUDE.md`. Las listas
@@ -236,3 +236,16 @@ tres réplicas de cada escenario. Por bloque, de `runs/r6/analisis/`:
 **Datos de la serie.** No están versionados: `runs/` está en `.gitignore`. Cada corrida está en
 `runs/r6-p<posición>-…/`, con su fila en `runs/r6/corridas.csv`, y el análisis de la serie, en
 `runs/r6/analisis/`, escrito por `python3 measurement/analyze_series.py r6`.
+
+**La tarea 6.1.4 se cierra sin corridas.** No hubo corridas inválidas ni sesiones abortadas en
+ninguno de los tres bloques, de modo que no hubo nada que repetir:
+- no se generó la lista final de la tarea, y la semilla 2026111604, fijada para ella, no se usó;
+- la herramienta propuesta en la sesión de la 6.1.1, `final_list.py`, cuyo diseño aprobó el autor y
+  que no se implementó: no hacía falta, y escribirla sin usarla añadiría al repositorio código sin
+  verificar en uso. Su regla de selección aprobada: una corrida por cada (versión, N, payload,
+  réplica) con al menos una fila no válida y ninguna válida, conservando la réplica original, con
+  las corridas abortadas contadas como no válidas, barajada con la semilla 2026111604 y con
+  posiciones desde 163.
+
+**WP 6.1 cerrado (17 nov 2026)** sobre la serie `r6` y la revisión A2 = `98d92ec`: las 162 corridas
+del diseño, válidas, con 9 réplicas válidas por escenario. Lo siguiente es WP 6.2.

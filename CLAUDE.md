@@ -409,3 +409,9 @@ sesiones de verificación `v531` a `v534` (tarea 5.3.1). Parámetros de la campa
 
 El estado de sus tareas, la evidencia y lo que traslada a R6 están en `docs/plan-r5.md`. El
 siguiente resultado es R6.
+
+R6, la campaña de medición y su análisis, está en curso. WP 6.1 está cerrado (17 nov 2026): la
+campaña es la serie `r6`, 162 corridas válidas en tres bloques sobre la revisión congelada A2 =
+`98d92ec`, con 9 réplicas válidas por escenario y sin corridas que repetir. La congelación y su
+verificación están en `docs/verificacion-6.1.1.md`, y el estado de las tareas y el registro de la
+ejecución, en `docs/plan-r6.md`. Lo siguiente es WP 6.2.
