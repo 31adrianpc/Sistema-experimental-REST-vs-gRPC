@@ -398,8 +398,8 @@ que cumplió el indicador de R4: `docs/reporte-prueba-preliminar-r4.md`. El esta
 está en `docs/plan-r4.md`, y lo que traslada a la etapa siguiente, en ese plan y en
 `docs/decisiones-pendientes.md`. El capítulo 5 de la tesis cubre R3 y R4.
 
-R5, los escenarios de carga, está cerrado en lo que toca al repositorio (15 nov 2026). Quedan
-pendientes de cierre en el documento de tesis la tarea 5.3.2 y la actividad V5.1. Su producto es el
+R5, los escenarios de carga, está cerrado (16 nov 2026): en el repositorio, el 15 nov, y en el
+documento de tesis, con la tarea 5.3.2 y la actividad V5.1, el 16 nov. Su producto es el
 anexo J del documento de tesis; en el repositorio, el mecanismo de payload (tarea 5.2.2) y las
 sesiones de verificación `v531` a `v534` (tarea 5.3.1). Parámetros de la campaña de R6:
 - diseño de 2 versiones × 3 niveles de concurrencia (N = 1, 10 y 50) × 3 niveles de payload;

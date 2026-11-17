@@ -19,7 +19,7 @@ verificaron: las sesiones `v531` a `v534`.
 |---|---|---|---|
 | WP 5.1 | 5.1.1 y 5.1.2 | 3.5 | Cerrado en el documento de tesis |
 | WP 5.2 | 5.2.1 y 5.2.2 | 3 | Cerrado |
-| WP 5.3 | 5.3.1 y 5.3.2 | 3 | 5.3.1 cerrada; 5.3.2 pendiente en el documento de tesis |
+| WP 5.3 | 5.3.1 y 5.3.2 | 3 | Cerrado (16 nov 2026) |
 
 Los desgloses y la actividad V5.1 reproducen literalmente los identificadores y los nombres de
 tarea del plan del proyecto, con sus horas planificadas, sin cambiarlas; las horas de cada paquete
@@ -44,11 +44,11 @@ son la suma de las de sus tareas. El plan no fija la ventana de cada paquete.
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
 | 5.3.1 | Calcular el número de repeticiones necesarias por escenario (precisión de los intervalos de confianza al 95 %) | 2 | Cerrada (15 nov 2026) |
-| 5.3.2 | Redactar justificación del número de repeticiones basada en el marco de Jain | 1 | Se cierra en el documento de tesis |
+| 5.3.2 | Redactar justificación del número de repeticiones basada en el marco de Jain | 1 | Cerrada (16 nov 2026), sin commit propio |
 
 **Las tareas 5.1.1, 5.1.2, 5.2.1 y 5.3.2 no tienen commit propio, porque su producto es texto de
-la tesis; no son tareas omitidas.** 5.3.2 consta como pendiente de cierre en el documento de
-tesis.
+la tesis; no son tareas omitidas.** 5.3.2 se cerró el 16 nov 2026 en el documento de tesis: su
+producto es J.6 y el cuarto paso del procedimiento del capítulo 6, que quedaron definitivos ese día.
 
 **Las horas de 5.3.1 se mantienen en 2.** Incluyen trabajo que el plan no previó y que no tuvo horas
 asignadas: la implementación de D2 y D3, el diagnóstico de fijación y las sesiones `v531` a `v534`.
@@ -59,7 +59,16 @@ V5.1 es una actividad de verificación del curso y no pertenece a ningún paquet
 
 | ID | Actividad | Horas | Estado |
 |---|---|---|---|
-| V5.1 | Autorevisión del documento de escenarios de carga | 1 | Se cierra en el documento de tesis |
+| V5.1 | Autorevisión del documento de escenarios de carga | 1 | Cerrada (16 nov 2026) |
+
+**V5.1 se cerró el 16 nov 2026** en el documento de tesis. Revisó la 5.3.2 sin cambiar ningún
+parámetro y corrigió seis puntos de texto:
+- filas duplicadas en la Tabla J.8;
+- «unos» en la Tabla J.4;
+- la atribución de los niveles de carga a Jain en el capítulo 6;
+- una repetición en la descripción;
+- la salvedad de la cota del 5 % en J.6;
+- las duraciones de la sesión de verificación en J.8.
 
 ## Criterios de cierre
 
