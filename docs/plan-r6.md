@@ -18,7 +18,7 @@ tareas, la congelación y su verificación, y la ejecución de cada bloque.
 | ID | Tareas | Horas | Estado |
 |---|---|---|---|
 | WP 6.1 | 6.1.1 a 6.1.4 | 12 | Cerrado (17 nov 2026) |
-| WP 6.2 | 6.2.1 a 6.2.3 | 4 | Pendiente |
+| WP 6.2 | 6.2.1 a 6.2.3 | 4 | En curso |
 | WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | Pendiente |
 
 Los desgloses y las actividades V6.1 y V6.2 reproducen literalmente los identificadores, los
@@ -52,7 +52,7 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
-| 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Pendiente |
+| 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Cerrada (18 nov 2026); la copia en Google Drive, pendiente |
 | 6.2.2 | Detectar y gestionar outliers en el dataset | 1 | Pendiente |
 | 6.2.3 | Consolidar y estructurar el dataset final | 1.5 | Pendiente |
 
@@ -90,7 +90,17 @@ traslados de R5 → 6.1.1 → bloques 1–3 → 6.1.4 → 6.2.1 → 6.2.2 → 6.
   Este criterio se redactó al cerrar el paquete, a partir de los nombres de sus tareas y de la
   decisión D10 (entrada 21), y no antes de ejecutarlo.
 
-Los criterios de WP 6.2 y WP 6.3 se registran al iniciar cada paquete.
+- **WP 6.2:** la captura del 100 % de las 162 corridas está verificada y los datos crudos están
+  protegidos con un manifiesto SHA-256 versionado y copias verificadas (6.2.1); la regla de cribado
+  de H.6.8 está aplicada a los 18 escenarios y a las seis variables de respuesta, y cada corrida
+  marcada está investigada según H.6.8, con su resultado registrado y sin ninguna exclusión
+  automática (6.2.2); el dataset consolidado, con una fila por corrida y los campos fijados en la
+  6.2.3, está versionado y se reproduce a partir de los datos crudos con el programa de análisis
+  de una revisión registrada (6.2.3); y la autorrevisión V6.1 está hecha.
+
+  Este criterio se registró al iniciar la 6.2.2, después de cerrar la 6.2.1.
+
+El criterio de WP 6.3 se registra al iniciar el paquete.
 
 ## Convención de commits
 
@@ -249,3 +259,17 @@ ninguno de los tres bloques, de modo que no hubo nada que repetir:
 
 **WP 6.1 cerrado (17 nov 2026)** sobre la serie `r6` y la revisión A2 = `98d92ec`: las 162 corridas
 del diseño, válidas, con 9 réplicas válidas por escenario. Lo siguiente es WP 6.2.
+
+**La tarea 6.2.1 se cierra el 18 nov 2026** (`verificacion-6.2.1.md`), sin recalcular ninguna
+métrica ni ejecutar el análisis:
+- los datos de las 162 corridas están completos y en el formato de H.5.3, comprobado línea a línea
+  en las 162 y con los tipos en una muestra de una corrida por celda;
+- la captura es del 100 % (H.5.4) en las 162, de `indicador_r4.csv` y los metadatos de cada
+  corrida, con las salidas del análisis generadas sobre A2;
+- los datos crudos quedan identificados por el manifiesto `verificacion-6.2.1.sha256`, de los
+  1 134 archivos de las carpetas de corrida y `r6/corridas.csv`, sin `r6/analisis/`, que es
+  derivado;
+- la copia, `r6-campana-98d92ec.tar.gz`, verificada por extracción, está dividida en 12 partes,
+  cuyos MD5 se versionan en `verificacion-6.2.1.md5`. Hay una copia en USB, del 18 nov 2026,
+  verificada por el autor. La copia en Google Drive queda pendiente, para un commit posterior con
+  el identificador 6.2.1.
