@@ -53,7 +53,7 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
 | 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Cerrada (18 nov 2026); la copia en Google Drive, pendiente |
-| 6.2.2 | Detectar y gestionar outliers en el dataset | 1 | Pendiente |
+| 6.2.2 | Detectar y gestionar outliers en el dataset | 1 | Cerrada (18 nov 2026) |
 | 6.2.3 | Consolidar y estructurar el dataset final | 1.5 | Pendiente |
 
 ## Desglose de WP 6.3
@@ -273,3 +273,18 @@ métrica ni ejecutar el análisis:
   cuyos MD5 se versionan en `verificacion-6.2.1.md5`. Hay una copia en USB, del 18 nov 2026,
   verificada por el autor. La copia en Google Drive queda pendiente, para un commit posterior con
   el identificador 6.2.1.
+
+**La tarea 6.2.2 se cierra el 18 nov 2026** (`verificacion-6.2.2.md`), sin excluir ni invalidar
+ninguna corrida:
+- la regla de cribado de H.6.8, con el intervalo cerrado y solo las corridas válidas, está
+  implementada en `measurement/screen_outliers.py` (A = `5c7e653`) y aplicada a los 18 escenarios
+  y a las seis variables de respuesta del dataset de la 6.2.3: marca 35 corridas, con 70 marcas en
+  972 pares, `r6-p0071` y `r6-p0143` entre ellas. La regla se fijó después de observar esas dos
+  (observación c);
+- el número de marcas es una propiedad de la MAD con 9 réplicas, y no cambia la regla;
+- cada corrida marcada está investigada con los criterios de validez de H.2.5, el estrangulamiento,
+  los límites de los contenedores, el estado del equipo y la procedencia, frente a A2, con los
+  guiones de `docs/verificacion-6.2.2/` y un control negativo de seis alteraciones: ninguna tiene
+  un error experimental;
+- las 35 se conservan (H.6.8). Cómo se aplica «el análisis se informa con ella y sin ella» a 35
+  corridas conservadas se fija al iniciar WP 6.3, antes de mirar las diferencias entre protocolos.
