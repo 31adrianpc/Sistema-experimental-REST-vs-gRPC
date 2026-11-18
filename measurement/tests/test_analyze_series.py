@@ -3,6 +3,7 @@
 import contextlib
 import csv
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -334,8 +335,9 @@ class SeriesTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.runs = Path(self.dir.name)
         self.spike = False
+        self.spike_outside = False
 
-    def make_run(self, position, capture, payload="base"):
+    def make_run(self, position, capture, payload="base", list_sha256="d" * 64):
         run_id = f"t-p{position:04d}-rest-c2-{payload}-r1"
         run_dir = self.runs / run_id
         run_dir.mkdir()
@@ -361,7 +363,7 @@ class SeriesTest(unittest.TestCase):
                     f.write(f"data_received,{end_ns},{355 + 2 * (k % 2)}.000000,,,,\n")
         meta = {"parametros": {"captura": capture, "calentamiento_s": 1, "medicion_s": 2},
                 "contenedores": {}, "hilos": {s: {"total": 40} for s in run_record.SERVICES},
-                "validez": {}, "validadores": {}}
+                "validez": {}, "validadores": {}, "sesion": {"lista_sha256": list_sha256}}
         for s in run_record.SERVICES:
             meta["contenedores"][s] = {"limites": {"cpuset.cpus.effective": "0-3"},
                                        "memory_events": {"max": 0, "oom_kill": 0}}
@@ -384,6 +386,10 @@ class SeriesTest(unittest.TestCase):
                             # Pasada de +1,8 s, en la fase: sock de 300 MiB que memory.current no
                             # refleja. Lectura inconsistente, que se excluye.
                             f.write(f"{run_id},{t},{c},memory.stat,sock,{300 * an.MIB}\n")
+                        if (self.spike_outside and c == "orchestrator-service" and k == 4):
+                            # Pasada de +3,8 s, fuera de la fase: inconsistente, pero no es una
+                            # lectura excluida de la fase.
+                            f.write(f"{run_id},{t},{c},memory.stat,sock,{300 * an.MIB}\n")
                         f.write(f"{run_id},{t},{c},memory.current,current,{current}\n")
             with open(run_dir / f"orquestador_{run_id}.csv", "w") as f:
                 f.write("id_corrida,t_us,metrica,etiquetas,valor\n")
@@ -393,6 +399,12 @@ class SeriesTest(unittest.TestCase):
                     f.write(f"{run_id},{t},scattergather_fanout_seconds_sum,-,{0.08 * k}\n")
                     f.write(f"{run_id},{t},scattergather_heap_used_bytes,-,"
                             f"{(20 + 10 * k) * an.MIB}\n")
+                    # Ramas: 100 llamadas por segundo cada una, de 0,3, 0,2 y 0,5 ms.
+                    for branch, seconds in (("catalog", 3), ("inventory", 2), ("pricing", 5)):
+                        f.write(f"{run_id},{t},scattergather_branch_seconds_count,"
+                                f"branch={branch},{100 * k}\n")
+                        f.write(f"{run_id},{t},scattergather_branch_seconds_sum,"
+                                f"branch={branch},{seconds * k / 100}\n")
         with open(run_dir / f"metadatos_{run_id}.json", "w") as f:
             json.dump(meta, f)
         row = dict(zip(run_record.CORRIDAS_HEADER, [
@@ -420,7 +432,7 @@ class SeriesTest(unittest.TestCase):
         out_dir = self.runs / "t" / "analisis"
         self.assertEqual(sorted(p.name for p in out_dir.iterdir()),
                          ["bytes_k6.csv", "calentamiento.csv", "comprobaciones.csv",
-                          "indicador_r4.csv", "resumen_corridas.csv", "sobrecarga.csv",
+                          "dataset_corridas.csv", "indicador_r4.csv", "resumen_corridas.csv", "sobrecarga.csv",
                           "trayectorias_rest_c2_base.csv", "varianza.csv"])
         with open(out_dir / "resumen_corridas.csv") as f:
             si, no = list(csv.DictReader(f))
@@ -553,6 +565,203 @@ class SeriesTest(unittest.TestCase):
                      for r in csv.DictReader(f) if r["version"] == "rest"}
         self.assertEqual(fewer["mem_mib_orquestador"], "1")
         self.assertEqual(fewer["mem_mib_catalogo"], "0")
+
+    # dataset_corridas.csv (tarea 6.2.3).
+
+    def write_registry(self, rows):
+        (self.runs / "t").mkdir()
+        with open(self.runs / "t" / "corridas.csv", "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=run_record.CORRIDAS_HEADER,
+                                    lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def read_dataset(self):
+        with open(self.runs / "t" / "analisis" / "dataset_corridas.csv", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            return header, [dict(zip(header, row)) for row in reader]
+
+    def test_dataset_of_two_runs(self):
+        rows = [self.make_run(1, "si"), self.make_run(2, "no")]
+        self.write_registry(rows)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(an.main(["t", "--runs-dir", str(self.runs)]), 0)
+        header, (si, no) = self.read_dataset()
+        self.assertEqual(header, an.dataset_header())
+        self.assertEqual(len(header), 57)
+        self.assertEqual([si["id_corrida"], no["id_corrida"]], [r["id_corrida"] for r in rows])
+        self.assertEqual((si["version"], si["concurrencia"], si["payload"], si["replica"],
+                          si["posicion"], si["lista_sha256"], si["captura"], si["valida"]),
+                         ("rest", "2", "base", "1", "1", "d" * 64, "si", "si"))
+        self.assertEqual(si["bloque"], "NA")   # sin --bloques
+        # Las seis variables de respuesta.
+        self.assertEqual(si["x_200_por_s"], "100.0")
+        self.assertEqual(si["r_mediana_ms"], "1.0")
+        self.assertEqual(si["r_p99_ms"], "1.0")
+        # Demanda del sistema, razón de sumas: entre las pasadas de +1,8 y +2,8 s, el orquestador
+        # usa 2 CPU·s y cada worker 0,1, 2,3 CPU·s en 1 s, entre 100 respuestas 200 por segundo:
+        # 23 ms de CPU por solicitud. Es la suma de las cuatro demandas de servicio.
+        demand = float(si["d_suma_servicios_ms"])
+        self.assertAlmostEqual(demand, (2 * S + 3 * (S // 10)) / S / 100 * 1000)
+        self.assertAlmostEqual(demand, sum(float(si[f"d_{an.LABELS[s]}_ms"])
+                                           for s in run_record.SERVICES))
+        # Memoria del sistema: pasadas de +1,8 y +2,8 s, cuatro servicios de (102 o 103) MiB de
+        # anon, 1 MiB de kernel y 4 KiB de sock.
+        self.assertEqual(float(si["mem_media_suma_servicios_mib"]), 4 * (103.5 + 4096 / an.MIB))
+        self.assertEqual(float(si["mem_max_suma_servicios_mib"]), 4 * (104 + 4096 / an.MIB))
+        self.assertAlmostEqual(float(si["fanout_media_ms"]), 0.8)
+        # Ramas, con las lecturas de Prometheus de +1,5 y +2,5 s.
+        self.assertAlmostEqual(float(si["rama_media_ms_catalogo"]), 0.3)
+        self.assertAlmostEqual(float(si["rama_media_ms_inventario"]), 0.2)
+        self.assertAlmostEqual(float(si["rama_media_ms_precios"]), 0.5)
+        # La memoria de cada servicio crece 1 MiB por segundo: 60 MiB/min, 240 la suma.
+        for s in run_record.SERVICES:
+            self.assertEqual(si[f"mem_pendiente_mib_min_{an.LABELS[s]}"], "60.0")
+            self.assertEqual(si[f"lecturas_excluidas_medicion_{an.LABELS[s]}"], "0")
+        self.assertEqual(si["mem_pendiente_mib_min_suma_servicios"], "240.0")
+        self.assertEqual(si["pasadas_excluidas_suma_servicios"], "0")
+        # Las columnas que ya están en el resumen coinciden hasta su redondeo.
+        with open(self.runs / "t" / "analisis" / "resumen_corridas.csv") as f:
+            summary = next(csv.DictReader(f))
+        shared = [c for c in header if c in summary and c not in
+                  ("id_corrida", "version", "concurrencia", "payload", "replica", "captura")]
+        self.assertIn("z_us", shared)
+        for column in shared:
+            if column == "valida":
+                self.assertEqual(si[column], summary[column])
+                continue
+            digits = len(summary[column].partition(".")[2])
+            self.assertEqual(f"{float(si[column]):.{digits}f}", summary[column], column)
+        # Sin captura: NA en todo lo que viene del lector y de Prometheus.
+        self.assertEqual((no["captura"], no["x_200_por_s"]), ("no", "100.0"))
+        for column in ("d_suma_servicios_ms", "mem_media_suma_servicios_mib", "fanout_media_ms",
+                       "u_orquestador", "mem_max_mib_precios", "mem_max_suma_servicios_mib",
+                       "rama_media_ms_catalogo", "lecturas_excluidas_medicion_catalogo",
+                       "pasadas_excluidas_suma_servicios", "mem_pendiente_mib_min_orquestador",
+                       "mem_pendiente_mib_min_suma_servicios"):
+            self.assertEqual(no[column], "NA", column)
+
+    def test_dataset_excludes_the_pass_with_an_inconsistent_reading(self):
+        """Una lectura inconsistente del orquestador en la fase y otra fuera de ella: la de la fase
+        se cuenta y deja fuera la pasada entera de la suma; la de fuera no cuenta en la fase."""
+        self.spike = self.spike_outside = True
+        self.write_registry([self.make_run(1, "si")])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(an.main(["t", "--runs-dir", str(self.runs)]), 0)
+        _, (row,) = self.read_dataset()
+        self.assertEqual(row["lecturas_excluidas_medicion_orquestador"], "1")
+        self.assertEqual(row["lecturas_excluidas_medicion_catalogo"], "0")
+        self.assertEqual(row["pasadas_excluidas_suma_servicios"], "1")
+        with open(self.runs / "t" / "analisis" / "comprobaciones.csv") as f:
+            checks = next(csv.DictReader(f))
+        self.assertEqual(checks["lecturas_memoria_excluidas_orquestador"], "2")   # toda la corrida
+        # La suma solo con la pasada de +2,8 s: media y máximo iguales.
+        self.assertEqual(float(row["mem_media_suma_servicios_mib"]), 4 * (104 + 4096 / an.MIB))
+        self.assertEqual(row["mem_max_suma_servicios_mib"], row["mem_media_suma_servicios_mib"])
+        # Con un solo punto no hay pendiente; el catálogo conserva sus dos pasadas.
+        self.assertEqual(row["mem_pendiente_mib_min_orquestador"], "NA")
+        self.assertEqual(row["mem_pendiente_mib_min_suma_servicios"], "NA")
+        self.assertEqual(row["mem_pendiente_mib_min_catalogo"], "60.0")
+
+    def test_blocks_from_the_table(self):
+        rows = [self.make_run(1, "si", list_sha256="1" * 64),
+                self.make_run(2, "si", list_sha256="2" * 64)]
+        self.write_registry(rows)
+        table = self.runs / "bloques.csv"
+        table.write_text(f"lista_sha256,bloque\n{'2' * 64},2\n{'1' * 64},1\n")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(an.main(["t", "--runs-dir", str(self.runs), "--bloques",
+                                      str(table)]), 0)
+        _, dataset = self.read_dataset()
+        self.assertEqual([r["bloque"] for r in dataset], ["1", "2"])
+        self.assertIn("bloques de " + str(table), out.getvalue())
+
+    def test_unknown_list_sum_is_an_error_and_writes_nothing(self):
+        self.write_registry([self.make_run(1, "si", list_sha256="1" * 64),
+                             self.make_run(2, "si", list_sha256="3" * 64)])
+        table = self.runs / "bloques.csv"
+        table.write_text(f"lista_sha256,bloque\n{'1' * 64},1\n")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = an.main(["t", "--runs-dir", str(self.runs), "--bloques", str(table)])
+        self.assertEqual(code, 2)
+        self.assertIn("t-p0002-rest-c2-base-r1 (" + "3" * 64 + ")", err.getvalue())
+        self.assertFalse((self.runs / "t" / "analisis").exists())
+
+
+class DatasetFunctionsTest(unittest.TestCase):
+    """Formato, pendiente y tabla de bloques de dataset_corridas.csv (tarea 6.2.3)."""
+
+    def test_full_precision_without_exponent(self):
+        self.assertEqual(an.full(None), "NA")
+        self.assertEqual(an.full(True), "si")
+        self.assertEqual(an.full(162), "162")
+        self.assertEqual(an.full("rest"), "rest")
+        self.assertEqual(an.full(100.0), "100.0")
+        self.assertEqual(an.full(3e-05), "0.00003")
+        self.assertEqual(an.full(1.25e16), "12500000000000000")
+        self.assertEqual(an.full(-0.5), "-0.5")
+        for value in (1 / 3, 2 / 3 * 1e-7, 123456.789e3, math.pi):
+            text = an.full(value)
+            self.assertNotIn("e", text.lower())
+            self.assertEqual(float(text), value)   # sin redondeo: reproduce el float
+        with self.assertRaises(ValueError):
+            an.full(float("nan"))
+
+    def test_slope_of_a_known_line(self):
+        # y = 3x + e, con e = +1, −1, −1, +1 ortogonal a x: la pendiente es 3 exactamente.
+        self.assertEqual(an.least_squares_slope([(0, 1), (1, 2), (2, 5), (3, 10)]), 3.0)
+        self.assertIsNone(an.least_squares_slope([(1, 1)]))
+        self.assertIsNone(an.least_squares_slope([(1, 1), (1, 2)]))
+
+    def test_memory_slope_with_absolute_timestamps(self):
+        """Pasadas cada segundo en marcas de 2026, con 0,5 MiB más por pasada y un ruido
+        ortogonal al tiempo: 30 MiB/min exactos, que la coma flotante no conservaría con
+        cuadrados de 10³⁰."""
+        t0 = 1_794_818_867_494_894
+        noise = (4096, -4096, -4096, 4096)
+        series = [(t0 + k * S, 700 * an.MIB + k * an.MIB // 2 + noise[k % 4]) for k in range(60)]
+        self.assertEqual(an.memory_slope_mib_per_min(series), 30.0)
+        falling = [(t, 900 * an.MIB - k * (an.MIB // 4)) for k, (t, _) in enumerate(series)]
+        self.assertEqual(an.memory_slope_mib_per_min(falling), -15.0)
+
+    def stub(self, run_id, sha):
+        return type("RunStub", (), dict(id=run_id, list_sha256=sha))()
+
+    def test_block_of_each_run_from_its_list_sum(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "bloques.csv"
+            path.write_text("lista_sha256,bloque\naa,1\nbb,2\ncc,3\n")
+            table = an.load_block_table(path)
+        self.assertEqual(table, {"aa": 1, "bb": 2, "cc": 3})
+        runs = [self.stub("p1", "cc"), self.stub("p2", "aa"), self.stub("p3", "bb")]
+        # El bloque sale de la suma, no de la posición.
+        self.assertEqual(an.assign_blocks(runs, table), {"p1": 3, "p2": 1, "p3": 2})
+        self.assertEqual(an.assign_blocks(runs, None), {"p1": None, "p2": None, "p3": None})
+        with self.assertRaisesRegex(ValueError, r"p4 \(dd\); p5 \(None\)"):
+            an.assign_blocks(runs + [self.stub("p4", "dd"), self.stub("p5", None)], table)
+
+    def test_malformed_block_tables(self):
+        cases = {"cabecera": "sha,bloque\naa,1\n", "no entero": "lista_sha256,bloque\naa,x\n",
+                 "cero": "lista_sha256,bloque\naa,0\n",
+                 "repetida": "lista_sha256,bloque\naa,1\naa,2\n"}
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in cases.items():
+                with self.subTest(name):
+                    path = Path(d) / "bloques.csv"
+                    path.write_text(text)
+                    with self.assertRaises(ValueError):
+                        an.load_block_table(path)
+
+    def test_r6_table(self):
+        """La tabla versionada de r6 asigna los bloques 1 a 3 a los SHA-256 de sus tres listas."""
+        listas = Path(__file__).resolve().parent.parent / "listas"
+        table = an.load_block_table(listas / "r6-bloques.csv")
+        expected = {}
+        for block in (1, 2, 3):
+            data = (listas / f"r6-block{block}.csv").read_bytes()
+            expected[hashlib.sha256(data).hexdigest()] = block
+        self.assertEqual(table, expected)
 
 
 if __name__ == "__main__":

@@ -2,10 +2,16 @@
 """Análisis de una serie de corridas (tarea 4.2.1): la prueba preliminar de WP 4.2.
 
 Lee el registro de una serie, runs/<serie>/corridas.csv, y las carpetas y los metadatos de sus
-corridas, y escribe en runs/<serie>/analisis/ siete archivos. No modifica nada de lo leído.
+corridas, y escribe en runs/<serie>/analisis/ ocho archivos. No modifica nada de lo leído.
 
 Uso:
-    python3 measurement/analyze_series.py <serie> [--runs-dir <directorio>]
+    python3 measurement/analyze_series.py <serie> [--runs-dir <directorio>] [--bloques <tabla>]
+
+--bloques (tarea 6.2.3): la tabla de bloques de la serie, un CSV con la cabecera
+lista_sha256,bloque, que asigna a cada corrida el bloque de la lista con que se ejecutó, por el
+lista_sha256 de sus metadatos. Una corrida cuya suma no esté en la tabla es un error, y el análisis
+termina con código 2 sin escribir nada. Sin el argumento, el bloque de dataset_corridas.csv es NA.
+La de la serie r6 es measurement/listas/r6-bloques.csv.
 
 Convenciones:
 - La fase de medición es [t_inicio_medicion_us, t_fin_medicion_us), de corridas.csv.
@@ -62,6 +68,25 @@ Archivos:
    las corridas válidas: mínimo, media y máximo. Es el tamaño del tramo del orquestador a k6, que
    es HTTP/REST en las dos versiones, con cabeceras y troceado: no compara los protocolos
    internos. Los tamaños de los mensajes internos los calcula measurement/message-sizes.
+8. dataset_corridas.csv (tarea 6.2.3): una fila por corrida de corridas.csv con los campos del
+   dataset, en precisión completa —los dígitos de repr, sin exponente— y NA en los ausentes: la
+   identificación y el bloque; las seis variables de respuesta de H.6.3 (Tabla H.12); y como
+   descriptivas, la media, el p90 y el p95 del tiempo de respuesta, la utilización y la demanda de
+   cada contenedor, la media y el máximo de la memoria de cada servicio, el máximo de la suma de
+   servicios, el tiempo medio de cada rama, N_ef y Z, las lecturas excluidas de la fase y las
+   pendientes de la memoria.
+   - La demanda del sistema es la suma de las cuatro demandas de servicio: la CPU de los cuatro
+     servicios en la fase entre las respuestas 200 de la fase, una razón de sumas (H.2.1).
+   - La media y el máximo de la memoria del sistema son los de la serie de sumas de servicios de la
+     fase, sin las pasadas con alguna lectura inconsistente o incompleta. Esas pasadas son las
+     pasadas excluidas de la suma; las lecturas excluidas de un servicio son sus lecturas
+     inconsistentes de la fase.
+   - El tiempo medio de una rama se calcula como el del fan-out, con
+     scattergather_branch_seconds_sum y _count de su etiqueta branch.
+   - La pendiente de la memoria (H.5.2; definición del autor) es la de mínimos cuadrados de la
+     memoria en uso frente al tiempo, sobre las pasadas de la fase sin lecturas inconsistentes,
+     en MiB por minuto, de cada servicio y de la suma de servicios. Es descriptiva: sin intervalo
+     ni prueba.
 
 Bytes por iteración: la métrica data_received de la salida en bruto de k6, k6_<id>.csv.gz, que
 k6 emite una vez por iteración con los bytes recibidos en ella. El script envía una solicitud por
@@ -78,11 +103,13 @@ import json
 import math
 import sys
 from collections import defaultdict
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
 import run_checks
 import run_record
+import validate_capture
 from run_record import SERVICES
 
 REPO = Path(__file__).resolve().parent.parent
@@ -113,6 +140,15 @@ READER_FIELDS = {("cpu.stat", "usage_usec"): "usage_usec",
 FANOUT_SUM = ("scattergather_fanout_seconds_sum", run_checks.NO_LABELS)
 FANOUT_COUNT = run_checks.FANOUT_COUNT
 HEAP_USED = ("scattergather_heap_used_bytes", run_checks.NO_LABELS)
+# Ramas del fan-out, con la etiqueta del servicio que llaman.
+BRANCH_LABELS = dict(zip(validate_capture.BRANCHES, ("catalogo", "inventario", "precios")))
+BRANCH_SUM = "scattergather_branch_seconds_sum"
+BRANCH_COUNT = "scattergather_branch_seconds_count"
+
+# dataset_corridas.csv (tarea 6.2.3): valor ausente y cabecera de la tabla de bloques.
+DATASET_NA = "NA"
+BLOCKS_HEADER = ["lista_sha256", "bloque"]
+US_PER_MIN = 60 * US_PER_S
 
 # Comprobación propia de la tarea 5.3.1: una corrida con menos respuestas 200 que esto en la fase de
 # medición se señala en comprobaciones.csv. No es un criterio de validez.
@@ -204,6 +240,26 @@ def sample_sd(values):
 def coefficient_of_variation(values):
     sd, m = sample_sd(values), mean(values)
     return None if sd is None or not m else sd / m
+
+
+def least_squares_slope(points):
+    """Pendiente por mínimos cuadrados de [(x, y)], Σ(x − x̄)(y − ȳ) / Σ(x − x̄)², con fracciones
+    exactas: con marcas en microsegundos desde 1970, los cuadrados rondan 10³⁰ y en coma flotante
+    perderían las cifras de la pendiente. None con menos de dos puntos o sin variación en x."""
+    if len(points) < 2:
+        return None
+    xs = [Fraction(x) for x, _ in points]
+    ys = [Fraction(y) for _, y in points]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx == 0:
+        return None
+    return float(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx)
+
+
+def memory_slope_mib_per_min(series):
+    """Pendiente de la memoria [(t_us, bytes)] en MiB por minuto."""
+    return least_squares_slope([(Fraction(t, US_PER_MIN), Fraction(v, MIB)) for t, v in series])
 
 
 def t_quantile(nu):
@@ -463,6 +519,7 @@ class Run:
         self.m1 = int(row["t_fin_medicion_us"])
         self.dir = Path(runs_dir) / self.id
         self.meta = self._json(f"metadatos_{self.id}.json") or {}
+        self.list_sha256 = (self.meta.get("sesion") or {}).get("lista_sha256")
         params = self.meta.get("parametros", {})
         self.legacy = "captura" not in params
         self.capture = params.get("captura", "si")
@@ -521,9 +578,17 @@ class Run:
         self.memory_sum_mean = None
         self.trajectory_mem = {}
         self.excluded_readings = {}
+        # Para dataset_corridas.csv: series de la fase [(t_us, bytes)], de cada servicio y de la
+        # suma de servicios, sin lecturas inconsistentes; lecturas excluidas de la fase y pasadas
+        # excluidas de la suma.
+        self.memory_phase = {}
+        self.memory_sum_series = []
+        self.excluded_phase_readings = {}
+        self.excluded_sum_passes = None
         if self.containers is not None:
             self.compute_containers()
         self.fanout_ms = self.heap_min = self.heap_max = None
+        self.branch_ms = {}
         if self.orchestrator is not None:
             self.compute_orchestrator()
 
@@ -551,8 +616,13 @@ class Run:
             if not passes:
                 continue
             self.excluded_readings[service] = sum(inconsistent_memory(f) for f in passes.values())
+            self.excluded_phase_readings[service] = sum(
+                inconsistent_memory(f) for t, f in passes.items() if in_phase(t, self.m0, self.m1))
             in_use = [memory_in_use(f) for t, f in passes.items() if in_phase(t, self.m0, self.m1)]
             in_use = [v for v in in_use if v is not None]
+            self.memory_phase[service] = sorted(
+                (t, memory_in_use(f)) for t, f in passes.items()
+                if in_phase(t, self.m0, self.m1) and memory_in_use(f) is not None)
             residue = [f["current"] - (f["anon"] + f["file"] + f["kernel"] + f["sock"])
                        for f in passes.values()
                        if all(k in f for k in ("current", "anon", "file", "kernel", "sock"))]
@@ -570,7 +640,11 @@ class Run:
                 values = [memory_in_use(self.containers[s][t]) for s in SERVICES]
                 if None not in values:
                     sums.append(sum(values))
+                    self.memory_sum_series.append((t, sum(values)))
         self.memory_sum_mean = mean(sums)
+        phase_passes = {t for s in SERVICES for t in self.containers.get(s, {})
+                        if in_phase(t, self.m0, self.m1)}
+        self.excluded_sum_passes = len(phase_passes) - len(sums)
         l0 = self.requests["l0_us"] if self.requests else None
         if l0 is not None and self.trajectory_s:
             for service in SERVICES:
@@ -583,17 +657,27 @@ class Run:
                 self.trajectory_mem[service] = [mean(buckets[s]) if buckets[s] else None
                                                 for s in range(self.trajectory_s)]
 
-    def compute_orchestrator(self):
-        sums = [(t, v) for t, v in self.orchestrator.get(FANOUT_SUM, [])
+    def timer_mean_ms(self, sum_key, count_key):
+        """Media de un temporizador del orquestador en la fase, en ms: el aumento de _sum entre el
+        aumento de _count, entre la primera y la última lectura de la fase que tienen los dos.
+        None con menos de dos lecturas o sin aumento de _count."""
+        sums = [(t, v) for t, v in self.orchestrator.get(sum_key, [])
                 if in_phase(t, self.m0, self.m1)]
-        counts = dict((t, v) for t, v in self.orchestrator.get(FANOUT_COUNT, [])
+        counts = dict((t, v) for t, v in self.orchestrator.get(count_key, [])
                       if in_phase(t, self.m0, self.m1))
         sums = [(t, v) for t, v in sums if t in counts]
         if len(sums) >= 2:
             (t0, s0), (t1, s1) = sums[0], sums[-1]
             delta = counts[t1] - counts[t0]
             if delta:
-                self.fanout_ms = float((s1 - s0) / delta) * 1000
+                return float((s1 - s0) / delta) * 1000
+        return None
+
+    def compute_orchestrator(self):
+        self.fanout_ms = self.timer_mean_ms(FANOUT_SUM, FANOUT_COUNT)
+        for branch in BRANCH_LABELS:
+            tags = f"branch={branch}"
+            self.branch_ms[branch] = self.timer_mean_ms((BRANCH_SUM, tags), (BRANCH_COUNT, tags))
         heap = [float(v) for _, v in self.orchestrator.get(HEAP_USED, [])]
         if heap:
             self.heap_min, self.heap_max = min(heap) / MIB, max(heap) / MIB
@@ -948,6 +1032,106 @@ def indicator(runs, out_dir):
     return complies, count
 
 
+# 8. dataset_corridas.csv (tarea 6.2.3).
+
+def full(value):
+    """Valor de dataset_corridas.csv en precisión completa: los dígitos de repr de un float, que
+    lo reproducen exactamente, escritos sin exponente; NA si falta."""
+    if value is None:
+        return DATASET_NA
+    if isinstance(value, bool):
+        return "si" if value else "no"
+    if isinstance(value, (int, str)):
+        return str(value)
+    if not math.isfinite(value):
+        raise ValueError(f"valor no finito en el dataset: {value!r}")
+    return format(Decimal(repr(float(value))), "f")
+
+
+def load_block_table(path):
+    """Tabla de bloques: {lista_sha256: bloque}. ValueError si la cabecera no es
+    lista_sha256,bloque, si un bloque no es un entero positivo o si una suma se repite."""
+    with open(path, newline="") as f:
+        reader = csv.reader(f)
+        if next(reader, None) != BLOCKS_HEADER:
+            raise ValueError(f"{path}: la cabecera no es {','.join(BLOCKS_HEADER)}")
+        table = {}
+        for row in reader:
+            if len(row) != 2 or not row[1].isdigit() or int(row[1]) < 1:
+                raise ValueError(f"{path}, línea {reader.line_num}: fila no válida: {row}")
+            if row[0] in table:
+                raise ValueError(f"{path}: lista_sha256 repetido: {row[0]}")
+            table[row[0]] = int(row[1])
+    return table
+
+
+def assign_blocks(runs, table):
+    """Bloque de cada corrida, {id_corrida: bloque}, por el lista_sha256 de sus metadatos; sin
+    tabla, None en todas. ValueError si alguna suma no está en la tabla: no se deriva un NA."""
+    if table is None:
+        return {run.id: None for run in runs}
+    unknown = [run for run in runs if run.list_sha256 not in table]
+    if unknown:
+        raise ValueError("lista_sha256 fuera de la tabla de bloques: " + "; ".join(
+            f"{run.id} ({run.list_sha256})" for run in unknown))
+    return {run.id: table[run.list_sha256] for run in runs}
+
+
+def dataset_header():
+    header = ["id_corrida", "version", "concurrencia", "payload", "replica", "posicion", "bloque",
+              "lista_sha256", "captura", "valida",
+              # Las seis variables de respuesta de H.6.3 (Tabla H.12).
+              "x_200_por_s", "r_mediana_ms", "r_p99_ms", "d_suma_servicios_ms",
+              "mem_media_suma_servicios_mib", "fanout_media_ms",
+              # Descriptivas.
+              "r_media_ms", "r_p90_ms", "r_p95_ms"]
+    for c in CONTAINERS:
+        header += [f"u_{LABELS[c]}", f"d_{LABELS[c]}_ms"]
+    for s in SERVICES:
+        header += [f"mem_media_mib_{LABELS[s]}", f"mem_max_mib_{LABELS[s]}"]
+    header.append("mem_max_suma_servicios_mib")
+    header += [f"rama_media_ms_{label}" for label in BRANCH_LABELS.values()]
+    header += ["n_ef", "z_us"]
+    header += [f"lecturas_excluidas_medicion_{LABELS[s]}" for s in SERVICES]
+    header.append("pasadas_excluidas_suma_servicios")
+    header += [f"mem_pendiente_mib_min_{LABELS[s]}" for s in SERVICES]
+    header.append("mem_pendiente_mib_min_suma_servicios")
+    return header
+
+
+def dataset_row(run, block):
+    def mib(value):
+        return None if value is None else value / MIB
+
+    def slope(series):
+        return memory_slope_mib_per_min(series) if series else None
+    sums = [v for _, v in run.memory_sum_series]
+    row = [run.id, run.version, run.concurrency, run.payload, run.replica, run.position, block,
+           run.list_sha256, run.capture, run.valid,
+           run.x, run.r.get(50), run.r.get(99), run.demand_sum_services(),
+           mib(run.memory_sum_mean), run.fanout_ms,
+           run.r.get("media"), run.r.get(90), run.r.get(95)]
+    for c in CONTAINERS:
+        row += [run.utilization.get(c), run.demand_ms.get(c)]
+    for s in SERVICES:
+        m = run.memory.get(s, {})
+        row += [mib(m.get("media")), mib(m.get("maximo"))]
+    row.append(mib(max(sums, default=None)))
+    row += [run.branch_ms.get(branch) for branch in BRANCH_LABELS]
+    row += [run.n_ef, None if run.z_s is None else run.z_s * US_PER_S]
+    row += [run.excluded_phase_readings.get(s) for s in SERVICES]
+    row.append(run.excluded_sum_passes)
+    row += [slope(run.memory_phase.get(s)) for s in SERVICES]
+    row.append(slope(run.memory_sum_series))
+    return [full(v) for v in row]
+
+
+def dataset(runs, blocks, out_dir):
+    rows = [dataset_row(run, blocks[run.id]) for run in runs]
+    write_csv(out_dir / "dataset_corridas.csv", dataset_header(), rows)
+    return rows
+
+
 # Programa.
 
 def load_series(runs_dir, series):
@@ -1009,6 +1193,8 @@ def parse_args(argv):
                                      description="Analiza una serie de corridas.")
     parser.add_argument("series", metavar="serie")
     parser.add_argument("--runs-dir", default=str(DEFAULT_RUNS_DIR), metavar="directorio")
+    parser.add_argument("--bloques", metavar="tabla",
+                        help="CSV lista_sha256,bloque con el bloque de cada lista de la serie")
     return parser.parse_args(argv)
 
 
@@ -1019,6 +1205,8 @@ def main(argv):
         return 2
     try:
         runs = load_series(args.runs_dir, args.series)
+        blocks = assign_blocks(runs, None if args.bloques is None
+                               else load_block_table(args.bloques))
     except (OSError, ValueError) as e:
         print(f"analyze_series: {e}", file=sys.stderr)
         return 2
@@ -1032,8 +1220,11 @@ def main(argv):
     complies, count = indicator(runs, out_dir)
     few = checks(runs, out_dir)
     bytes_rows = k6_bytes(runs, out_dir)
+    dataset(runs, blocks, out_dir)
     print_summary(args.series, runs, out_dir, knees, proposal, note, overhead_results,
                   complies, count, few, bytes_rows)
+    print(f"Dataset por corrida: {len(runs)} filas en dataset_corridas.csv; bloques "
+          + ("de " + args.bloques if args.bloques else "NA (sin --bloques)"))
     return 0
 
 
