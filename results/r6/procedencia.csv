@@ -1,0 +1,7 @@
+clave,valor
+dataset,dataset/r6-dataset.csv
+dataset_sha256,7143103b3a7f7d13c2e204198fa309ad2308d9b09082fb30eaef44cfecb55c5c
+revision,0396fa31387b468107d3e5c3e1083bc1bffc46a5
+arbol_limpio_al_empezar,si
+r_version,R version 4.6.1 (2026-06-24)
+mass_version,7.3.66

@@ -60,9 +60,9 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
-| 6.3.1 | Aplicar análisis descriptivo por escenario y protocolo (tendencia central, dispersión, percentiles) | 3 | En curso |
-| 6.3.2 | Verificar los supuestos del modelo sobre los residuos y elegir la escala de análisis | 1.5 | En curso |
-| 6.3.3 | Calcular intervalos de confianza por escenario y análisis de varianza factorial por métrica | 2 | En curso |
+| 6.3.1 | Aplicar análisis descriptivo por escenario y protocolo (tendencia central, dispersión, percentiles) | 3 | Cerrada (19 nov 2026) |
+| 6.3.2 | Verificar los supuestos del modelo sobre los residuos y elegir la escala de análisis | 1.5 | Cerrada (19 nov 2026) |
+| 6.3.3 | Calcular intervalos de confianza por escenario y análisis de varianza factorial por métrica | 2 | Cerrada (19 nov 2026) |
 | 6.3.4 | Redactar resultados e interpretación del análisis estadístico | 3 | Pendiente |
 
 ## Actividades de verificación del curso
@@ -422,3 +422,17 @@ Decisiones de implementación, aprobadas por el autor en la revisión de los gui
 - la sensibilidad usa la escala elegida con las 162 corridas;
 - las desviaciones típicas de los efectos son las de Jain, y el guion principal las compara con los
   errores estándar de `lm` con contrastes de suma, y se detiene si difieren.
+
+**Las tareas 6.3.1, 6.3.2 y 6.3.3 se cierran el 19 nov 2026** (`verificacion-6.3.md`), con el
+análisis ejecutado sobre `0396fa3` y sus resultados versionados en `results/r6/`:
+- 6.3.1: el descriptivo de H.6.4 y las 27 descriptivas complementarias, por escenario y protocolo;
+- 6.3.2: la escala de las seis variables es el logaritmo, elegida con la regla del paso 1 de H.6.7
+  tras el cambio de regla registrado arriba, posterior a ver λ y anterior a ver las diferencias
+  entre protocolos; Box-Cox se informa como contraste, y las cinco pruebas visuales están
+  descritas;
+- 6.3.3: los intervalos de H.6.5 por escenario, el análisis de varianza de H.6.6 por variable, la
+  sensibilidad de H.6.8 y las pendientes de la memoria;
+- las 170 pruebas de `analysis/tests/` pasan sobre `0396fa3`, y una segunda ejecución reproduce
+  los resultados byte a byte, salvo `procedencia.csv`.
+
+WP 6.3 sigue en curso: faltan la tarea 6.3.4 y la actividad V6.2.
