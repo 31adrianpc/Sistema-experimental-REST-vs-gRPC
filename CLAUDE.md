@@ -427,8 +427,9 @@ R6, la campaña de medición y su análisis, está en curso. WP 6.1 está cerrad
 campaña es la serie `r6`, 162 corridas válidas en tres bloques sobre la revisión congelada A2 =
 `98d92ec`, con 9 réplicas válidas por escenario y sin corridas que repetir. La congelación y su
 verificación están en `docs/verificacion-6.1.1.md`, y el estado de las tareas y el registro de la
-ejecución, en `docs/plan-r6.md`. WP 6.2 está en curso: las tareas 6.2.1 y 6.2.2 están
-cerradas (18 nov 2026), y la 6.2.3 (19 nov 2026), con su verificación en
-`docs/verificacion-6.2.1.md`, `docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el
-dataset final de la campaña es `dataset/r6-dataset.csv`. La copia en Google Drive de la 6.2.1
-está verificada (19 nov 2026). Falta la actividad V6.1.
+ejecución, en `docs/plan-r6.md`. WP 6.2 está cerrado (19 nov 2026): las tareas 6.2.1 y 6.2.2
+(18 nov 2026), y la 6.2.3 (19 nov 2026), con su verificación en `docs/verificacion-6.2.1.md`,
+`docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el dataset final de la campaña es
+`dataset/r6-dataset.csv`. La copia en Google Drive de la 6.2.1 está verificada (19 nov 2026), y la
+actividad V6.1, la autorrevisión del dataset, está cerrada (19 nov 2026), con su guion en
+`docs/verificacion-v6.1/`. Lo siguiente es WP 6.3.

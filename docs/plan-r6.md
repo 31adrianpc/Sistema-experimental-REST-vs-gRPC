@@ -18,7 +18,7 @@ tareas, la congelación y su verificación, y la ejecución de cada bloque.
 | ID | Tareas | Horas | Estado |
 |---|---|---|---|
 | WP 6.1 | 6.1.1 a 6.1.4 | 12 | Cerrado (17 nov 2026) |
-| WP 6.2 | 6.2.1 a 6.2.3 | 4 | En curso |
+| WP 6.2 | 6.2.1 a 6.2.3 | 4 | Cerrado (19 nov 2026) |
 | WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | Pendiente |
 
 Los desgloses y las actividades V6.1 y V6.2 reproducen literalmente los identificadores, los
@@ -71,7 +71,7 @@ V6.1 y V6.2 son actividades de verificación del curso y no pertenecen a ningún
 
 | ID | Actividad | Horas | Estado |
 |---|---|---|---|
-| V6.1 | Autorevisión del dataset consolidado (completitud y calidad) | 1 | Pendiente |
+| V6.1 | Autorevisión del dataset consolidado (completitud y calidad) | 1 | Cerrada (19 nov 2026) |
 | V6.2 | Autorevisión del análisis estadístico y coherencia de resultados | 1 | Pendiente |
 
 ## Orden por dependencia
@@ -307,4 +307,30 @@ ninguna corrida:
 - los tres archivos se reproducen desde los datos crudos con los programas de `03374fa`, con las
   mismas SHA-256, y los datos crudos siguen intactos frente al manifiesto de la 6.2.1.
 
-WP 6.2 sigue en curso: falta la actividad V6.1.
+**La actividad V6.1 se cierra el 19 nov 2026.** La hizo el autor con el asistente del chat, y se
+repitió con un guion propio, `docs/verificacion-v6.1/self_review.py`, de solo lectura y sobre
+`dataset/r6-dataset.csv` (SHA-256 `7143103b…5c5c`), con los mismos resultados:
+- completitud: 162 filas y 59 columnas, con la cabecera del diccionario en su orden y ninguna celda
+  vacía ni NA; las 162 válidas y con captura; los 18 escenarios con las réplicas 1–9 y las
+  posiciones 1–162, una vez cada una; `id_corrida`, el bloque y la marca del cribado, coherentes con
+  sus campos (35 corridas marcadas y 70 marcas); y las lecturas de memoria excluidas en la fase, 5
+  en 5 corridas, las de `verificacion-6.2.3.md`, sección 4;
+- relaciones entre columnas, en las 162 corridas: percentiles ordenados; media de R ≥ fan-out;
+  cada rama ≤ fan-out; N_ef ≤ N; 0 ≤ U ≤ 1 en los siete contenedores; D, memoria y Z positivas;
+  máximo de memoria ≥ media, por servicio y en la suma;
+- identidades, en las 162 corridas, con un error relativo máximo de 8,1·10⁻¹⁴: D = U · ncpu / X en
+  los siete contenedores, con el número de CPU de `deploy/compose.common.yml`; `d_suma_servicios_ms`
+  como suma de las cuatro D de servicio; N_ef = X · R, y Z = N / X − R. Las dos últimas están
+  definidas con todas las solicitudes de la fase, y se comprueban con X y R de las respuestas 200,
+  que coinciden porque la serie no tiene errores ni vencimientos;
+- deriva de la memoria del sistema: medianas de las 9 réplicas de 27,6 MiB/min en gRPC con N = 1
+  y payload pequeño (1,45 % por minuto, la mediana de la pendiente entre la de la memoria; 1,44 %
+  como mediana de los porcentajes de cada corrida), 17,3 en REST con N = 50 y payload grande y 6,8
+  en REST con N = 1 y payload mediano; en los otros 15 escenarios, medianas de menos de 0,2 % por
+  minuto (la mayor, 0,19 %, en gRPC con N = 50 y payload grande), aunque algunas corridas sueltas
+  llegan a 0,37 % (gRPC con N = 1 y payload grande).
+
+Un control negativo, sobre una copia del dataset con siete alteraciones deliberadas y fuera del
+repositorio, hizo fallar cada tipo de comprobación.
+
+**WP 6.2 cerrado (19 nov 2026).** Lo siguiente es WP 6.3.
