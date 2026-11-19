@@ -67,7 +67,7 @@ class ConsolidateTest(unittest.TestCase):
             self.assertEqual(row[:len(HEADER)], original)
         self.assertEqual(output[1][-2:], ["si", "x_200_por_s;fanout_media_ms"])
 
-    def test_variables_in_h63_order(self):
+    def test_variables_in_dataset_column_order(self):
         self.screening = screening_rows("p1", marked=VARIABLES[::-1]) + screening_rows(
             "p2", version="grpc")
         self.assertEqual(self.consolidate()[1][-1], ";".join(VARIABLES))

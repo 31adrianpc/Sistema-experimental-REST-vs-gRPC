@@ -14,8 +14,8 @@ El dataset final: las columnas de dataset_corridas.csv, copiadas como texto, sin
 al final dos columnas de la marca del cribado (H.6.8):
 - cribado_marcada: si, si alguna de las seis variables de respuesta de la corrida está marcada en
   cribado.csv; no, si ninguna lo está.
-- cribado_variables: las variables marcadas, en el orden de H.6.3, separadas por «;», o
-  «ninguna».
+- cribado_variables: las variables marcadas, en el orden de las columnas del dataset, separadas
+  por «;», o «ninguna».
 Las corridas no válidas no entran en el cribado: llevan NA en las dos. Los valores y las
 distancias no se copian: están en cribado.csv, que se reproduce con screen_outliers.py.
 
