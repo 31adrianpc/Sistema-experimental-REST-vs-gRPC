@@ -430,5 +430,5 @@ verificación están en `docs/verificacion-6.1.1.md`, y el estado de las tareas 
 ejecución, en `docs/plan-r6.md`. WP 6.2 está en curso: las tareas 6.2.1 y 6.2.2 están
 cerradas (18 nov 2026), y la 6.2.3 (19 nov 2026), con su verificación en
 `docs/verificacion-6.2.1.md`, `docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el
-dataset final de la campaña es `dataset/r6-dataset.csv`. Faltan la copia en Google Drive de la
-6.2.1 y la actividad V6.1.
+dataset final de la campaña es `dataset/r6-dataset.csv`. La copia en Google Drive de la 6.2.1
+está verificada (19 nov 2026). Falta la actividad V6.1.

@@ -52,7 +52,7 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
-| 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Cerrada (18 nov 2026); la copia en Google Drive, pendiente |
+| 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Cerrada (18 nov 2026); la copia en Google Drive, verificada el 19 nov 2026 |
 | 6.2.2 | Detectar y gestionar outliers en el dataset | 1 | Cerrada (18 nov 2026) |
 | 6.2.3 | Consolidar y estructurar el dataset final | 1.5 | Cerrada (19 nov 2026) |
 
@@ -271,8 +271,10 @@ métrica ni ejecutar el análisis:
   derivado;
 - la copia, `r6-campana-98d92ec.tar.gz`, verificada por extracción, está dividida en 12 partes,
   cuyos MD5 se versionan en `verificacion-6.2.1.md5`. Hay una copia en USB, del 18 nov 2026,
-  verificada por el autor. La copia en Google Drive queda pendiente, para un commit posterior con
-  el identificador 6.2.1.
+  verificada por el autor. La copia en Google Drive, en una carpeta privada de la cuenta PUCP del
+  autor, se registró el 19 nov 2026 en un commit posterior con el identificador 6.2.1, verificada
+  por descarga: `md5sum -c` coincide en las 12 partes descargadas y su concatenación reproduce la
+  SHA-256 del archivo completo (`verificacion-6.2.1.md`, sección 6.5).
 
 **La tarea 6.2.2 se cierra el 18 nov 2026** (`verificacion-6.2.2.md`), sin excluir ni invalidar
 ninguna corrida:
@@ -305,4 +307,4 @@ ninguna corrida:
 - los tres archivos se reproducen desde los datos crudos con los programas de `03374fa`, con las
   mismas SHA-256, y los datos crudos siguen intactos frente al manifiesto de la 6.2.1.
 
-WP 6.2 sigue en curso: faltan la copia en Google Drive de la 6.2.1 y la actividad V6.1.
+WP 6.2 sigue en curso: falta la actividad V6.1.

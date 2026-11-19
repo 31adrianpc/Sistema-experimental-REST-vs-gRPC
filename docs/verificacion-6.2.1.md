@@ -16,10 +16,12 @@ No se recalcula ninguna métrica, no se ejecuta el análisis y no se lanza ningu
 contenedor: todo es lectura de `runs/` y de las salidas existentes de `runs/r6/analisis/`.
 
 Cada resultado va junto al comando que lo genera. Las secciones 2 a 5 son ejecuciones reales del
-17 nov 2026, de 17:04 a 17:28 (UTC−5), y la sección 6, del 18 nov 2026, de 11:26 a 12:32, con el
-árbol de trabajo limpio y HEAD = `3123eb8`. Sus salidas están en `~/r6-verificacion-6.2.1/`, fuera
-del repositorio, con los guiones que las produjeron (sección 7). Este documento se commitea
-después, en una revisión que solo añade documentación.
+17 nov 2026, de 17:04 a 17:28 (UTC−5), y las secciones 6.1 a 6.4, del 18 nov 2026, de 11:26 a
+12:32, con el árbol de trabajo limpio y HEAD = `3123eb8`. Sus salidas están en
+`~/r6-verificacion-6.2.1/`, fuera del repositorio, y los guiones que las produjeron, también en
+`docs/verificacion-6.2.1/` (sección 7). Este documento se commitea después, en una revisión que
+solo añade documentación. La sección 6.5, la copia en Google Drive, se añadió el 19 nov 2026 en
+un commit posterior con el mismo identificador.
 
 ---
 
@@ -154,8 +156,10 @@ vencimientos y 0 errores.
 completa, el 16 nov 2026, en unos 14 min 27 s, y terminó a las 20:39. Su reporte indicó el árbol
 limpio y HEAD = `98d92ec` al empezar y al terminar; esa salida no se conservó en archivo. Lo
 corroboran:
-- los 26 archivos de `runs/r6/analisis/` tienen fecha de modificación del 16 nov 2026, 20:39:09,
-  posterior a la última fila de `corridas.csv` (19:30:33);
+- los 25 archivos de `runs/r6/analisis/` tienen fecha de modificación del 16 nov 2026, 20:39:09,
+  posterior a la última fila de `corridas.csv` (19:30:33). Esa era su fecha cuando se
+  verificaron; el análisis de la 6.2.3 los reescribió el 18 nov 2026, con contenido idéntico byte
+  a byte (`verificacion-6.2.3.md`, sección 4);
 - según `git reflog`, HEAD estuvo en `98d92ec` desde el 16 nov 2026, 03:34, hasta el commit
   siguiente, `0194111`, del 17 nov 2026, 16:08.
 
@@ -290,7 +294,70 @@ corrida y `r6/corridas.csv` con las rutas de `runs/`, de modo que el análisis s
 |---|---|
 | Disco del equipo | `~/r6-respaldo/r6-campana-98d92ec.tar.gz` y `~/r6-respaldo/partes/`, fuera del repositorio |
 | USB | 18 nov 2026: las 12 partes y su archivo de MD5. Verificada por el autor con `md5sum -c partes.md5`: las 12 coinciden |
-| Google Drive (cuenta PUCP) | Pendiente. Se registrará en un commit posterior con el identificador 6.2.1, comparando el MD5 que muestre Drive para cada parte con el de la tabla de 6.2 |
+| Google Drive (cuenta PUCP) | Las 12 partes, en una carpeta privada. Verificada el 19 nov 2026, por descarga, por el autor y de nuevo por el asistente (sección 6.5) |
+
+### 6.5 La copia en Google Drive
+
+Las 12 partes están en una carpeta privada de Google Drive de la cuenta PUCP del autor, con id
+`1-LsgpndsrHXOKQaGh3vJdoJdCN_uG71K`. Los tamaños que da Drive son los de la tabla de 6.2: once
+partes de 1 073 741 824 B y la `part-11`, de 669 143 723 B.
+
+| Parte | Id en Google Drive |
+|---|---|
+| `r6-campana-98d92ec.tar.gz.part-00` | `1zA22IYh2qXfbPptZiPoBZ55JIjqrsTUq` |
+| `r6-campana-98d92ec.tar.gz.part-01` | `1KTJsHbq12zwNZJPPDpqV9L1rOCxSJtvJ` |
+| `r6-campana-98d92ec.tar.gz.part-02` | `1Ppfv-WwUImFy81ku1YdV8jlsgOoVTPgr` |
+| `r6-campana-98d92ec.tar.gz.part-03` | `1brbbFTua2skGA6iCdc-Azj0EOjqeQEKq` |
+| `r6-campana-98d92ec.tar.gz.part-04` | `1N1z9qSklBuHPhOSVrjbmd2TYPIK9qXer` |
+| `r6-campana-98d92ec.tar.gz.part-05` | `1e0ii6PVh1XuwBL66DfZEY4kwy-9sEUR2` |
+| `r6-campana-98d92ec.tar.gz.part-06` | `1uU-NC4hsUrNniVy8Kc_F8_SQLWLSUH6p` |
+| `r6-campana-98d92ec.tar.gz.part-07` | `1T24Rf5BY-d7_zis4M84rLttPbo1XAwok` |
+| `r6-campana-98d92ec.tar.gz.part-08` | `1lQnkrVQe5BLtBbrZAkrtQwacgbvyrI-s` |
+| `r6-campana-98d92ec.tar.gz.part-09` | `1UaTkH3N6KJ7vW3qn9lL-K5yId352sfG_` |
+| `r6-campana-98d92ec.tar.gz.part-10` | `1ChGYdUiWdOltLXl23obeucbxydS6bWFV` |
+| `r6-campana-98d92ec.tar.gz.part-11` | `1gNhlejvYSgxcratgk1DA2EvADG73n6aI` |
+
+**Método.** La sección 6.4 preveía comparar el MD5 que mostrara Drive para cada parte con el de la
+tabla de 6.2. El conector de Google Drive que se usó no da el MD5 de los archivos, solo su
+tamaño, así que la copia se verificó por descarga: el 19 nov 2026, el autor descargó las 12
+partes de Drive a `~/Descargas/`, copió allí `partes.md5` y ejecutó `md5sum -c partes.md5`, con
+coincidencia en las 12. Ese `partes.md5` es idéntico byte a byte a `docs/verificacion-6.2.1.md5`
+(`cmp`).
+
+**Repetición**, el mismo día a las 15:37 (UTC−5), con el árbol limpio y HEAD = `47be768`, sobre
+las partes descargadas:
+
+```
+cd ~/Descargas
+LC_ALL=C md5sum -c <repositorio>/docs/verificacion-6.2.1.md5
+cat r6-campana-98d92ec.tar.gz.part-{00,01,02,03,04,05,06,07,08,09,10,11} | sha256sum
+```
+
+- `md5sum -c`: 12 líneas `OK`, ninguna otra y código de salida 0.
+- La concatenación en orden da
+  `02be50a76f6a0a63106e1fe8b9923ef52b6c85ae69e2b4d3057b2bc4b112eaae`, la SHA-256 del archivo
+  completo de 6.1.
+
+**Qué copia se verificó.** Las partes de `~/Descargas/` son archivos regulares con un solo enlace
+cada uno, y sus inodos son distintos de los de `~/r6-respaldo/partes/`, en el mismo sistema de
+archivos (`stat -c '%n %i %h'`): no son enlaces a la copia del equipo, de modo que la verificación
+se hizo sobre lo descargado de Drive. Sus fechas de modificación, el 19 nov 2026 entre las
+15:20:49 y las 15:26:21 (UTC−5), dejan constancia de cuándo terminó cada descarga.
+
+| Parte | Inodo en `~/Descargas/` | Inodo en `~/r6-respaldo/partes/` | Modificación (19 nov 2026, UTC−5) |
+|---|---|---|---|
+| `part-00` | 1055558 | 1448948 | 15:20:49 |
+| `part-01` | 1055605 | 1448949 | 15:21:26 |
+| `part-02` | 1055674 | 1448950 | 15:22:07 |
+| `part-03` | 1055601 | 1448951 | 15:23:35 |
+| `part-04` | 1055690 | 1448952 | 15:24:30 |
+| `part-05` | 1055554 | 1448970 | 15:25:53 |
+| `part-06` | 1055698 | 1449015 | 15:26:11 |
+| `part-07` | 1055700 | 1449022 | 15:26:18 |
+| `part-08` | 1055702 | 1449024 | 15:26:20 |
+| `part-09` | 1055704 | 1449036 | 15:26:21 |
+| `part-10` | 1055706 | 1449037 | 15:26:21 |
+| `part-11` | 1055708 | 1449039 | 15:25:33 |
 
 ---
 
@@ -310,3 +377,19 @@ En `~/r6-verificacion-6.2.1/`:
 | `extraccion_check.txt` | `sha256sum -c` sobre la extracción, sección 6.1 |
 | `respaldo.sha256`, `respaldo.md5` | Sumas del archivo completo |
 | `partes.txt`, `partes_tamanos.txt`, `partes.md5`, `partes.sha256` | Partes, sus sumas y la comprobación de la concatenación, sección 6.2 |
+| `drive/md5_check.txt` | `md5sum -c` sobre las partes descargadas de Google Drive, sección 6.5 |
+| `drive/reconstruccion.sha256` | SHA-256 de la concatenación de las partes descargadas, sección 6.5 |
+| `drive/fechas_partes.txt` | Fecha de modificación y tamaño de las partes descargadas, sección 6.5 |
+
+Los guiones que produjeron salidas citadas están versionados, idénticos a los de
+`~/r6-verificacion-6.2.1/` (`cmp`), en `docs/verificacion-6.2.1/`:
+
+| SHA-256 | Archivo |
+|---|---|
+| `e4a32b925b82f1793dc85b4dc82e7c37be1461956edc56436ca9dd005db15170` | `inventario.py` |
+| `e2e4c878bec75846c90314d4f07f9e6e9f87a3b94a3c055be6ea34fc894116c2` | `formato_todas.sh` |
+| `19a78bb64906d01f1a45515f9b984b366779bffb66418c1d082771f9c35180b1` | `formato_muestra.py` |
+| `07f432630c2b7dac04605d50dbd2287b2a71c4d5ad8917ddb5b4c6bc347fd6eb` | `captura.py` |
+| `62ca121cbd6b057c7f78aacd3cc41373e7cedbc5aa220ba1226814b6306defa1` | `estimacion.sh` |
+
+Los demás resultados de las secciones 5 y 6 salen de los comandos que figuran en ellas.
