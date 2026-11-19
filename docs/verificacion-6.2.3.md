@@ -205,7 +205,8 @@ y al final dos columnas de la marca del cribado (H.6.8), aprobadas por el autor:
 
 - `cribado_marcada`: `si`, si alguna de las seis variables de respuesta de la corrida está marcada
   en `cribado.csv`; `no`, si ninguna lo está.
-- `cribado_variables`: las variables marcadas, en el orden de H.6.3, separadas por «;», o
+- `cribado_variables`: las variables marcadas, en el orden de las columnas del dataset, separadas
+  por «;», o
   `ninguna`.
 
 Las corridas no válidas, que no entran en el cribado, llevan `NA` en las dos; en `r6` no hay
@@ -228,7 +229,8 @@ Lee cada entrada una sola vez y calcula la SHA-256 de los mismos bytes que une. 
 con fin de línea `\n`, en el orden de filas del dataset.
 
 **Pruebas.** `measurement/tests/test_consolidate_dataset.py`, 26 pruebas sin Docker: la unión
-correcta, con las 57 columnas copiadas como texto; el orden de H.6.3 aunque `cribado.csv` llegue
+correcta, con las 57 columnas copiadas como texto; el orden de las columnas del dataset aunque
+`cribado.csv` llegue
 en otro; `ninguna`; `NA` en las no válidas; ids distintos en los dos sentidos; una corrida con 5
 filas; una SHA-256 que no coincide, de cada archivo, sin crear la salida; una salida que ya existe,
 que queda intacta; y los demás errores de la lista. La suite completa, sobre `03374fa`, con el
@@ -272,7 +274,7 @@ secciones 1 y 3).
 | Tamaño | 142 560 B |
 | Filas | 162 y la cabecera |
 | Columnas | 59: las 57 de `dataset_corridas.csv`, en su orden, y `cribado_marcada` y `cribado_variables` |
-| Diccionario | `dataset/r6-diccionario.csv`, SHA-256 `7402627bc248f59a356eb2ed91730a1a21075b6c1e3e40528f5f4e7da3286284` |
+| Diccionario | `dataset/r6-diccionario.csv`, SHA-256 `5208e8ba1869ca71a7568c00416c3ae0b593f93c45cd69e29187d552da02e82a` |
 
 Es una copia del de la sección 6, idéntica byte a byte (`cmp`). El directorio `dataset/` es nuevo,
 en la raíz del repositorio, y `.gitignore` no lo excluye.
@@ -295,7 +297,7 @@ python3 ~/r6-verificacion-6.2.3/comprobaciones.py ~/r6-verificacion-6.2.3/r6-dat
 | Ningún NA | 0 en 9 558 campos |
 | Las 57 columnas, campo a campo, como texto | 162 × 57 = 9 234 campos frente a `dataset_corridas.csv`, 0 distintos; las filas, en el mismo orden |
 | 35 corridas con `cribado_marcada` = `si` | Las mismas 35 que la tabla de la sección 4 de `verificacion-6.2.2.md`, con las mismas variables en el mismo orden: 70 marcas |
-| Frente a `cribado.csv` | Las mismas variables en las mismas corridas, en el orden de H.6.3, sin repetidas |
+| Frente a `cribado.csv` | Las mismas variables en las mismas corridas, en el orden de las columnas del dataset, sin repetidas |
 | Las 127 restantes | `no` y `ninguna` |
 
 Las variables de cada corrida marcada se extraen por separado de la tabla de la 6.2.2 y de
@@ -354,6 +356,14 @@ al anexo y se conservaron las de `docs/`, salvo `plan-r5.md` en `bloque`, sustit
 de `plan-r6.md`. El diccionario se regeneró con el mismo guion, con la misma comprobación de la
 cabecera (`diccionario.txt`); la primera versión, `r6-diccionario-v1.csv`, y su guion,
 `make_dictionary-v1.py`, se conservan. Las columnas, las unidades y las definiciones no cambian.
+
+**Orden de `cribado_variables`, corregido el 19 nov 2026.** La definición de la columna decía «en
+el orden de H.6.3», y este documento también. El orden es el de las columnas del dataset:
+`x_200_por_s`, `r_mediana_ms`, `r_p99_ms`, `d_suma_servicios_ms`, `mem_media_suma_servicios_mib`
+y `fanout_media_ms`. La Tabla H.12 empieza por la mediana del tiempo de respuesta y pone el
+throughput en tercer lugar. Se corrigió a mano esa fila del diccionario, sin regenerarlo, y las
+tres menciones de este documento. El dataset no cambia, ni su SHA-256. El diccionario pasa de la
+SHA-256 `7402627bc248f59a356eb2ed91730a1a21075b6c1e3e40528f5f4e7da3286284` a `5208e8ba1869ca71a7568c00416c3ae0b593f93c45cd69e29187d552da02e82a`, la de la sección 7.
 
 ---
 
