@@ -10,13 +10,14 @@
 # figuras PNG, en este orden:
 #   procedencia.csv               el dataset, su SHA-256, la revisión y las versiones de R y MASS
 #   descriptivo/                  6.3.1: H.6.4 y las descriptivas complementarias
-#   escala/                       6.3.2: desviación frente a media, Box-Cox y la escala elegida
+#   escala/                       6.3.2: la escala elegida por la relación entre la desviación
+#                                 estándar y la media (paso 1 de H.6.7) y Box-Cox (paso 2)
 #   diagnostico/                  6.3.2: las cinco pruebas visuales en la escala elegida
 #   inferencia/                   6.3.3: H.6.5 por escenario y H.6.6 por variable
 #   sensibilidad/                 H.6.8: H.6.5 y H.6.6 sin las corridas marcadas, por variable
 #   memoria/                      la pendiente de la memoria por escenario (H.5.2)
 #   manifiesto.sha256             las SHA-256 de todo lo anterior
-# Si la regla de escala no elige λ para alguna variable, escribe la escala y se detiene con
+# Si la regla de escala no elige escala para alguna variable, escribe la escala y se detiene con
 # código 2, sin ajustar el modelo.
 
 script <- sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE))
@@ -70,29 +71,45 @@ main <- function() {
   write_csv_full(describe_by_cell(data, COMPLEMENTARY_VARIABLES, ci = FALSE),
                  path("descriptivo", "complementarias_por_combinacion.csv"))
 
-  # 6.3.2: escala (H.6.7), antes de ajustar el modelo en ella.
+  # 6.3.2: escala (H.6.7), antes de ajustar el modelo en ella. El paso 1, la relación entre la
+  # desviación estándar y la media de las combinaciones, elige; el paso 2, Box-Cox, se informa.
   scale_rows <- list()
+  boxcox_rows <- list()
   lambdas <- c()
   for (v in RESPONSE_VARIABLES) {
-    prof <- boxcox_profile(fit_factorial(data, data[[v]]))
-    choice <- choose_lambda(prof$lambda, prof$lower, prof$upper)
+    dv <- desc[desc$variable == v, ]
+    slope <- sd_mean_slope(dv$media, dv$de)
+    choice <- choose_scale(slope$b, slope$lower, slope$upper)
     lambdas[v] <- choice$lambda
     scale_rows[[v]] <- data.frame(
-      variable = v, lambda_estimado = prof$lambda, ic_inf = prof$lower, ic_sup = prof$upper,
-      loglik_max = prof$loglik_max,
-      incluye_1 = yes_no(!is.na(prof$lower) && !is.na(prof$upper) &&
-                         prof$lower <= 1 && 1 <= prof$upper),
+      variable = v, combinaciones = slope$n, b = slope$b, ee = slope$se, gl = slope$df,
+      t = slope$t, ic_inf = slope$lower, ic_sup = slope$upper,
+      incluye_1 = yes_no(slope$lower <= 1 && 1 <= slope$upper), b_elegido = choice$b,
       lambda_elegido = choice$lambda, escala = scale_label(choice$lambda),
       motivo = choice$reason, stringsAsFactors = FALSE)
+    fit0 <- fit_factorial(data, data[[v]])
+    prof <- boxcox_profile(fit0)
+    ll_chosen <- if (is.na(choice$lambda)) NA_real_ else boxcox_loglik(fit0, choice$lambda)
+    boxcox_rows[[v]] <- data.frame(
+      variable = v, lambda_estimado = prof$lambda, ic_inf = prof$lower, ic_sup = prof$upper,
+      loglik_max = prof$loglik_max, umbral = qchisq(CONFIDENCE, 1) / 2,
+      lambda_elegido = choice$lambda, loglik_elegido = ll_chosen,
+      caida_loglik = prof$loglik_max - ll_chosen,
+      elegido_en_ic = yes_no(ll_chosen >= prof$threshold), stringsAsFactors = FALSE)
     plot_sd_vs_mean(desc, v, path("escala", paste0(v, "_de_frente_a_media.png")))
-    plot_boxcox(prof, choice, v, path("escala", paste0(v, "_boxcox.png")))
-    cat(sprintf("Escala de %s: lambda = %.4f [%.4f, %.4f] -> %s\n", v, prof$lambda, prof$lower,
-                prof$upper, if (is.na(choice$lambda)) choice$reason else scale_label(choice$lambda)))
+    plot_sd_vs_mean_log(desc, slope, choice, v,
+                        path("escala", paste0(v, "_de_frente_a_media_log.png")))
+    plot_boxcox(prof, choice$lambda, v, path("escala", paste0(v, "_boxcox.png")))
+    cat(sprintf("Escala de %s: b = %.4f [%.4f, %.4f] -> %s; Box-Cox: lambda = %.4f [%.4f, %.4f]\n",
+                v, slope$b, slope$lower, slope$upper,
+                if (is.na(choice$lambda)) choice$reason else scale_label(choice$lambda),
+                prof$lambda, prof$lower, prof$upper))
   }
-  write_csv_full(do.call(rbind, scale_rows), path("escala", "boxcox.csv"))
+  write_csv_full(do.call(rbind, scale_rows), path("escala", "escala.csv"))
+  write_csv_full(do.call(rbind, boxcox_rows), path("escala", "boxcox.csv"))
   if (anyNA(lambdas)) {
     write_manifest(out)
-    cat("DETENIDO: la regla de escala no elige lambda para",
+    cat("DETENIDO: la regla de escala no elige escala para",
         paste(names(lambdas)[is.na(lambdas)], collapse = ", "), "\n")
     quit(status = 2)
   }

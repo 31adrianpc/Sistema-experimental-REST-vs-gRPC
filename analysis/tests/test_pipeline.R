@@ -17,14 +17,20 @@ section("Ejecución completa sobre un dataset sintético")
 tmp <- tempfile("pipeline-")
 dir.create(tmp)
 good <- file.path(tmp, "good.csv")
-sha <- make_synthetic_dataset(good, seed = 21)
+# Semilla con la que las seis variables sintéticas dan la escala de su construcción. El intervalo
+# del 95 % de b deja fuera el b verdadero en un 5 % de los casos (cobertura comprobada por
+# simulación), de modo que con seis variables una semilla de cada cuatro no la daría; la 21, por
+# ejemplo, deja fuera el 0 de la memoria.
+sha <- make_synthetic_dataset(good, seed = 22)
 out1 <- file.path(tmp, "out1")
 r1 <- run(paste0("--dataset=", good), paste0("--sha256=", sha), paste0("--salida=", out1))
 check("termina con código 0", r1$status == 0, paste(tail(r1$output, 3), collapse = " | "))
 
 expected <- c("procedencia.csv", "descriptivo/respuesta_por_combinacion.csv",
-              "descriptivo/complementarias_por_combinacion.csv", "escala/boxcox.csv",
+              "descriptivo/complementarias_por_combinacion.csv", "escala/escala.csv",
+              "escala/boxcox.csv",
               paste0("escala/", RESPONSE_VARIABLES, "_de_frente_a_media.png"),
+              paste0("escala/", RESPONSE_VARIABLES, "_de_frente_a_media_log.png"),
               paste0("escala/", RESPONSE_VARIABLES, "_boxcox.png"),
               as.vector(outer(RESPONSE_VARIABLES,
                               c("_1_residuos_estimada", "_2_cuantiles_normales",
@@ -38,12 +44,12 @@ expected <- c("procedencia.csv", "descriptivo/respuesta_por_combinacion.csv",
               "sensibilidad/comparacion_diferencias.csv", "sensibilidad/comparacion_anova.csv",
               "memoria/pendientes.csv")
 written <- sort(list.files(out1, recursive = TRUE), method = "radix")
-check("escribe los 57 archivos esperados y el manifiesto",
-      setequal(written, c(expected, "manifiesto.sha256")) && length(expected) == 57,
+check("escribe los 64 archivos esperados y el manifiesto",
+      setequal(written, c(expected, "manifiesto.sha256")) && length(expected) == 64,
       paste(setdiff(union(written, expected), intersect(written, expected)), collapse = ", "))
 manifest <- readLines(file.path(out1, "manifiesto.sha256"))
-check("el manifiesto tiene las SHA-256 de los 57",
-      length(manifest) == 57 &&
+check("el manifiesto tiene las SHA-256 de los 64",
+      length(manifest) == 64 &&
         all(sub("^[0-9a-f]{64}  ", "", manifest) == sort(expected, method = "radix")) &&
         all(substr(manifest, 1, 64) ==
               unname(tools::sha256sum(file.path(out1, sort(expected, method = "radix"))))))
@@ -55,12 +61,20 @@ comp <- read_out(out1, "descriptivo/complementarias_por_combinacion.csv")
 check("descriptivas complementarias: 27 variables × 18 combinaciones",
       nrow(comp) == length(COMPLEMENTARY_VARIABLES) * 18 && length(COMPLEMENTARY_VARIABLES) == 27 &&
         identical(unique(comp$variable), COMPLEMENTARY_VARIABLES))
-bc <- read_out(out1, "escala/boxcox.csv")
-chosen <- setNames(as.numeric(bc$lambda_elegido), bc$variable)
-check("escala: aditivas sin transformar, multiplicativas en logaritmo",
+sc <- read_out(out1, "escala/escala.csv")
+chosen <- setNames(as.numeric(sc$lambda_elegido), sc$variable)
+check("escala por el paso 1: aditivas sin transformar, multiplicativas en logaritmo",
       all(chosen[c("x_200_por_s", "mem_media_suma_servicios_mib")] == 1) &&
         all(chosen[c("r_mediana_ms", "r_p99_ms", "d_suma_servicios_ms", "fanout_media_ms")] == 0),
       paste(names(chosen), chosen, collapse = ", "))
+check("escala: b con 16 grados de libertad en las seis variables",
+      nrow(sc) == 6 && all(sc$gl == "16") && identical(sc$variable, RESPONSE_VARIABLES))
+bc <- read_out(out1, "escala/boxcox.csv")
+check("Box-Cox informado: caída de la log-verosimilitud en el λ elegido, no negativa",
+      nrow(bc) == 6 && identical(as.numeric(bc$lambda_elegido), unname(chosen)) &&
+        all(as.numeric(bc$caida_loglik) >= -1e-9) &&
+        all(abs(as.numeric(bc$loglik_max) - as.numeric(bc$loglik_elegido) -
+                  as.numeric(bc$caida_loglik)) < 1e-9))
 diffs <- read_out(out1, "inferencia/diferencias_por_escenario.csv")
 check("H.6.5: 6 variables × 9 escenarios", nrow(diffs) == 54)
 dx <- diffs[diffs$variable == "x_200_por_s", ]
@@ -126,15 +140,16 @@ check("--dataset sin --sha256 es un error", r5$status != 0 && !dir.exists(out4))
 
 section("Detención cuando la regla de escala no elige λ")
 stopping <- file.path(tmp, "stop.csv")
-sha_s <- make_synthetic_dataset(stopping, seed = 22, stop = TRUE)
+sha_s <- make_synthetic_dataset(stopping, seed = 23, stop = TRUE)
 out5 <- file.path(tmp, "out5")
 r6 <- run(paste0("--dataset=", stopping), paste0("--sha256=", sha_s), paste0("--salida=", out5))
-bc5 <- if (file.exists(file.path(out5, "escala/boxcox.csv"))) read_out(out5, "escala/boxcox.csv")
+bc5 <- if (file.exists(file.path(out5, "escala/escala.csv"))) read_out(out5, "escala/escala.csv")
 check("termina con código 2", r6$status == 2, paste(tail(r6$output, 2), collapse = " | "))
-check("escribe la escala, con r_p99_ms sin λ elegido y su motivo",
+check("escribe la escala, con r_p99_ms sin escala elegida y su motivo",
       !is.null(bc5) && is.na(bc5$lambda_elegido[bc5$variable == "r_p99_ms"]) &&
-        bc5$motivo[bc5$variable == "r_p99_ms"] == "ningún valor simple dentro del intervalo",
-      if (!is.null(bc5)) paste(bc5$lambda_estimado[2], bc5$ic_inf[2], bc5$ic_sup[2]) else "")
+        bc5$motivo[bc5$variable == "r_p99_ms"] == "ningún candidato dentro del intervalo de b",
+      if (!is.null(bc5)) paste("b =", bc5$b[2], bc5$ic_inf[2], bc5$ic_sup[2]) else "")
+check("escribe también Box-Cox", file.exists(file.path(out5, "escala/boxcox.csv")))
 check("no ajusta el modelo: ni diagnósticos ni inferencia",
       !length(list.files(file.path(out5, "diagnostico"))) &&
         !length(list.files(file.path(out5, "inferencia"))))

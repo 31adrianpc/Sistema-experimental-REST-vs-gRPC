@@ -349,15 +349,44 @@ repositorio, hizo fallar cada tipo de comprobación.
 
 **WP 6.3 se inicia el 19 nov 2026.** El análisis está en `analysis/`, en R base y MASS (R 4.6.1,
 MASS 7.3-66), con sus pruebas en `analysis/tests/`, y escribe en `results/r6/`. Las decisiones del
-método se fijaron antes de ejecutarlo sobre el dataset de la campaña. Las seis variables se
+método se fijaron antes de ejecutarlo sobre el dataset de la campaña, salvo la regla de escala, que
+se cambió después de la primera ejecución, como se registra abajo. Las seis variables se
 presentan en el orden de la Tabla H.12: mediana del tiempo de respuesta, percentil 99,
 throughput, demanda de CPU del sistema, memoria media del sistema y tiempo medio del fan-out.
 
 Decisiones del autor:
-- **Escala (H.6.7).** Box-Cox (`MASS::boxcox`) sobre el modelo factorial completo, con λ estimado y
-  su intervalo de confianza del 95 %. Si el intervalo incluye 1, no se transforma; si no, se usa el
-  valor simple de {−1, −0,5, 0, 0,5, 2} que esté dentro del intervalo y más cerca de λ estimado; si
-  ninguno está dentro, el análisis se detiene y se reporta.
+- **Escala (H.6.7).**
+  - *Regla inicial, fijada al iniciar el paquete.* Box-Cox (`MASS::boxcox`) sobre el modelo
+    factorial completo, con λ estimado y su intervalo de confianza del 95 %. Si el intervalo
+    incluye 1, no se transforma; si no, se usa el valor simple de {−1, −0,5, 0, 0,5, 2} que esté
+    dentro del intervalo y más cerca de λ estimado; si ninguno está dentro, el análisis se detiene
+    y se reporta.
+  - *La primera ejecución se detuvo* (19 nov 2026, sobre `49e0f32`). La regla solo eligió escala
+    para el throughput: la raíz, con λ = 0,63 e intervalo [0,48; 0,78]. En la mediana y el
+    percentil 99 de R, la demanda de CPU y el fan-out, ningún valor simple caía dentro del
+    intervalo; en la memoria, el intervalo no quedaba acotado por abajo en [−10, 10]. Con 162
+    corridas, Box-Cox estima λ con mucha precisión, con intervalos de ±0,07 a ±0,14 en esas cuatro
+    variables, y un intervalo tan estrecho rara vez contiene alguno de los valores simples, que
+    distan 0,5 entre sí. Las salidas de esa ejecución, sin versionar, se borraron.
+  - *Cambio de regla: decisión del autor del 19 nov 2026, tomada después de ver λ y antes de ver
+    las diferencias entre protocolos de H.6.5 y H.6.6.* La escala se elige con el paso 1 de H.6.7,
+    que es su criterio —«se grafica la desviación estándar de las réplicas de cada combinación
+    frente a su media; la forma de la relación indica la transformación; si la desviación crece en
+    proporción a la media, corresponde el logaritmo» (Jain, 1991, Tabla 15.9, p. 262)—, hecho
+    cuantitativo:
+    1. regresión de log(desviación estándar) sobre log(media) en las 18 combinaciones,
+       s ∝ media^b, con b estimado y su intervalo de confianza del 95 %, con t de 16 grados de
+       libertad;
+    2. candidatos de la Tabla 15.9: b = 0 (sin transformar, λ = 1), 0,5 (raíz, λ = 0,5),
+       1 (logaritmo, λ = 0), 1,5 (λ = −0,5) y 2 (inversa, λ = −1). Si el intervalo de b incluye 1,
+       se usa el logaritmo; si no, el candidato dentro del intervalo más cercano a b estimado; si
+       ninguno está dentro, el análisis se detiene;
+    3. Box-Cox se mantiene como paso 2 y se informa: λ estimado, su intervalo, la caída de la
+       log-verosimilitud en el λ elegido y si este queda dentro del intervalo.
+
+    Antes del cambio se habían visto los perfiles de Box-Cox y las figuras de desviación frente a
+    media de la primera ejecución, con la media de algunas combinaciones de cada versión, y
+    ninguna diferencia de H.6.5 ni ningún efecto de H.6.6.
 - **Sensibilidad (H.6.8).** «El análisis se informa con ella y sin ella» se aplica a las 35
   corridas marcadas repitiendo H.6.5 y H.6.6 sin ellas, por variable: el análisis de cada variable
   excluye solo las corridas cuya `cribado_variables` contiene esa variable. El diseño queda
@@ -384,9 +413,12 @@ Decisiones de implementación, aprobadas por el autor en la revisión de los gui
   ν que vale exactamente un entero no pierda un grado, como `analyze_series.py` con fracciones
   exactas; los intervalos de H.6.4 (t de 8 grados) y de los efectos de H.6.6 (t de 144) usan el
   cuantil exacto, `qt`, porque sus grados de libertad son enteros;
-- λ se busca en [−10, 10], con una rejilla de 0,01 que se refina con `optimize` y `uniroot`; un
-  intervalo que la rejilla no acota, o un empate entre dos valores simples, detiene el análisis
-  como la falta de un valor simple;
+- el paso 1 de la escala usa la media y la desviación estándar, con n − 1, de las 9 réplicas de
+  cada combinación, las de H.6.4, con logaritmos naturales; un empate entre dos candidatos detiene
+  el análisis, como la falta de candidato. Además de la figura de la desviación estándar frente a
+  la media, se dibuja la misma relación en ejes logarítmicos, con la recta ajustada;
+- λ de Box-Cox se busca en [−10, 10], con una rejilla de 0,01 que se refina con `optimize` y
+  `uniroot`; un extremo del intervalo que la rejilla no alcanza se informa como NA;
 - la sensibilidad usa la escala elegida con las 162 corridas;
 - las desviaciones típicas de los efectos son las de Jain, y el guion principal las compara con los
   errores estándar de `lm` con contrastes de suma, y se detiene si difieren.

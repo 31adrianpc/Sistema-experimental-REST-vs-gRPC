@@ -185,21 +185,60 @@ check_equal("intervalo con t de 144 grados de libertad", ej$ic_sup - ej$estimaci
 check("significativo si el intervalo no incluye 0",
       all((ej$significativo == "si") == (ej$ic_inf > 0 | ej$ic_sup < 0)))
 
-section("Regla de elección de λ (H.6.7)")
-rule <- function(l, lo, hi) choose_lambda(l, lo, hi)$lambda
-check("intervalo con 1: no se transforma", rule(1.1, 0.8, 1.4) == 1)
-check("extremo del intervalo en 1: no se transforma", rule(0.7, 0.5, 1) == 1)
-check("intervalo [−0,2; 0,3] con λ = 0,1: logaritmo", rule(0.1, -0.2, 0.3) == 0)
-check("[−1,3; −0,4] con λ = −0,8: −1, el más cercano", rule(-0.8, -1.3, -0.4) == -1)
-check("[−1,3; −0,4] con λ = −0,7: −0,5, el más cercano", rule(-0.7, -1.3, -0.4) == -0.5)
-check("[0,4; 0,9] con λ = 0,6: 0,5", rule(0.6, 0.4, 0.9) == 0.5)
-check("[1,5; 2,9] con λ = 2,3: 2", rule(2.3, 1.5, 2.9) == 2)
-check("[0,1; 0,2]: ningún valor dentro, NA", is.na(rule(0.15, 0.1, 0.2)))
-check("[2,5; 3,5]: ningún valor dentro, NA", is.na(rule(3, 2.5, 3.5)))
-check("λ = −0,25 equidistante de −0,5 y 0: empate, NA", is.na(rule(-0.25, -0.6, 0.1)))
-check("intervalo sin acotar: NA", is.na(rule(0.3, NA, 0.6)) && is.na(rule(NA, NA, NA)))
+section("Regla de escala del paso 1 de H.6.7 (Jain, Tabla 15.9)")
+rule <- function(b, lo, hi) choose_scale(b, lo, hi)
+check("λ = 1 − b para los cinco candidatos: 1, 0,5, 0, −0,5 y −1",
+      identical(vapply(SLOPE_CANDIDATES, function(b) choose_scale(b, b - 0.01, b + 0.01)$lambda,
+                       numeric(1)), c(1, 0.5, 0, -0.5, -1)))
+check("intervalo de b con 1: logaritmo, aunque 1,5 esté más cerca de b",
+      rule(1.4, 0.9, 1.9)$lambda == 0 && rule(1.4, 0.9, 1.9)$b == 1)
+check("extremo del intervalo en 1: logaritmo", rule(0.7, 0.4, 1)$lambda == 0)
+check("intervalo enorme que incluye 1 (b = 6,1 [−1,0; 13,2]): logaritmo",
+      rule(6.1, -1.02, 13.24)$lambda == 0)
+check("[1,1; 1,6] con b = 1,38: b = 1,5, λ = −0,5", rule(1.38, 1.1, 1.6)$lambda == -0.5)
+check("[0,4; 0,8] con b = 0,6: raíz, λ = 0,5", rule(0.6, 0.4, 0.8)$lambda == 0.5)
+check("[−0,2; 0,3] con b = 0,1: sin transformar, λ = 1", rule(0.1, -0.2, 0.3)$lambda == 1)
+check("[1,8; 2,4] con b = 2,1: inversa, λ = −1", rule(2.1, 1.8, 2.4)$lambda == -1)
+check("[0,6; 0,9]: ningún candidato dentro, NA",
+      is.na(rule(0.75, 0.6, 0.9)$lambda) &&
+        rule(0.75, 0.6, 0.9)$reason == "ningún candidato dentro del intervalo de b")
+check("[2,2; 3,0]: ningún candidato dentro, NA", is.na(rule(2.6, 2.2, 3)$lambda))
+check("b = 0,25 equidistante de 0 y 0,5, los dos dentro: empate, NA",
+      is.na(rule(0.25, -0.1, 0.6)$lambda) && rule(0.25, -0.1, 0.6)$reason == "empate entre dos candidatos")
 
-section("Box-Cox sobre datos sintéticos de escala conocida (H.6.7)")
+section("Relación entre la desviación estándar y la media en datos sintéticos (H.6.7, paso 1)")
+# 18 combinaciones con medias de 10 a 1000 y 9 réplicas normales cada una, con s ∝ media^b
+# conocido. La desviación de 9 réplicas varía alrededor de un 25 % de la verdadera, de modo que
+# b estimado se aleja algo de b, y su intervalo debe contenerlo.
+d <- make_design()
+cell <- as.integer(interaction(d$version, d$concurrencia, d$payload))
+m <- exp(seq(log(10), log(1000), length.out = 18))
+synthetic_slope <- function(target_sd, seed) {
+  set.seed(seed)
+  dd <- d
+  dd$x <- m[cell] + target_sd[cell] * rnorm(nrow(d))
+  desc <- describe_by_cell(dd, "x", ci = FALSE)
+  slope <- sd_mean_slope(desc$media, desc$de)
+  list(desc = desc, slope = slope, choice = choose_scale(slope$b, slope$lower, slope$upper))
+}
+for (case in list(list(b = 1, sd = 0.05 * m, lambda = 0, name = "s ∝ media: logaritmo"),
+                  list(b = 0, sd = rep(1, 18), lambda = 1, name = "s constante: sin transformar"),
+                  list(b = 2, sd = 1e-4 * m^2, lambda = -1, name = "s ∝ media²: inversa"))) {
+  r <- synthetic_slope(case$sd, 30 + case$b)
+  check(paste0(case$name, ", el intervalo de b contiene ", case$b),
+        r$slope$lower <= case$b && case$b <= r$slope$upper,
+        sprintf("b = %.3f [%.3f, %.3f]", r$slope$b, r$slope$lower, r$slope$upper))
+  check(paste0(case$name, ", λ = ", case$lambda), identical(r$choice$lambda, case$lambda),
+        r$choice$reason)
+}
+r <- synthetic_slope(0.05 * m, 31)
+f <- lm(log(de) ~ log(media), data = r$desc)
+check_equal("b y su intervalo = los de lm y confint, con 16 grados de libertad",
+            c(r$slope$b, r$slope$lower, r$slope$upper), c(coef(f)[2], confint(f)[2, ]))
+check("16 grados de libertad con 18 combinaciones", r$slope$df == 16 && r$slope$n == 18)
+check_error("una desviación estándar nula es un error", sd_mean_slope(c(1, 2, 3), c(1, 0, 2)))
+
+section("Box-Cox sobre datos sintéticos de escala conocida (H.6.7, paso 2, que se informa)")
 cellmean <- exp(seq(log(10), log(1000), length.out = 18))[as.integer(interaction(
   d$version, d$concurrencia, d$payload))]
 set.seed(5)
@@ -208,8 +247,8 @@ prof <- boxcox_profile(fit_factorial(d, ylog))
 check("multiplicativo (lognormal): el intervalo incluye 0 y excluye 1",
       prof$lower <= 0 && prof$upper >= 0 && prof$upper < 1,
       sprintf("λ = %.3f [%.3f, %.3f]", prof$lambda, prof$lower, prof$upper))
-check("multiplicativo: la regla elige el logaritmo",
-      choose_lambda(prof$lambda, prof$lower, prof$upper)$lambda == 0)
+check_equal("boxcox_loglik en λ estimado = máximo", boxcox_loglik(fit_factorial(d, ylog), prof$lambda),
+            prof$loglik_max)
 grid_ll <- MASS::boxcox(fit_factorial(d, ylog), lambda = prof$grid, plotit = FALSE)$y
 check("el máximo refinado está a menos de un paso de rejilla del de MASS::boxcox",
       abs(prof$lambda - prof$grid[which.max(grid_ll)]) <= 0.01)
@@ -220,14 +259,14 @@ check_equal("log-verosimilitud en los extremos = máximo − qchisq(0,95; 1) / 2
 yadd <- 100 * seq(1, 10, length.out = 18)[as.integer(interaction(
   d$version, d$concurrencia, d$payload))] + rnorm(nrow(d), 0, 5)
 prof <- boxcox_profile(fit_factorial(d, yadd))
-check("aditivo con varianza constante: el intervalo incluye 1 y la regla no transforma",
-      choose_lambda(prof$lambda, prof$lower, prof$upper)$lambda == 1,
+check("aditivo con varianza constante: el intervalo incluye 1",
+      prof$lower <= 1 && 1 <= prof$upper,
       sprintf("λ = %.3f [%.3f, %.3f]", prof$lambda, prof$lower, prof$upper))
 yinv <- 1 / (seq(0.001, 0.01, length.out = 18)[as.integer(interaction(
   d$version, d$concurrencia, d$payload))] + rnorm(nrow(d), 0, 0.00005))
 prof <- boxcox_profile(fit_factorial(d, yinv))
-check("inverso normal: la regla elige −1",
-      choose_lambda(prof$lambda, prof$lower, prof$upper)$lambda == -1,
+check("inverso normal: el intervalo incluye −1 y excluye 0",
+      prof$lower <= -1 && -1 <= prof$upper && prof$upper < 0,
       sprintf("λ = %.3f [%.3f, %.3f]", prof$lambda, prof$lower, prof$upper))
 
 section("Exclusión por variable (H.6.8)")

@@ -4,8 +4,8 @@
 # - x_200_por_s, aditivo con varianza constante: REST, 200 solicitudes/s más que gRPC;
 # - mem_media_suma_servicios_mib, aditivo con varianza constante;
 # - las otras cuatro, multiplicativas (lognormales), con un 20 % más en REST;
-# - con stop = TRUE, r_p99_ms es la cuarta potencia de una normal, de λ cercano a 0,25, que la
-#   regla de escala no puede elegir.
+# - con stop = TRUE, r_p99_ms es la cuarta potencia de una normal: su desviación estándar crece
+#   como la media elevada a 0,75, entre dos candidatos de la regla de escala, que no puede elegir.
 # Marca 12 corridas en una o dos variables. Escribe el CSV en path y devuelve su SHA-256.
 
 synthetic_columns <- function() {

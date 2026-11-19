@@ -27,8 +27,11 @@ TERMS <- c(A = "version", B = "concurrencia", C = "payload", AB = "version:concu
            AC = "version:payload", BC = "concurrencia:payload",
            ABC = "version:concurrencia:payload")
 
-# Valores simples de λ de la regla de escala (H.6.7, regla fijada por el autor).
-LAMBDA_CANDIDATES <- c(-1, -0.5, 0, 0.5, 2)
+# Exponentes b de la relación s ∝ media^b de la Tabla 15.9 de Jain (1991, p. 262), con la
+# transformación que corresponde a cada uno, λ = 1 − b: b = 0, sin transformar (λ = 1); 0,5, raíz
+# (λ = 0,5); 1, logaritmo (λ = 0); 1,5, λ = −0,5; 2, inversa (λ = −1). Regla de escala de H.6.7,
+# paso 1 (decisión del autor del 19 nov 2026).
+SLOPE_CANDIDATES <- c(0, 0.5, 1, 1.5, 2)
 
 CONFIDENCE <- 0.95
 
@@ -170,8 +173,8 @@ fit_factorial <- function(data, y) {
   lm(FACTORIAL_FORMULA, data = d, contrasts = SUM_CONTRASTS, y = TRUE, qr = TRUE)
 }
 
-# Verosimilitud perfilada de Box-Cox (MASS::boxcox) del modelo fit, con λ estimado y su
-# intervalo de confianza: los λ cuya log-verosimilitud no baja más de qchisq(level, 1) / 2 del
+# Paso 2 de H.6.7, que se informa y no elige: la verosimilitud perfilada de Box-Cox (MASS::boxcox)
+# del modelo fit, con λ estimado y su intervalo de confianza: los λ cuya log-verosimilitud no baja más de qchisq(level, 1) / 2 del
 # máximo. Busca en una rejilla sobre range, refina el máximo con optimize y los extremos con
 # uniroot. Un extremo que la rejilla no alcanza queda NA.
 boxcox_profile <- function(fit, range = c(-10, 10), step = 0.01, level = CONFIDENCE) {
@@ -201,26 +204,40 @@ boxcox_profile <- function(fit, range = c(-10, 10), step = 0.01, level = CONFIDE
        threshold = threshold, grid = grid, loglik = ll)
 }
 
-# Regla de elección de la escala (H.6.7, fijada por el autor): si el intervalo incluye 1, no se
-# transforma; si no, el valor simple de LAMBDA_CANDIDATES dentro del intervalo más cercano a λ
-# estimado. Sin ninguno dentro, o con el intervalo sin acotar o un empate, devuelve NA con el
-# motivo: el análisis se detiene y se reporta.
-choose_lambda <- function(lambda_hat, lower, upper, candidates = LAMBDA_CANDIDATES) {
-  if (is.na(lambda_hat) || is.na(lower) || is.na(upper)) {
-    return(list(lambda = NA_real_, reason = "intervalo sin acotar en el rango de búsqueda"))
-  }
-  if (lower <= 1 && 1 <= upper) return(list(lambda = 1, reason = "el intervalo incluye 1"))
-  inside <- candidates[candidates >= lower & candidates <= upper]
-  if (!length(inside)) {
-    return(list(lambda = NA_real_, reason = "ningún valor simple dentro del intervalo"))
-  }
-  d <- abs(inside - lambda_hat)
-  if (sum(d == min(d)) > 1) {
-    return(list(lambda = NA_real_, reason = "empate entre dos valores simples"))
-  }
-  list(lambda = inside[which.min(d)],
-       reason = "valor simple dentro del intervalo más cercano a lambda estimado")
+# Paso 1 de H.6.7, hecho cuantitativo: regresión de log(s) sobre log(media) en las combinaciones de
+# una variable, s ∝ media^b, con b estimado y su intervalo de confianza del 95 %, con t de
+# (combinaciones − 2) grados de libertad: 16 con las 18 combinaciones del diseño.
+sd_mean_slope <- function(means, sds) {
+  if (any(means <= 0) || any(sds <= 0)) stop("la media y la desviación estándar deben ser positivas")
+  fit <- lm(log(sds) ~ log(means))
+  cf <- summary(fit)$coefficients
+  df <- df.residual(fit)
+  t <- qt(1 - (1 - CONFIDENCE) / 2, df)
+  b <- cf[2, "Estimate"]
+  se <- cf[2, "Std. Error"]
+  list(n = length(means), b = b, se = se, df = df, t = t, lower = b - t * se, upper = b + t * se,
+       intercept = cf[1, "Estimate"])
 }
+
+# Regla de escala (H.6.7, paso 1): si el intervalo de b incluye 1, logaritmo; si no, el candidato
+# de SLOPE_CANDIDATES dentro del intervalo más cercano a b estimado, con λ = 1 − b. Sin ninguno
+# dentro, o con un empate entre dos, devuelve NA con el motivo: el análisis se detiene y se reporta.
+choose_scale <- function(b, lower, upper, candidates = SLOPE_CANDIDATES) {
+  none <- function(reason) list(b = NA_real_, lambda = NA_real_, reason = reason)
+  if (lower <= 1 && 1 <= upper) {
+    return(list(b = 1, lambda = 0, reason = "el intervalo de b incluye 1"))
+  }
+  inside <- candidates[candidates >= lower & candidates <= upper]
+  if (!length(inside)) return(none("ningún candidato dentro del intervalo de b"))
+  d <- abs(inside - b)
+  if (sum(d == min(d)) > 1) return(none("empate entre dos candidatos"))
+  chosen <- inside[which.min(d)]
+  list(b = chosen, lambda = 1 - chosen,
+       reason = "candidato dentro del intervalo más cercano a b estimado")
+}
+
+# Log-verosimilitud perfilada de Box-Cox del modelo fit en un λ.
+boxcox_loglik <- function(fit, lambda) MASS::boxcox(fit, lambda = lambda, plotit = FALSE)$y
 
 
 # --- H.6.6: análisis de varianza --------------------------------------------------------------

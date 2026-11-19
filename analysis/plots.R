@@ -32,10 +32,16 @@ with_png <- function(path, draw, width = 8, height = 5.5) {
   invisible(path)
 }
 
+# Los límites del gráfico en coordenadas de los datos: par("usr") da log10 en un eje logarítmico.
+usr_data <- function() {
+  usr <- par("usr")
+  c(if (par("xlog")) 10^usr[1:2] else usr[1:2], if (par("ylog")) 10^usr[3:4] else usr[3:4])
+}
+
 frame_plot <- function(xlim, ylim, xlab, ylab, main, sub = NULL, xaxis = TRUE, log = "") {
   plot.new()
   plot.window(xlim, ylim, log = log)
-  usr <- par("usr")
+  usr <- usr_data()
   if (xaxis) abline(v = axTicks(1), col = GRID, lwd = 0.8)
   abline(h = axTicks(2), col = GRID, lwd = 0.8)
   if (xaxis) axis(1, col = INK_MUTED, lwd = 0, lwd.ticks = 0.8)
@@ -47,7 +53,7 @@ frame_plot <- function(xlim, ylim, xlab, ylab, main, sub = NULL, xaxis = TRUE, l
 }
 
 version_legend <- function() {
-  usr <- par("usr")
+  usr <- usr_data()
   legend(usr[2], usr[4], legend = VERSION_NAMES, col = VERSION_COLORS, pch = VERSION_PCH,
          horiz = TRUE, bty = "n", xjust = 1, yjust = 0, xpd = TRUE, cex = 0.85,
          text.col = INK, pt.cex = 1.1)
@@ -78,24 +84,54 @@ plot_sd_vs_mean <- function(desc, variable, path) {
   })
 }
 
-# (2) de H.6.7: log-verosimilitud perfilada de Box-Cox, con el intervalo de confianza del 95 %,
-# los valores simples de la regla y el λ elegido.
-plot_boxcox <- function(profile, choice, variable, path) {
+decimal <- function(x, digits = 2) formatC(x, format = "f", digits = digits, decimal.mark = ",")
+
+# Nombre de la escala de un λ, para los subtítulos.
+scale_name <- function(lambda) {
+  names <- c("1" = "sin transformar", "0.5" = "raíz cuadrada", "0" = "logaritmo",
+             "-0.5" = "potencia −0,5", "-1" = "inversa")
+  key <- format(lambda)
+  if (key %in% names(names)) names[[key]] else paste0("potencia ", format(lambda, decimal.mark = ","))
+}
+
+# El paso 1 de H.6.7 hecho cuantitativo: la misma relación en ejes logarítmicos, con la recta de
+# la regresión de log(s) sobre log(media), b estimado, su intervalo y la escala elegida.
+plot_sd_vs_mean_log <- function(desc, slope, choice, variable, path) {
+  d <- desc[desc$variable == variable, ]
+  unit <- VARIABLE_UNITS[[variable]]
+  sub <- paste0("Escala log-log: b = ", decimal(slope$b), ", IC 95 % [", decimal(slope$lower),
+                "; ", decimal(slope$upper), "]. ",
+                if (is.na(choice$lambda)) paste0("Sin escala elegida: ", choice$reason)
+                else paste0("Escala elegida: ", scale_name(choice$lambda)))
+  with_png(path, function() {
+    frame_plot(range(d$media), range(d$de), paste0("Media de las réplicas (", unit, ")"),
+               paste0("Desviación estándar (", unit, ")"), VARIABLE_NAMES[[variable]], sub,
+               log = "xy")
+    x <- exp(seq(log(min(d$media)), log(max(d$media)), length.out = 100))
+    lines(x, exp(slope$intercept + slope$b * log(x)), col = INK_MUTED, lwd = 1.5)
+    version_points(d$media, d$de, d$version, cex = 1.1)
+    version_legend()
+  })
+}
+
+# (2) de H.6.7, que se informa: log-verosimilitud perfilada de Box-Cox, con su intervalo de
+# confianza del 95 %, los λ de la Tabla 15.9 y el λ elegido por el paso 1.
+plot_boxcox <- function(profile, lambda, variable, path) {
   lo <- if (is.na(profile$lower)) min(profile$grid) else max(min(profile$grid),
                                                              min(profile$lower, -1) - 0.5)
   hi <- if (is.na(profile$upper)) max(profile$grid) else min(max(profile$grid),
-                                                             max(profile$upper, 2) + 0.5)
+                                                             max(profile$upper, 1) + 0.5)
   keep <- profile$grid >= lo & profile$grid <= hi
   x <- profile$grid[keep]
   y <- profile$loglik[keep]
   with_png(path, function() {
-    sub <- if (is.na(choice$lambda)) paste0("Sin escala elegida: ", choice$reason)
-           else paste0("λ elegido = ", format(choice$lambda, decimal.mark = ","), " (",
-                       scale_text(variable, choice$lambda), ")")
+    sub <- if (is.na(lambda)) "Sin escala elegida por el paso 1"
+           else paste0("λ elegido por el paso 1 = ", format(lambda, decimal.mark = ","), " (",
+                       scale_name(lambda), ")")
     frame_plot(range(x), range(y, profile$threshold, na.rm = TRUE), "λ",
                "Log-verosimilitud perfilada", VARIABLE_NAMES[[variable]],
                paste0("Box-Cox sobre el modelo factorial completo. ", sub))
-    abline(v = c(LAMBDA_CANDIDATES, 1), col = INK_MUTED, lty = 3, lwd = 0.8)
+    abline(v = 1 - SLOPE_CANDIDATES, col = INK_MUTED, lty = 3, lwd = 0.8)
     if (!is.na(profile$threshold)) abline(h = profile$threshold, col = INK_MUTED, lty = 2)
     ci <- c(profile$lower, profile$upper)
     abline(v = ci[!is.na(ci)], col = VERSION_COLORS[["rest"]], lty = 2, lwd = 1.2)
@@ -103,11 +139,11 @@ plot_boxcox <- function(profile, choice, variable, path) {
     if (!is.na(profile$lambda)) {
       abline(v = profile$lambda, col = VERSION_COLORS[["rest"]], lwd = 1.5)
     }
-    if (!is.na(choice$lambda)) {
-      points(choice$lambda, par("usr")[3], pch = 25, bg = INK, col = INK, cex = 1.3, xpd = TRUE)
+    if (!is.na(lambda)) {
+      points(lambda, par("usr")[3], pch = 25, bg = INK, col = INK, cex = 1.3, xpd = TRUE)
     }
     usr <- par("usr")
-    legend(usr[2], usr[4], legend = c("λ estimado", "IC 95 %", "valores simples y 1"),
+    legend(usr[2], usr[4], legend = c("λ estimado", "IC 95 %", "λ de la Tabla 15.9"),
            col = c(VERSION_COLORS[["rest"]], VERSION_COLORS[["rest"]], INK_MUTED),
            lty = c(1, 2, 3), lwd = c(1.5, 1.2, 0.8), horiz = TRUE, bty = "n", xjust = 1,
            yjust = 0, xpd = TRUE, cex = 0.8, text.col = INK)
