@@ -19,7 +19,7 @@ tareas, la congelación y su verificación, y la ejecución de cada bloque.
 |---|---|---|---|
 | WP 6.1 | 6.1.1 a 6.1.4 | 12 | Cerrado (17 nov 2026) |
 | WP 6.2 | 6.2.1 a 6.2.3 | 4 | Cerrado (19 nov 2026) |
-| WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | Pendiente |
+| WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | En curso |
 
 Los desgloses y las actividades V6.1 y V6.2 reproducen literalmente los identificadores, los
 nombres de tarea y las horas del Anexo A del documento de tesis; las horas de cada paquete son la
@@ -60,9 +60,9 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 
 | ID | Tarea | Horas | Estado |
 |---|---|---|---|
-| 6.3.1 | Aplicar análisis descriptivo por escenario y protocolo (tendencia central, dispersión, percentiles) | 3 | Pendiente |
-| 6.3.2 | Verificar los supuestos del modelo sobre los residuos y elegir la escala de análisis | 1.5 | Pendiente |
-| 6.3.3 | Calcular intervalos de confianza por escenario y análisis de varianza factorial por métrica | 2 | Pendiente |
+| 6.3.1 | Aplicar análisis descriptivo por escenario y protocolo (tendencia central, dispersión, percentiles) | 3 | En curso |
+| 6.3.2 | Verificar los supuestos del modelo sobre los residuos y elegir la escala de análisis | 1.5 | En curso |
+| 6.3.3 | Calcular intervalos de confianza por escenario y análisis de varianza factorial por métrica | 2 | En curso |
 | 6.3.4 | Redactar resultados e interpretación del análisis estadístico | 3 | Pendiente |
 
 ## Actividades de verificación del curso
@@ -100,7 +100,19 @@ traslados de R5 → 6.1.1 → bloques 1–3 → 6.1.4 → 6.2.1 → 6.2.2 → 6.
 
   Este criterio se registró al iniciar la 6.2.2, después de cerrar la 6.2.1.
 
-El criterio de WP 6.3 se registra al iniciar el paquete.
+- **WP 6.3:** con los guiones versionados en `analysis/`, ejecutados sobre `dataset/r6-dataset.csv`
+  en una revisión registrada, y con sus resultados versionados en `results/r6/`, que se reproducen
+  byte a byte:
+  - el análisis descriptivo por escenario y protocolo de H.6.4, con las descriptivas
+    complementarias, está calculado (6.3.1);
+  - la escala de cada una de las seis variables de respuesta está elegida con la regla de Box-Cox, y
+    sus supuestos, examinados con las cinco pruebas visuales de H.6.7 (6.3.2);
+  - los intervalos de H.6.5 por escenario, el análisis de varianza de H.6.6 por variable y la
+    sensibilidad de H.6.8 están calculados (6.3.3);
+  - y los resultados y su interpretación están redactados en el documento de tesis (6.3.4).
+
+  Este criterio se registró al iniciar el paquete, el 19 nov 2026, antes de ejecutar el análisis
+  sobre el dataset de la campaña.
 
 ## Convención de commits
 
@@ -334,3 +346,47 @@ Un control negativo, sobre una copia del dataset con siete alteraciones delibera
 repositorio, hizo fallar cada tipo de comprobación.
 
 **WP 6.2 cerrado (19 nov 2026).** Lo siguiente es WP 6.3.
+
+**WP 6.3 se inicia el 19 nov 2026.** El análisis está en `analysis/`, en R base y MASS (R 4.6.1,
+MASS 7.3-66), con sus pruebas en `analysis/tests/`, y escribe en `results/r6/`. Las decisiones del
+método se fijaron antes de ejecutarlo sobre el dataset de la campaña. Las seis variables se
+presentan en el orden de la Tabla H.12: mediana del tiempo de respuesta, percentil 99,
+throughput, demanda de CPU del sistema, memoria media del sistema y tiempo medio del fan-out.
+
+Decisiones del autor:
+- **Escala (H.6.7).** Box-Cox (`MASS::boxcox`) sobre el modelo factorial completo, con λ estimado y
+  su intervalo de confianza del 95 %. Si el intervalo incluye 1, no se transforma; si no, se usa el
+  valor simple de {−1, −0,5, 0, 0,5, 2} que esté dentro del intervalo y más cerca de λ estimado; si
+  ninguno está dentro, el análisis se detiene y se reporta.
+- **Sensibilidad (H.6.8).** «El análisis se informa con ella y sin ella» se aplica a las 35
+  corridas marcadas repitiendo H.6.5 y H.6.6 sin ellas, por variable: el análisis de cada variable
+  excluye solo las corridas cuya `cribado_variables` contiene esa variable. El diseño queda
+  desequilibrado: sumas de cuadrados de tipo III, con contrastes de suma, y el porcentaje de
+  variación se calcula con esas sumas. Se informa si cambia el signo de alguna diferencia por
+  escenario, su significancia o el porcentaje de cada efecto.
+- **Memoria.** Tabla de la pendiente de la memoria del sistema y de cada servicio por escenario
+  (mediana, mínimo y máximo de las 9 réplicas, en MiB/min y en porcentaje de la media por minuto).
+  REST con N = 50 y payload grande se informa como no estacionaria, con su pendiente (H.5.2); la
+  deriva de los demás escenarios se declara como limitación y no cambia el análisis.
+- **Grados de libertad de H.6.5.** El procedimiento de observaciones no pareadas de Jain (1991,
+  §13.4.2, pp. 209–210): la diferencia de medias y su error estándar, los de Welch, y el número
+  efectivo de grados de libertad de Jain,
+  ν = (s_a²/n_a + s_b²/n_b)² / [(1/(n_a+1))·(s_a²/n_a)² + (1/(n_b+1))·(s_b²/n_b)²] − 2. Es el
+  cálculo de `unpaired_ci` de `measurement/analyze_series.py` (D-410), y el intervalo es el mismo:
+  ν se redondea hacia abajo y t[0,975; ν] sale de la misma tabla, de 1 a 30, con la convención de
+  la entrada 5 (D-394).
+
+Decisiones de implementación, aprobadas por el autor en la revisión de los guiones:
+- la transformación es la forma de Box-Cox, (y^λ − 1)/λ, o log y con λ = 0, creciente en y, para
+  que el signo de REST − gRPC conserve su sentido en cualquier escala; los porcentajes y las F no
+  dependen de la forma;
+- ν se calcula en coma flotante y se redondea hacia abajo con una tolerancia de 10⁻⁹, para que un
+  ν que vale exactamente un entero no pierda un grado, como `analyze_series.py` con fracciones
+  exactas; los intervalos de H.6.4 (t de 8 grados) y de los efectos de H.6.6 (t de 144) usan el
+  cuantil exacto, `qt`, porque sus grados de libertad son enteros;
+- λ se busca en [−10, 10], con una rejilla de 0,01 que se refina con `optimize` y `uniroot`; un
+  intervalo que la rejilla no acota, o un empate entre dos valores simples, detiene el análisis
+  como la falta de un valor simple;
+- la sensibilidad usa la escala elegida con las 162 corridas;
+- las desviaciones típicas de los efectos son las de Jain, y el guion principal las compara con los
+  errores estándar de `lm` con contrastes de suma, y se detiene si difieren.

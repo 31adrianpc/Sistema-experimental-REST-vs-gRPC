@@ -101,6 +101,10 @@ tesis-rest-vs-grpc/
 │                            de las corridas. No forma parte del sistema medido.
 ├── dataset/                 Dataset final de cada serie de medición, con su diccionario de
 │                            columnas. Lo produce measurement/; no forma parte del sistema medido.
+├── analysis/                Análisis estadístico de cada serie (WP 6.3; anexo H, H.6), en R base y
+│                            MASS, con sus pruebas. Lee dataset/; no forma parte del sistema medido.
+├── results/                 Resultados versionados del análisis de cada serie: tablas CSV y
+│                            figuras PNG. Los produce analysis/.
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
@@ -432,4 +436,7 @@ ejecución, en `docs/plan-r6.md`. WP 6.2 está cerrado (19 nov 2026): las tareas
 `docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el dataset final de la campaña es
 `dataset/r6-dataset.csv`. La copia en Google Drive de la 6.2.1 está verificada (19 nov 2026), y la
 actividad V6.1, la autorrevisión del dataset, está cerrada (19 nov 2026), con su guion en
-`docs/verificacion-v6.1/`. Lo siguiente es WP 6.3.
+`docs/verificacion-v6.1/`. WP 6.3 está en curso. El análisis estadístico se ejecuta desde la raíz
+con `Rscript analysis/run_all.R`, que lee `dataset/r6-dataset.csv`, comprueba su SHA-256 y escribe
+en `results/r6/`, que no debe existir o debe estar vacío; sus pruebas, con datos sintéticos, con
+`Rscript analysis/tests/run_tests.R`. Solo usa R base y MASS.
