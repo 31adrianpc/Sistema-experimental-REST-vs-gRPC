@@ -99,6 +99,8 @@ tesis-rest-vs-grpc/
 ├── measurement/             Observadores de la medición —lector de cgroups, exportador de
 │                            Prometheus, k6, validador de captura— y el registro de ejecución
 │                            de las corridas. No forma parte del sistema medido.
+├── dataset/                 Dataset final de cada serie de medición, con su diccionario de
+│                            columnas. Lo produce measurement/; no forma parte del sistema medido.
 └── deploy/
     ├── docker-compose.rest.yml
     └── docker-compose.grpc.yml
@@ -380,6 +382,17 @@ calentamiento, `python3 measurement/diagnostics/warmup_extended.py <serie>`, esc
 `runs/<serie>/diagnostico_calentamiento/`. Las pruebas del registro:
 `python3 -m unittest discover -s measurement/tests -t measurement`.
 
+El dataset final de una serie se genera en tres pasos, desde la raíz del repositorio:
+`python3 measurement/analyze_series.py <serie> --bloques <tabla>`, que escribe, entre sus salidas,
+`runs/<serie>/analisis/dataset_corridas.csv`; `python3 measurement/screen_outliers.py <serie>`,
+que aplica la regla de cribado de H.6.8 y escribe `cribado.csv` junto a él; y
+`python3 measurement/consolidate_dataset.py <serie> --sha256-dataset <hex> --sha256-cribado <hex>
+--salida <archivo>`, que une los dos, comprueba sus SHA-256 y no sobrescribe. Los tres aceptan
+`--runs-dir`, para no reescribir `runs/<serie>/analisis/`. El de `r6` está versionado en
+`dataset/r6-dataset.csv`, con su diccionario de columnas en `dataset/r6-diccionario.csv`; su tabla
+de bloques es `measurement/listas/r6-bloques.csv`, y el comando completo, con las dos SHA-256 y la
+del resultado, está en `docs/verificacion-6.2.3.md`.
+
 La suite e2e se ejecuta contra un despliegue levantado con un nivel de payload, y exige ese nivel:
 `SCATTERGATHER_PAYLOAD=<nivel> docker compose -f deploy/docker-compose.<versión>.yml up -d` y
 `./mvnw -B -Pe2e verify -De2e.payload=<nivel>`, con
@@ -414,4 +427,8 @@ R6, la campaña de medición y su análisis, está en curso. WP 6.1 está cerrad
 campaña es la serie `r6`, 162 corridas válidas en tres bloques sobre la revisión congelada A2 =
 `98d92ec`, con 9 réplicas válidas por escenario y sin corridas que repetir. La congelación y su
 verificación están en `docs/verificacion-6.1.1.md`, y el estado de las tareas y el registro de la
-ejecución, en `docs/plan-r6.md`. Lo siguiente es WP 6.2.
+ejecución, en `docs/plan-r6.md`. WP 6.2 está en curso: las tareas 6.2.1 y 6.2.2 están
+cerradas (18 nov 2026), y la 6.2.3 (19 nov 2026), con su verificación en
+`docs/verificacion-6.2.1.md`, `docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el
+dataset final de la campaña es `dataset/r6-dataset.csv`. Faltan la copia en Google Drive de la
+6.2.1 y la actividad V6.1.

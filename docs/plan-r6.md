@@ -54,7 +54,7 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 |---|---|---|---|
 | 6.2.1 | Exportar los datos de k6, del lector de cgroups y de Prometheus y verificar la tasa de captura del 100 % | 1.5 | Cerrada (18 nov 2026); la copia en Google Drive, pendiente |
 | 6.2.2 | Detectar y gestionar outliers en el dataset | 1 | Cerrada (18 nov 2026) |
-| 6.2.3 | Consolidar y estructurar el dataset final | 1.5 | Pendiente |
+| 6.2.3 | Consolidar y estructurar el dataset final | 1.5 | Cerrada (19 nov 2026) |
 
 ## Desglose de WP 6.3
 
@@ -288,3 +288,21 @@ ninguna corrida:
   un error experimental;
 - las 35 se conservan (H.6.8). Cómo se aplica «el análisis se informa con ella y sin ella» a 35
   corridas conservadas se fija al iniciar WP 6.3, antes de mirar las diferencias entre protocolos.
+
+**La tarea 6.2.3 se cierra el 19 nov 2026** (`verificacion-6.2.3.md`):
+- `measurement/analyze_series.py` escribe `dataset_corridas.csv`, una fila por corrida con 57
+  columnas, con las definiciones del autor registradas en la verificación (parte A, `be67767`); los
+  25 archivos que escribía el análisis de A2 siguen idénticos byte a byte, y el dataset es coherente
+  con las demás salidas;
+- `measurement/consolidate_dataset.py` (`03374fa`) le añade la marca del cribado de la 6.2.2,
+  `cribado_marcada` y `cribado_variables`, tras comprobar las SHA-256 de sus dos entradas;
+- el dataset final de la campaña está versionado en `dataset/r6-dataset.csv`, 162 filas y 59
+  columnas, con SHA-256 `7143103b3a7f7d13c2e204198fa309ad2308d9b09082fb30eaef44cfecb55c5c`, y su
+  diccionario de columnas, con unidad, definición y origen de cada una, en
+  `dataset/r6-diccionario.csv`;
+- las 57 columnas son las de `dataset_corridas.csv`, campo a campo, y la marca es la de las 35
+  corridas de la 6.2.2, con las mismas variables;
+- los tres archivos se reproducen desde los datos crudos con los programas de `03374fa`, con las
+  mismas SHA-256, y los datos crudos siguen intactos frente al manifiesto de la 6.2.1.
+
+WP 6.2 sigue en curso: faltan la copia en Google Drive de la 6.2.1 y la actividad V6.1.
