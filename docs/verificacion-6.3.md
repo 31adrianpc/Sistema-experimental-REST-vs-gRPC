@@ -113,7 +113,7 @@ entre combinaciones, de 1 901 a 2 040 MiB, y la relación entre desviación y me
 162 corridas, y la dispersión dentro de cada combinación es mínima frente a las diferencias entre
 combinaciones: coeficientes de variación de alrededor del 1 % frente a medias que varían de unas 13
 a unas 250 veces, según la variable. El perfil es por eso muy picudo, y cualquier λ a más de
-0,07–0,14 del máximo cae más de 1,92 unidades. La memoria es la excepción: con un rango de medias
+0,07–0,16 del máximo cae más de 1,92 unidades. La memoria es la excepción: con un rango de medias
 tan estrecho, el perfil es casi plano. Los perfiles de Box-Cox se recalcularon a mano, sin MASS,
 con una rejilla de 0,001, con el mismo resultado.
 
@@ -264,7 +264,7 @@ Prueba F al 5 %: todos los efectos son significativos con p < 10⁻¹⁰, salvo 
 |---|---|---|---|---|
 | Memoria media | ABC | 2,105 | 0,083 | no significativo |
 | Demanda de CPU | B | 8,26 | 4,0·10⁻⁴ | significativo |
-| Memoria media | AC | 9,81 | 1,0·10⁻⁴ | significativo |
+| Memoria media | AC | 9,80 | 1,0·10⁻⁴ | significativo |
 
 Efecto de la versión, nivel REST, en escala logarítmica, con su IC 95 % y t de 144 grados de
 libertad (el de gRPC es el opuesto); exp(2α) es la razón REST/gRPC de las medias geométricas no
