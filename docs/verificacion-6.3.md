@@ -106,17 +106,16 @@ intervalo es 1,92.
 | Memoria media | 6,108 [−1,022; 13,237] | logaritmo | −5,860 [< −10; 0,194] | 1,8 | sí |
 | Fan-out medio | 1,153 [0,793; 1,514] | logaritmo | −0,617 [−0,690; −0,544] | 118,5 | no |
 
-Los seis intervalos de b incluyen 1. El de la memoria es muy ancho: sus medias solo varían un 9 %
-entre combinaciones (de 1 885 a 2 063 MiB), y la relación entre desviación y media no se
-distingue.
+Los seis intervalos de b incluyen 1. El de la memoria es muy ancho: sus medias solo varían un 7,3 %
+entre combinaciones, de 1 901 a 2 040 MiB, y la relación entre desviación y media no se distingue.
 
 **El intervalo estrecho de Box-Cox.** La log-verosimilitud perfilada suma la contribución de las
 162 corridas, y la dispersión dentro de cada combinación es mínima frente a las diferencias entre
-combinaciones: coeficientes de variación de alrededor del 1 % frente a medias que varían unas 100
-veces. El perfil es por eso muy picudo, y cualquier λ a más de 0,07–0,14 del máximo cae más de
-1,92 unidades. La memoria es la excepción: con un rango de medias tan estrecho, el perfil es casi
-plano. Los perfiles de Box-Cox se recalcularon a mano, sin MASS, con una rejilla de 0,001, con el
-mismo resultado.
+combinaciones: coeficientes de variación de alrededor del 1 % frente a medias que varían de unas 13
+a unas 250 veces, según la variable. El perfil es por eso muy picudo, y cualquier λ a más de
+0,07–0,14 del máximo cae más de 1,92 unidades. La memoria es la excepción: con un rango de medias
+tan estrecho, el perfil es casi plano. Los perfiles de Box-Cox se recalcularon a mano, sin MASS,
+con una rejilla de 0,001, con el mismo resultado.
 
 Figuras, por variable, en `escala/`: la desviación estándar frente a la media, la misma relación
 en ejes logarítmicos con su recta, y el perfil de Box-Cox.
