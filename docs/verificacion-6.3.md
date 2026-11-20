@@ -347,8 +347,8 @@ por minuto de la media de cada corrida, del sistema y de cada servicio. Sistema:
 
 Por servicio, en los tres escenarios de mayor deriva:
 - REST, N = 50, grande: el orquestador, 16,1 MiB/min (2,6 % por minuto);
-- gRPC, N = 1, pequeño: los tres workers por igual, unos 9,1 MiB/min cada uno (2,0 % por minuto);
-  el orquestador, 0,27;
+- gRPC, N = 1, pequeño: los tres workers por igual, de 9,05 a 9,19 MiB/min cada uno (de un 2,03 %
+  a un 2,05 % por minuto); el orquestador, 0,27;
 - REST, N = 1, mediano: pricing, 6,5 MiB/min (1,4 % por minuto).
 
 En los demás escenarios, la mediana por servicio no pasa del 0,46 % por minuto, y la corrida más
