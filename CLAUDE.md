@@ -427,7 +427,8 @@ sesiones de verificación `v531` a `v534` (tarea 5.3.1). Parámetros de la campa
 El estado de sus tareas, la evidencia y lo que traslada a R6 están en `docs/plan-r5.md`. El
 siguiente resultado es R6.
 
-R6, la campaña de medición y su análisis, está en curso. WP 6.1 está cerrado (17 nov 2026): la
+R6, la campaña de medición y su análisis, está cerrado (20 nov 2026).
+WP 6.1 está cerrado (17 nov 2026): la
 campaña es la serie `r6`, 162 corridas válidas en tres bloques sobre la revisión congelada A2 =
 `98d92ec`, con 9 réplicas válidas por escenario y sin corridas que repetir. La congelación y su
 verificación están en `docs/verificacion-6.1.1.md`, y el estado de las tareas y el registro de la
@@ -436,9 +437,11 @@ ejecución, en `docs/plan-r6.md`. WP 6.2 está cerrado (19 nov 2026): las tareas
 `docs/verificacion-6.2.2.md` y `docs/verificacion-6.2.3.md`, y el dataset final de la campaña es
 `dataset/r6-dataset.csv`. La copia en Google Drive de la 6.2.1 está verificada (19 nov 2026), y la
 actividad V6.1, la autorrevisión del dataset, está cerrada (19 nov 2026), con su guion en
-`docs/verificacion-v6.1/`. WP 6.3 está en curso: las tareas 6.3.1 a 6.3.3 están cerradas (19 nov
-2026), con su verificación en `docs/verificacion-6.3.md` y sus resultados en `results/r6/`; faltan
-la 6.3.4 y la actividad V6.2. El análisis estadístico se ejecuta desde la raíz
+`docs/verificacion-v6.1/`. WP 6.3 está cerrado (20 nov 2026): las tareas 6.3.1 a 6.3.3 (19 nov
+2026), con su verificación en `docs/verificacion-6.3.md` y sus resultados en `results/r6/`, y la
+6.3.4, la redacción de los resultados en el capítulo 6 y los anexos K y L del documento de tesis
+(20 nov 2026). La actividad V6.2, la autorrevisión de esos resultados, está cerrada (20 nov 2026),
+con su verificación en `docs/verificacion-v6.2.md`. El análisis estadístico se ejecuta desde la raíz
 con `Rscript analysis/run_all.R`, que lee `dataset/r6-dataset.csv`, comprueba su SHA-256 y escribe
 en `results/r6/`, que no debe existir o debe estar vacío; sus pruebas, con datos sintéticos, con
 `Rscript analysis/tests/run_tests.R`. Solo usa R base y MASS.

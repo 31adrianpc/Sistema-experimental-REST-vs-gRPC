@@ -19,7 +19,7 @@ tareas, la congelación y su verificación, y la ejecución de cada bloque.
 |---|---|---|---|
 | WP 6.1 | 6.1.1 a 6.1.4 | 12 | Cerrado (17 nov 2026) |
 | WP 6.2 | 6.2.1 a 6.2.3 | 4 | Cerrado (19 nov 2026) |
-| WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | En curso |
+| WP 6.3 | 6.3.1 a 6.3.4 | 9.5 | Cerrado (20 nov 2026) |
 
 Los desgloses y las actividades V6.1 y V6.2 reproducen literalmente los identificadores, los
 nombres de tarea y las horas del Anexo A del documento de tesis; las horas de cada paquete son la
@@ -63,7 +63,7 @@ autor), y no como dos mitades de 81 corridas: se cierran juntas, con un único c
 | 6.3.1 | Aplicar análisis descriptivo por escenario y protocolo (tendencia central, dispersión, percentiles) | 3 | Cerrada (19 nov 2026) |
 | 6.3.2 | Verificar los supuestos del modelo sobre los residuos y elegir la escala de análisis | 1.5 | Cerrada (19 nov 2026) |
 | 6.3.3 | Calcular intervalos de confianza por escenario y análisis de varianza factorial por métrica | 2 | Cerrada (19 nov 2026) |
-| 6.3.4 | Redactar resultados e interpretación del análisis estadístico | 3 | Pendiente |
+| 6.3.4 | Redactar resultados e interpretación del análisis estadístico | 3 | Cerrada (20 nov 2026) |
 
 ## Actividades de verificación del curso
 
@@ -72,7 +72,7 @@ V6.1 y V6.2 son actividades de verificación del curso y no pertenecen a ningún
 | ID | Actividad | Horas | Estado |
 |---|---|---|---|
 | V6.1 | Autorevisión del dataset consolidado (completitud y calidad) | 1 | Cerrada (19 nov 2026) |
-| V6.2 | Autorevisión del análisis estadístico y coherencia de resultados | 1 | Pendiente |
+| V6.2 | Autorevisión del análisis estadístico y coherencia de resultados | 1 | Cerrada (20 nov 2026) |
 
 ## Orden por dependencia
 
@@ -113,6 +113,11 @@ traslados de R5 → 6.1.1 → bloques 1–3 → 6.1.4 → 6.2.1 → 6.2.2 → 6.
 
   Este criterio se registró al iniciar el paquete, el 19 nov 2026, antes de ejecutar el análisis
   sobre el dataset de la campaña.
+
+  *Nota al cierre (20 nov 2026).* El criterio no se reescribe. La escala no se eligió con la regla
+  de Box-Cox, sino con el paso 1 de H.6.7: el cambio de regla se registró el 19 nov 2026, después
+  de ver λ en la primera ejecución, que se detuvo, y antes de ver ninguna diferencia entre
+  protocolos (Anexo L, L.1, y «WP 6.3 se inicia el 19 nov 2026», en esta sección).
 
 ## Convención de commits
 
@@ -435,4 +440,31 @@ análisis ejecutado sobre `0396fa3` y sus resultados versionados en `results/r6/
 - las 170 pruebas de `analysis/tests/` pasan sobre `0396fa3`, y una segunda ejecución reproduce
   los resultados byte a byte, salvo `procedencia.csv`.
 
-WP 6.3 sigue en curso: faltan la tarea 6.3.4 y la actividad V6.2.
+**Commits de corrección de cifras de la 6.3.3.** Cifras de `verificacion-6.3.md` que no salían
+del valor completo de `results/r6/` con `round` de R; ninguno toca `results/r6/`:
+
+| Commit | Contenido |
+|---|---|
+| `503493e` | Redondeo de razones e intervalos de H.6.5 y de porcentajes de H.6.6, y la regla de redondeo declarada al principio |
+| `212364b` | Rango de las medias en la elección de la escala |
+| `35ad876` | Semiancho del intervalo de λ, 0,07–0,16, y F de la interacción AC de la memoria, 9,80; los encontró V6.2 |
+| `f7fe0e3` | Deriva por worker de gRPC con N = 1 y payload pequeño, de 9,05 a 9,19 MiB/min; la encontró V6.2 |
+
+**La tarea 6.3.4 se cierra el 20 nov 2026.** Los resultados y su interpretación están redactados
+en el documento de tesis, fuera del repositorio: el capítulo 6 y los anexos K («Reporte de
+ejecución de la campaña experimental») y L («Resultados del análisis estadístico»).
+
+**La actividad V6.2 se cierra el 20 nov 2026** (`verificacion-v6.2.md`). Contrastó con
+`results/r6/`, `dataset/r6-dataset.csv` y los documentos de verificación once afirmaciones del
+capítulo 6 y todas las cifras de los anexos K y L:
+- el primer contraste dio tres afirmaciones del capítulo incorrectas —la diferencia mínima de la
+  memoria, el CV máximo de REST y la deriva máxima de la memoria—, y cuatro frases de los anexos
+  correctas solo al redondear o imprecisas; el autor las corrigió, y el segundo contraste, sobre el
+  texto final, no encontró ninguna diferencia;
+- las 26 tablas de datos del anexo L, regeneradas fila a fila, y las 70 marcas de la Tabla K.6,
+  recalculadas desde el dataset, coinciden;
+- con sus guiones, en `docs/verificacion-v6.2/`, encontró además una frase del anexo K inexacta
+  por worker, que el autor corrigió;
+- encontró tres cifras erróneas en `verificacion-6.3.md`, corregidas en `35ad876` y `f7fe0e3`.
+
+**WP 6.3 cerrado (20 nov 2026).** Con él, R6 queda cerrado.
